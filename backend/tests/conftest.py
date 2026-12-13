@@ -1,0 +1,173 @@
+"""Integration-test harness: a real PostgreSQL database (`afm_test`) created from the Alembic
+migrations, emptied between tests. Needs `docker compose up -d db`; skips otherwise."""
+
+from __future__ import annotations
+
+import io
+import itertools
+from pathlib import Path
+
+import pytest
+from alembic.config import Config
+from fastapi.testclient import TestClient
+from PIL import Image
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import sessionmaker
+
+from alembic import command
+from app.config import get_settings
+from app.db import get_db
+from app.main import app
+from app.ratelimit import login_limiter
+from app.storage import get_storage
+from app.storage.local import LocalDiskStorage
+
+BACKEND = Path(__file__).resolve().parents[1]
+TEST_DB = "afm_test"
+
+
+@pytest.fixture(scope="session")
+def test_db_url() -> str:
+    base = make_url(get_settings().database_url)
+    admin = create_engine(base.set(database="postgres"), isolation_level="AUTOCOMMIT")
+    try:
+        with admin.connect() as c:
+            c.execute(text(f'DROP DATABASE IF EXISTS "{TEST_DB}" WITH (FORCE)'))
+            c.execute(text(f'CREATE DATABASE "{TEST_DB}"'))
+    except OperationalError:
+        pytest.skip("PostgreSQL not reachable - run: docker compose up -d db")
+    finally:
+        admin.dispose()
+    url = base.set(database=TEST_DB).render_as_string(hide_password=False)
+    cfg = Config(str(BACKEND / "alembic.ini"))
+    cfg.set_main_option("sqlalchemy.url", url.replace("%", "%%"))
+    command.upgrade(cfg, "head")  # also proves the migrations apply to an empty database
+    return url
+
+
+@pytest.fixture(scope="session")
+def db_engine(test_db_url):
+    engine = create_engine(test_db_url, pool_pre_ping=True)
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture(scope="session")
+def session_factory(db_engine):
+    return sessionmaker(bind=db_engine, autoflush=False, expire_on_commit=False)
+
+
+@pytest.fixture(autouse=True)
+def _clean_db(request):
+    """Empty every table before each DB test (only if the test actually uses the database)."""
+    if "db_engine" not in request.fixturenames and "client" not in request.fixturenames:
+        yield
+        return
+    engine = request.getfixturevalue("db_engine")
+    with engine.begin() as c:
+        tables = [
+            r[0]
+            for r in c.execute(
+                text(
+                    "SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename <> 'alembic_version'"
+                )
+            )
+        ]
+        c.execute(text(f"TRUNCATE {', '.join(tables)} RESTART IDENTITY CASCADE"))
+    login_limiter.reset()
+    yield
+
+
+@pytest.fixture
+def storage(tmp_path) -> LocalDiskStorage:
+    return LocalDiskStorage(tmp_path / "storage")
+
+
+@pytest.fixture
+def db(session_factory):
+    with session_factory() as session:
+        yield session
+
+
+@pytest.fixture
+def make_client(session_factory, storage):
+    """Factory: each client has its own cookie jar, i.e. is a different logged-in browser."""
+
+    def override_db():
+        with session_factory() as s:
+            yield s
+
+    app.dependency_overrides[get_db] = override_db
+    app.dependency_overrides[get_storage] = lambda: storage
+    clients: list[TestClient] = []
+
+    def factory() -> TestClient:
+        c = TestClient(app)
+        clients.append(c)
+        return c
+
+    yield factory
+    for c in clients:
+        c.close()
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def client(make_client) -> TestClient:
+    return make_client()
+
+
+_counter = itertools.count(1)
+PASSWORD = "correct horse battery staple"
+
+
+def register(client: TestClient, email: str | None = None, **extra) -> dict:
+    n = next(_counter)
+    body = {
+        "email": email or f"user{n}@example.com",
+        "password": PASSWORD,
+        "display_name": f"User {n}",
+        **extra,
+    }
+    r = client.post("/api/auth/register", json=body)
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+@pytest.fixture
+def owner(client):
+    """A registered, logged-in owner (their own organization)."""
+    return register(client)
+
+
+def jpeg_bytes(seed: int = 0, size=(64, 48), exif: Image.Exif | None = None) -> bytes:
+    """A small valid JPEG that is unique per seed (so every seed has a different SHA-256)."""
+    import random
+
+    rnd = random.Random(seed)
+    im = Image.new("RGB", size)
+    im.putdata(
+        [
+            (rnd.randrange(256), rnd.randrange(256), rnd.randrange(256))
+            for _ in range(size[0] * size[1])
+        ]
+    )
+    buf = io.BytesIO()
+    im.save(buf, "JPEG", quality=90, **({"exif": exif} if exif else {}))
+    return buf.getvalue()
+
+
+def upload(client: TestClient, event_id: str, data: bytes, name: str = "photo.jpg", **form):
+    return client.post(
+        f"/api/events/{event_id}/assets",
+        files={"file": (name, data, "image/jpeg")},
+        data={k: str(v) for k, v in form.items() if v is not None},
+    )
+
+
+def new_event(client: TestClient, name: str = "Wedding") -> dict:
+    r = client.post("/api/events", json={"name": name})
+    assert r.status_code == 201, r.text
+    return r.json()

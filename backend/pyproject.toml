@@ -19,6 +19,8 @@ dependencies = [
     "numpy>=1.26",
     "opencv-python-headless>=4.10",
     "pillow>=10.4",
+    "argon2-cffi>=23.1",
+    "email-validator>=2.2",
 ]
 
 [project.optional-dependencies]
@@ -41,3 +43,4 @@ pythonpath = ["."]
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+extend-exclude = ["alembic/versions"]  # generated migrations

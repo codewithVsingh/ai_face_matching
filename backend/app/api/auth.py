@@ -1,0 +1,160 @@
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime, timedelta
+from typing import Annotated
+
+from fastapi import APIRouter, HTTPException, Request, Response, status
+from pydantic import BaseModel, EmailStr, Field, StringConstraints
+from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
+
+from app.audit import audit
+from app.config import get_settings
+from app.deps import SESSION_COOKIE, CurrentUser, DbSession
+from app.models import Membership, Organization, User, UserSession
+from app.ratelimit import login_limiter
+from app.security import hash_password, needs_rehash, new_token, token_hash, verify_password
+
+router = APIRouter(prefix="/api/auth", tags=["auth"])
+
+ShortText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+
+
+class RegisterIn(BaseModel):
+    email: EmailStr
+    password: str = Field(max_length=128)
+    display_name: ShortText
+    org_name: ShortText | None = None
+
+
+class LoginIn(BaseModel):
+    email: EmailStr
+    password: str = Field(max_length=128)
+
+
+class MembershipOut(BaseModel):
+    org_id: uuid.UUID
+    org_name: str
+    role: str
+
+
+class MeOut(BaseModel):
+    id: uuid.UUID
+    email: str
+    display_name: str
+    memberships: list[MembershipOut]
+
+
+def _start_session(db, response: Response, user_id: uuid.UUID) -> None:
+    settings = get_settings()
+    token = new_token()
+    db.add(
+        UserSession(
+            user_id=user_id,
+            token_hash=token_hash(token),
+            expires_at=datetime.now(UTC) + timedelta(days=settings.session_ttl_days),
+        )
+    )
+    response.set_cookie(
+        SESSION_COOKIE,
+        token,
+        max_age=settings.session_ttl_days * 86400,
+        httponly=True,
+        samesite="lax",
+        secure=settings.cookie_secure,
+        path="/",
+    )
+
+
+def _me(db, user: User) -> MeOut:
+    rows = db.execute(
+        select(Membership.org_id, Organization.name, Membership.role)
+        .join(Organization, Organization.id == Membership.org_id)
+        .where(Membership.user_id == user.id)
+        .order_by(Organization.name)
+    ).all()
+    return MeOut(
+        id=user.id,
+        email=user.email,
+        display_name=user.display_name,
+        memberships=[MembershipOut(org_id=r[0], org_name=r[1], role=r[2]) for r in rows],
+    )
+
+
+@router.post("/register", response_model=MeOut, status_code=status.HTTP_201_CREATED)
+def register(body: RegisterIn, response: Response, db: DbSession) -> MeOut:
+    settings = get_settings()
+    if not settings.allow_registration:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Registration is disabled")
+    if len(body.password) < settings.min_password_length:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            f"Password must be at least {settings.min_password_length} characters",
+        )
+    email = body.email.lower()
+    org = Organization(
+        id=uuid.uuid4(), name=(body.org_name or f"{body.display_name}'s studio").strip()
+    )
+    user = User(
+        id=uuid.uuid4(),
+        email=email,
+        password_hash=hash_password(body.password),
+        display_name=body.display_name.strip(),
+    )
+    db.add_all([org, user])
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "An account with this e-mail already exists"
+        ) from None
+    db.add(Membership(org_id=org.id, user_id=user.id, role="owner"))
+    _start_session(db, response, user.id)
+    audit(db, "user.register", org_id=org.id, actor=user.id, object_type="user", object_id=user.id)
+    db.commit()
+    return _me(db, user)
+
+
+@router.post("/login", response_model=MeOut)
+def login(body: LoginIn, request: Request, response: Response, db: DbSession) -> MeOut:
+    email = body.email.lower()
+    keys = [f"email:{email}", f"ip:{request.client.host if request.client else '?'}"]
+    if any(login_limiter.blocked(k) for k in keys):
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS, "Too many attempts. Try again later."
+        )
+    user = db.scalar(select(User).where(User.email == email))
+    ok = verify_password(body.password, user.password_hash if user else None)
+    if not (ok and user and user.is_active):
+        for k in keys:
+            login_limiter.record_failure(k)
+        audit(db, "user.login", actor=user.id if user else None, decision="deny")
+        db.commit()
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid e-mail or password")
+    login_limiter.clear(f"email:{email}")
+    if needs_rehash(user.password_hash):
+        user.password_hash = hash_password(body.password)
+    _start_session(db, response, user.id)
+    audit(db, "user.login", actor=user.id, object_type="user", object_id=user.id)
+    db.commit()
+    return _me(db, user)
+
+
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+def logout(request: Request, response: Response, db: DbSession) -> None:
+    token = request.cookies.get(SESSION_COOKIE)
+    if token:
+        db.execute(
+            update(UserSession)
+            .where(UserSession.token_hash == token_hash(token), UserSession.revoked_at.is_(None))
+            .values(revoked_at=datetime.now(UTC))
+        )
+        db.commit()
+    response.delete_cookie(SESSION_COOKIE, path="/")
+
+
+@router.get("/me", response_model=MeOut)
+def me(user: CurrentUser, db: DbSession) -> MeOut:
+    return _me(db, user)

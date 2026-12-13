@@ -1,0 +1,339 @@
+"""Relational model (PostgreSQL is the source of truth).
+
+Tenant/event consistency is enforced by the database with composite foreign keys: a child row
+can only point at a parent that has the SAME org_id / event_id, so a bug in application code
+cannot attach a photo of one event to an album of another.
+
+Phase 3 adds: guest_session, consent_record, favorite.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import date, datetime
+
+import sqlalchemy as sa
+from pgvector.sqlalchemy import Vector
+from sqlalchemy import CheckConstraint, ForeignKeyConstraint, Index, UniqueConstraint, text
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db import Base
+
+EMBED_DIM = 128  # SFace
+
+ROLES = ("owner", "photographer")
+ASSET_STATUSES = ("uploaded", "processing", "ready", "quarantined", "failed")
+JOB_STATES = ("queued", "leased", "succeeded", "failed")
+STORAGE_KINDS = ("original", "thumb", "preview")
+MAX_FOLDER_DEPTH = 64
+
+
+def _in(col: str, values: tuple[str, ...]) -> str:
+    return f"{col} IN ({', '.join(repr(v) for v in values)})"
+
+
+def pk() -> Mapped[uuid.UUID]:
+    return mapped_column(sa.Uuid, primary_key=True, server_default=text("gen_random_uuid()"))
+
+
+def created() -> Mapped[datetime]:
+    return mapped_column(sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False)
+
+
+class Organization(Base):
+    __tablename__ = "organization"
+    id: Mapped[uuid.UUID] = pk()
+    name: Mapped[str] = mapped_column(sa.Text)
+    created_at: Mapped[datetime] = created()
+    __table_args__ = (CheckConstraint("length(trim(name)) > 0", name="name_not_blank"),)
+
+
+class User(Base):
+    __tablename__ = "app_user"  # "user" is reserved in PostgreSQL
+    id: Mapped[uuid.UUID] = pk()
+    email: Mapped[str] = mapped_column(sa.Text)  # stored lower-cased
+    password_hash: Mapped[str] = mapped_column(sa.Text)
+    display_name: Mapped[str] = mapped_column(sa.Text)
+    is_active: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("true"))
+    created_at: Mapped[datetime] = created()
+    __table_args__ = (
+        UniqueConstraint("email"),
+        CheckConstraint("email = lower(email)", name="email_lowercase"),
+    )
+
+
+class Membership(Base):
+    __tablename__ = "membership"
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("organization.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("app_user.id", ondelete="CASCADE"), primary_key=True
+    )
+    role: Mapped[str] = mapped_column(sa.Text)
+    created_at: Mapped[datetime] = created()
+    __table_args__ = (CheckConstraint(_in("role", ROLES), name="role_valid"),)
+
+
+class UserSession(Base):
+    """Server-side session. Only the SHA-256 of the cookie token is stored."""
+
+    __tablename__ = "user_session"
+    id: Mapped[uuid.UUID] = pk()
+    user_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("app_user.id", ondelete="CASCADE"))
+    token_hash: Mapped[str] = mapped_column(sa.Text)
+    expires_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    created_at: Mapped[datetime] = created()
+    __table_args__ = (UniqueConstraint("token_hash"), Index("ix_user_session_user_id", "user_id"))
+
+
+class Event(Base):
+    __tablename__ = "event"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("organization.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(sa.Text)
+    event_date: Mapped[date | None] = mapped_column(sa.Date)
+    state: Mapped[str] = mapped_column(sa.Text, server_default="active")
+    # Biometric processing is OFF unless the owner deliberately enables it for this event.
+    face_search_enabled: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("false"))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("app_user.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = created()
+    __table_args__ = (
+        UniqueConstraint("id", "org_id", name="uq_event_id_org_id"),  # target for composite FKs
+        CheckConstraint(_in("state", ("active", "archived")), name="state_valid"),
+        CheckConstraint("length(trim(name)) > 0", name="name_not_blank"),
+        Index("ix_event_org_id", "org_id"),
+    )
+
+
+class Album(Base):
+    __tablename__ = "album"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    event_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    title: Mapped[str] = mapped_column(sa.Text)
+    position: Mapped[int] = mapped_column(sa.Integer, server_default=text("0"))
+    created_at: Mapped[datetime] = created()
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["event_id", "org_id"], ["event.id", "event.org_id"], ondelete="CASCADE"
+        ),
+        UniqueConstraint("id", "event_id", name="uq_album_id_event_id"),
+        CheckConstraint("length(trim(title)) > 0", name="title_not_blank"),
+        Index("ix_album_event_id", "event_id"),
+    )
+
+
+class Folder(Base):
+    """Logical folder (adjacency list). Paths are never used as storage keys."""
+
+    __tablename__ = "folder"
+    id: Mapped[uuid.UUID] = pk()
+    event_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    album_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    parent_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid)
+    name: Mapped[str] = mapped_column(sa.Text)
+    depth: Mapped[int] = mapped_column(sa.Integer, server_default=text("1"))
+    created_at: Mapped[datetime] = created()
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["album_id", "event_id"], ["album.id", "album.event_id"], ondelete="CASCADE"
+        ),
+        # a parent must live in the same album
+        ForeignKeyConstraint(
+            ["parent_id", "album_id"], ["folder.id", "folder.album_id"], ondelete="CASCADE"
+        ),
+        UniqueConstraint("id", "album_id", name="uq_folder_id_album_id"),
+        CheckConstraint("length(trim(name)) > 0 AND name !~ '[/\\\\]'", name="name_valid"),
+        CheckConstraint(f"depth BETWEEN 1 AND {MAX_FOLDER_DEPTH}", name="depth_valid"),
+        CheckConstraint("parent_id IS DISTINCT FROM id", name="not_own_parent"),
+        Index("ix_folder_album_id_parent_id", "album_id", "parent_id"),
+    )
+
+
+class MediaAsset(Base):
+    __tablename__ = "media_asset"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    event_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    album_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid)
+    folder_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid)
+    original_filename: Mapped[str] = mapped_column(sa.Text)  # display only, never a path
+    content_type: Mapped[str] = mapped_column(sa.Text)
+    byte_size: Mapped[int] = mapped_column(sa.BigInteger)
+    sha256: Mapped[str] = mapped_column(sa.Text)
+    status: Mapped[str] = mapped_column(sa.Text, server_default="uploaded")
+    failure_reason: Mapped[str | None] = mapped_column(sa.Text)
+    width: Mapped[int | None] = mapped_column(sa.Integer)
+    height: Mapped[int | None] = mapped_column(sa.Integer)
+    captured_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=False))
+    # face indexing state (NULL = not indexed). Model keys are recorded with every embedding.
+    faces_detected: Mapped[int | None] = mapped_column(sa.Integer)
+    faces_indexed: Mapped[int | None] = mapped_column(sa.Integer)
+    face_index_models: Mapped[str | None] = mapped_column(sa.Text)
+    uploaded_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("app_user.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = created()
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["event_id", "org_id"], ["event.id", "event.org_id"], ondelete="CASCADE"
+        ),
+        ForeignKeyConstraint(
+            ["album_id", "event_id"], ["album.id", "album.event_id"], ondelete="SET NULL (album_id)"
+        ),
+        ForeignKeyConstraint(
+            ["folder_id", "album_id"],
+            ["folder.id", "folder.album_id"],
+            ondelete="SET NULL (folder_id)",
+        ),
+        UniqueConstraint("id", "event_id", name="uq_media_asset_id_event_id"),
+        UniqueConstraint("id", "org_id", name="uq_media_asset_id_org_id"),
+        # exact-duplicate bytes inside one event collapse to one asset (never across events/tenants)
+        UniqueConstraint("event_id", "sha256", name="uq_media_asset_event_id_sha256"),
+        CheckConstraint(_in("status", ASSET_STATUSES), name="status_valid"),
+        CheckConstraint("folder_id IS NULL OR album_id IS NOT NULL", name="folder_needs_album"),
+        CheckConstraint("byte_size > 0", name="byte_size_positive"),
+        Index("ix_media_asset_event_id_created_at", "event_id", "created_at"),
+    )
+
+
+class StorageObject(Base):
+    """One stored blob (original or derivative) belonging to an asset."""
+
+    __tablename__ = "storage_object"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    asset_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    kind: Mapped[str] = mapped_column(sa.Text)
+    backend: Mapped[str] = mapped_column(sa.Text, server_default="local")
+    key: Mapped[str] = mapped_column(sa.Text)  # opaque: org/event/asset/kind.ext, built from UUIDs
+    content_type: Mapped[str] = mapped_column(sa.Text)
+    byte_size: Mapped[int] = mapped_column(sa.BigInteger)
+    sha256: Mapped[str] = mapped_column(sa.Text)
+    created_at: Mapped[datetime] = created()
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["asset_id", "org_id"], ["media_asset.id", "media_asset.org_id"], ondelete="CASCADE"
+        ),
+        UniqueConstraint("asset_id", "kind", name="uq_storage_object_asset_id_kind"),
+        UniqueConstraint("backend", "key", name="uq_storage_object_backend_key"),
+        CheckConstraint(_in("kind", STORAGE_KINDS), name="kind_valid"),
+    )
+
+
+class FaceEmbedding(Base):
+    """Event-local face vector. Never queried across events; deleted with the asset/event or
+    when face search is switched off. `embedder_key`/`detector_key` pin the producing models."""
+
+    __tablename__ = "face_embedding"
+    id: Mapped[int] = mapped_column(sa.BigInteger, sa.Identity(), primary_key=True)
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    event_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    asset_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    box_x: Mapped[int] = mapped_column(sa.Integer)
+    box_y: Mapped[int] = mapped_column(sa.Integer)
+    box_w: Mapped[int] = mapped_column(sa.Integer)
+    box_h: Mapped[int] = mapped_column(sa.Integer)
+    det_score: Mapped[float] = mapped_column(sa.Float)
+    quality: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    detector_key: Mapped[str] = mapped_column(sa.Text)
+    embedder_key: Mapped[str] = mapped_column(sa.Text)
+    embedding = mapped_column(Vector(EMBED_DIM), nullable=False)
+    created_at: Mapped[datetime] = created()
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["asset_id", "event_id"], ["media_asset.id", "media_asset.event_id"], ondelete="CASCADE"
+        ),
+        ForeignKeyConstraint(
+            ["event_id", "org_id"], ["event.id", "event.org_id"], ondelete="CASCADE"
+        ),
+        Index("ix_face_embedding_event_id_embedder_key", "event_id", "embedder_key"),
+        Index("ix_face_embedding_asset_id", "asset_id"),
+    )
+
+
+class AccessGrant(Base):
+    """How a guest may enter an event (used by the Phase 3 guest API)."""
+
+    __tablename__ = "access_grant"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    event_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    album_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid)  # NULL = whole event
+    kind: Mapped[str] = mapped_column(sa.Text)
+    token_hash: Mapped[str | None] = mapped_column(sa.Text)  # SHA-256 of invite token
+    password_hash: Mapped[str | None] = mapped_column(sa.Text)
+    can_download: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("false"))
+    expires_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("app_user.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = created()
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["event_id", "org_id"], ["event.id", "event.org_id"], ondelete="CASCADE"
+        ),
+        ForeignKeyConstraint(
+            ["album_id", "event_id"], ["album.id", "album.event_id"], ondelete="CASCADE"
+        ),
+        UniqueConstraint("token_hash"),
+        CheckConstraint(_in("kind", ("invite", "password")), name="kind_valid"),
+        Index("ix_access_grant_event_id", "event_id"),
+    )
+
+
+class ProcessingJob(Base):
+    """Durable job queue (PostgreSQL, FOR UPDATE SKIP LOCKED leases). The job row is inserted in
+    the same transaction as the state change that requires it (outbox pattern)."""
+
+    __tablename__ = "processing_job"
+    id: Mapped[int] = mapped_column(sa.BigInteger, sa.Identity(), primary_key=True)
+    kind: Mapped[str] = mapped_column(sa.Text)
+    dedupe_key: Mapped[str] = mapped_column(sa.Text)
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    event_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    asset_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    state: Mapped[str] = mapped_column(sa.Text, server_default="queued")
+    attempts: Mapped[int] = mapped_column(sa.Integer, server_default=text("0"))
+    max_attempts: Mapped[int] = mapped_column(sa.Integer, server_default=text("3"))
+    run_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.func.now()
+    )
+    leased_by: Mapped[str | None] = mapped_column(sa.Text)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(sa.Text)
+    created_at: Mapped[datetime] = created()
+    updated_at: Mapped[datetime] = created()
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["asset_id", "event_id"], ["media_asset.id", "media_asset.event_id"], ondelete="CASCADE"
+        ),
+        UniqueConstraint("dedupe_key"),
+        CheckConstraint(_in("state", JOB_STATES), name="state_valid"),
+        CheckConstraint(_in("kind", ("process_asset", "index_faces")), name="kind_valid"),
+        Index("ix_processing_job_state_run_at", "state", "run_at"),
+        Index("ix_processing_job_event_id_state", "event_id", "state"),
+    )
+
+
+class AuditEvent(Base):
+    """Who did what. Never contains biometrics, selfies, signed URLs or tokens."""
+
+    __tablename__ = "audit_event"
+    id: Mapped[int] = mapped_column(sa.BigInteger, sa.Identity(), primary_key=True)
+    org_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid)
+    event_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid)
+    actor_user_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid)
+    action: Mapped[str] = mapped_column(sa.Text)
+    object_type: Mapped[str | None] = mapped_column(sa.Text)
+    object_id: Mapped[str | None] = mapped_column(sa.Text)
+    decision: Mapped[str] = mapped_column(sa.Text, server_default="allow")
+    meta: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    created_at: Mapped[datetime] = created()
+    __table_args__ = (Index("ix_audit_event_org_id_created_at", "org_id", "created_at"),)
