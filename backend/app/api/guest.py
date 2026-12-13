@@ -1,0 +1,719 @@
+"""Guest-facing API: enter through a link, browse, favourite, find my photos, withdraw.
+
+Guests have no account. A link (access grant) buys a short-lived, revocable, event-bound session
+carried in its own cookie (`afm_guest`, scoped to /api/guest). Everything a guest can reach is
+derived from `visible_asset_filter`; face search only RANKS inside that set.
+
+Privacy properties enforced here (and covered by tests/test_guest_*.py):
+  * the selfie is read into memory, never written to disk/storage/DB/logs/audit, and dropped when
+    the request ends (the request body is read directly, not through a multipart temp file);
+  * only photos of the guest's own event are searched; results are re-checked against the same
+    visibility rule before being returned;
+  * no similarity scores, embeddings, bounding boxes or other people's data leave the server;
+  * the only thing remembered is the ordered list of matched photo ids (`guest_match`), deleted on
+    withdrawal, exit, revocation, session expiry, hiding of the photo, or switching face search off.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Callable
+from datetime import UTC, date, datetime, timedelta
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.dialects.postgresql import insert
+
+from app import consent as consent_notice
+from app.api.assets import file_response
+from app.audit import audit
+from app.config import get_settings
+from app.deps import DbSession
+from app.faces import service as face_service
+from app.faces.embedder import SFACE_ZOO_COSINE_THRESHOLD
+from app.faces.engine import FaceEngine, SelfieRejected
+from app.faces.imaging import ImageRejected, load_bgr
+from app.guest_deps import (
+    GUEST_COOKIE,
+    GUEST_COOKIE_PATH,
+    Guest,
+    GuestContext,
+    load_visible_asset,
+    visible_asset_filter,
+)
+from app.models import (
+    AccessGrant,
+    Album,
+    ConsentRecord,
+    Event,
+    FaceEmbedding,
+    Favorite,
+    GuestMatch,
+    GuestSession,
+    MediaAsset,
+    StorageObject,
+)
+from app.ratelimit import grant_password_limiter, guest_entry_limiter, search_limiter
+from app.security import new_token, token_hash, verify_password
+from app.storage import get_storage
+from app.storage.base import StorageAdapter
+
+router = APIRouter(prefix="/api/guest", tags=["guest"])
+Storage = Annotated[StorageAdapter, Depends(get_storage)]
+EngineProvider = Annotated[Callable[[], FaceEngine], Depends(face_service.engine_provider)]
+
+SELFIE_TYPES = {"image/jpeg", "image/png", "image/webp"}
+
+
+# ---- schemas ----------------------------------------------------------------------------------
+class EnterIn(BaseModel):
+    token: str = Field(min_length=8, max_length=256)
+    password: str | None = Field(default=None, max_length=128)
+
+
+class GuestEventOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    event_date: date | None = None
+
+
+class FaceSearchState(BaseModel):
+    available: bool
+    consent_given: bool
+    searches_remaining: int
+
+
+class GuestSessionOut(BaseModel):
+    event: GuestEventOut
+    album_id: uuid.UUID | None
+    can_download: bool
+    expires_at: datetime
+    face_search: FaceSearchState
+
+
+class GuestAssetOut(BaseModel):
+    """What a guest may know about a photo: nothing but the image itself."""
+
+    id: uuid.UUID
+    album_id: uuid.UUID | None
+    width: int | None
+    height: int | None
+    captured_at: datetime | None
+    thumb_url: str
+    preview_url: str
+    download_url: str | None
+    favorite: bool
+
+
+class GuestAssetPage(BaseModel):
+    total: int
+    items: list[GuestAssetOut]
+
+
+class GuestAlbumOut(BaseModel):
+    id: uuid.UUID
+    title: str
+    photo_count: int
+
+
+class SearchOut(BaseModel):
+    count: int
+    matches: list[GuestAssetOut]
+
+
+# ---- helpers ----------------------------------------------------------------------------------
+def _client_ip(request: Request) -> str:
+    return request.client.host if request.client else "?"
+
+
+def _asset_out(a: MediaAsset, ctx: GuestContext, favorites: set[uuid.UUID]) -> GuestAssetOut:
+    return GuestAssetOut(
+        id=a.id,
+        album_id=a.album_id,
+        width=a.width,
+        height=a.height,
+        captured_at=a.captured_at,
+        thumb_url=f"/api/guest/assets/{a.id}/thumb",
+        preview_url=f"/api/guest/assets/{a.id}/preview",
+        download_url=f"/api/guest/assets/{a.id}/download" if ctx.grant.can_download else None,
+        favorite=a.id in favorites,
+    )
+
+
+def _favorites_of(db, ctx: GuestContext, ids: list[uuid.UUID]) -> set[uuid.UUID]:
+    if not ids:
+        return set()
+    return set(
+        db.scalars(
+            select(Favorite.asset_id).where(
+                Favorite.guest_session_id == ctx.session.id, Favorite.asset_id.in_(ids)
+            )
+        )
+    )
+
+
+def _outs(db, ctx: GuestContext, assets: list[MediaAsset]) -> list[GuestAssetOut]:
+    favs = _favorites_of(db, ctx, [a.id for a in assets])
+    return [_asset_out(a, ctx, favs) for a in assets]
+
+
+def _active_consent(db, ctx: GuestContext) -> ConsentRecord | None:
+    return db.scalar(
+        select(ConsentRecord)
+        .where(
+            ConsentRecord.guest_session_id == ctx.session.id,
+            ConsentRecord.purpose == consent_notice.PURPOSE_SELFIE_SEARCH,
+            ConsentRecord.withdrawn_at.is_(None),
+            ConsentRecord.notice_version == consent_notice.NOTICE_VERSION,
+        )
+        .limit(1)
+    )
+
+
+def _searches_remaining(ctx: GuestContext) -> int:
+    return max(0, get_settings().guest_max_searches_per_session - ctx.session.search_count)
+
+
+def _session_out(db, ctx: GuestContext) -> GuestSessionOut:
+    return GuestSessionOut(
+        event=GuestEventOut(id=ctx.event.id, name=ctx.event.name, event_date=ctx.event.event_date),
+        album_id=ctx.grant.album_id,
+        can_download=ctx.grant.can_download,
+        expires_at=ctx.session.expires_at,
+        face_search=FaceSearchState(
+            available=ctx.event.face_search_enabled,
+            consent_given=_active_consent(db, ctx) is not None,
+            searches_remaining=_searches_remaining(ctx),
+        ),
+    )
+
+
+def _end_session_data(db, session_ids) -> None:
+    """Delete everything derived from / belonging to these guest sessions."""
+    db.execute(delete(GuestMatch).where(GuestMatch.guest_session_id.in_(session_ids)))
+    db.execute(delete(Favorite).where(Favorite.guest_session_id.in_(session_ids)))
+    db.execute(
+        update(ConsentRecord)
+        .where(
+            ConsentRecord.guest_session_id.in_(session_ids), ConsentRecord.withdrawn_at.is_(None)
+        )
+        .values(withdrawn_at=datetime.now(UTC))
+    )
+
+
+def _set_cookie(response: Response, token: str, max_age: int) -> None:
+    response.set_cookie(
+        GUEST_COOKIE,
+        token,
+        max_age=max_age,
+        httponly=True,
+        samesite="lax",
+        secure=get_settings().cookie_secure,
+        path=GUEST_COOKIE_PATH,
+    )
+
+
+# ---- entry / session --------------------------------------------------------------------------
+@router.get("/consent-notice")
+def get_consent_notice() -> dict[str, str]:
+    """The exact text a guest agrees to before a selfie search (versioned)."""
+    return consent_notice.notice()
+
+
+@router.post("/enter", response_model=GuestSessionOut)
+def enter(body: EnterIn, request: Request, response: Response, db: DbSession) -> GuestSessionOut:
+    ip_key = f"ip:{_client_ip(request)}"
+    if guest_entry_limiter.blocked(ip_key):
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS, "Too many attempts. Try again later."
+        )
+
+    now = datetime.now(UTC)
+    row = db.execute(
+        select(AccessGrant, Event)
+        .join(Event, (Event.id == AccessGrant.event_id) & (Event.org_id == AccessGrant.org_id))
+        .where(AccessGrant.token_hash == token_hash(body.token))
+    ).first()
+    grant, event = (row[0], row[1]) if row else (None, None)
+    reason = None
+    if grant is None:
+        reason = "unknown"
+    elif grant.revoked_at is not None:
+        reason = "revoked"
+    elif grant.expires_at is not None and grant.expires_at <= now:
+        reason = "expired"
+    elif event.state != "active":
+        reason = "event_not_active"
+    if reason is not None:
+        guest_entry_limiter.record_failure(ip_key)
+        if grant is not None:  # the photographer's audit trail learns why; the guest does not
+            audit(
+                db,
+                "guest.enter",
+                org_id=grant.org_id,
+                event_id=grant.event_id,
+                object_type="grant",
+                object_id=grant.id,
+                decision="deny",
+                reason=reason,
+            )
+            db.commit()
+        # identical answer for unknown / revoked / expired: nothing to learn from probing
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "This link is not valid any more")
+
+    if grant.kind == "password":
+        gkey = f"grant:{grant.id}"
+        if grant_password_limiter.blocked(gkey):
+            raise HTTPException(
+                status.HTTP_429_TOO_MANY_REQUESTS, "Too many attempts. Try again later."
+            )
+        if not body.password:
+            raise HTTPException(
+                status.HTTP_401_UNAUTHORIZED,
+                {"code": "password_required", "message": "This gallery needs a password"},
+            )
+        if not verify_password(body.password, grant.password_hash):
+            grant_password_limiter.record_failure(gkey)
+            guest_entry_limiter.record_failure(ip_key)
+            audit(
+                db,
+                "guest.enter",
+                org_id=grant.org_id,
+                event_id=grant.event_id,
+                object_type="grant",
+                object_id=grant.id,
+                decision="deny",
+                reason="wrong_password",
+            )
+            db.commit()
+            raise HTTPException(
+                status.HTTP_401_UNAUTHORIZED,
+                {"code": "wrong_password", "message": "Wrong password"},
+            )
+        grant_password_limiter.clear(gkey)
+
+    # one guest session per browser: a previous one (maybe for another event) ends here
+    old = request.cookies.get(GUEST_COOKIE)
+    if old:
+        old_ids = db.scalars(
+            select(GuestSession.id).where(
+                GuestSession.token_hash == token_hash(old), GuestSession.revoked_at.is_(None)
+            )
+        ).all()
+        if old_ids:
+            db.execute(
+                update(GuestSession).where(GuestSession.id.in_(old_ids)).values(revoked_at=now)
+            )
+            _end_session_data(db, old_ids)
+
+    settings = get_settings()
+    expires = now + timedelta(hours=settings.guest_session_hours)
+    if grant.expires_at is not None:
+        expires = min(expires, grant.expires_at)
+    token = new_token()
+    session = GuestSession(
+        org_id=grant.org_id,
+        event_id=grant.event_id,
+        grant_id=grant.id,
+        token_hash=token_hash(token),
+        expires_at=expires,
+    )
+    db.add(session)
+    db.flush()
+    audit(
+        db,
+        "guest.enter",
+        org_id=grant.org_id,
+        event_id=grant.event_id,
+        object_type="guest_session",
+        object_id=session.id,
+    )
+    db.commit()
+    _set_cookie(response, token, int((expires - now).total_seconds()))
+    return _session_out(db, GuestContext(session=session, grant=grant, event=event))
+
+
+@router.get("/session", response_model=GuestSessionOut)
+def get_session(ctx: Guest, db: DbSession) -> GuestSessionOut:
+    return _session_out(db, ctx)
+
+
+@router.post("/exit", status_code=status.HTTP_204_NO_CONTENT)
+def exit_session(ctx: Guest, response: Response, db: DbSession) -> None:
+    """Leave: the session ends and its match list, favourites and consent are removed."""
+    db.execute(
+        update(GuestSession)
+        .where(GuestSession.id == ctx.session.id)
+        .values(revoked_at=datetime.now(UTC))
+    )
+    _end_session_data(db, [ctx.session.id])
+    audit(
+        db,
+        "guest.exit",
+        org_id=ctx.event.org_id,
+        event_id=ctx.event.id,
+        object_type="guest_session",
+        object_id=ctx.session.id,
+    )
+    db.commit()
+    response.delete_cookie(GUEST_COOKIE, path=GUEST_COOKIE_PATH)
+
+
+# ---- gallery ----------------------------------------------------------------------------------
+@router.get("/albums", response_model=list[GuestAlbumOut])
+def list_albums(ctx: Guest, db: DbSession) -> list[GuestAlbumOut]:
+    counts = (
+        select(MediaAsset.album_id, func.count().label("n"))
+        .where(*visible_asset_filter(ctx), MediaAsset.album_id.is_not(None))
+        .group_by(MediaAsset.album_id)
+        .subquery()
+    )
+    q = (
+        select(Album, func.coalesce(counts.c.n, 0))
+        .outerjoin(counts, counts.c.album_id == Album.id)
+        .where(Album.event_id == ctx.event.id)
+        .order_by(Album.position, Album.created_at)
+    )
+    if ctx.grant.album_id is not None:
+        q = q.where(Album.id == ctx.grant.album_id)
+    return [GuestAlbumOut(id=a.id, title=a.title, photo_count=n) for a, n in db.execute(q)]
+
+
+@router.get("/assets", response_model=GuestAssetPage)
+def list_assets(
+    ctx: Guest,
+    db: DbSession,
+    album_id: uuid.UUID | None = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 60,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> GuestAssetPage:
+    where = visible_asset_filter(ctx)
+    if album_id is not None:
+        where.append(MediaAsset.album_id == album_id)
+    total = db.scalar(select(func.count()).select_from(MediaAsset).where(*where)) or 0
+    rows = db.scalars(
+        select(MediaAsset)
+        .where(*where)
+        .order_by(MediaAsset.captured_at.asc().nulls_last(), MediaAsset.created_at, MediaAsset.id)
+        .limit(limit)
+        .offset(offset)
+    ).all()
+    return GuestAssetPage(total=total, items=_outs(db, ctx, list(rows)))
+
+
+@router.get("/assets/{asset_id}/{kind}")
+def get_file(
+    asset_id: uuid.UUID,
+    kind: Literal["thumb", "preview", "download"],
+    ctx: Guest,
+    db: DbSession,
+    storage: Storage,
+) -> StreamingResponse:
+    """Thumb/preview inline; `download` = the preview derivative as an attachment (EXIF/GPS were
+    stripped when it was made). Full-resolution originals are not offered to guests in this phase."""
+    asset = load_visible_asset(db, ctx, asset_id)
+    if kind == "download" and not ctx.grant.can_download:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Downloads are not allowed for this link")
+    obj = db.scalar(
+        select(StorageObject).where(
+            StorageObject.asset_id == asset.id,
+            StorageObject.kind == ("preview" if kind == "download" else kind),
+        )
+    )
+    if obj is None or not storage.exists(obj.key):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Photo not found")
+    extra = {}
+    if kind == "download":
+        extra["Content-Disposition"] = f'attachment; filename="photo-{str(asset.id)[:8]}.jpg"'
+    return file_response(storage, obj, extra)
+
+
+# ---- favourites -------------------------------------------------------------------------------
+@router.put("/favorites/{asset_id}", status_code=status.HTTP_204_NO_CONTENT)
+def add_favorite(asset_id: uuid.UUID, ctx: Guest, db: DbSession) -> None:
+    asset = load_visible_asset(db, ctx, asset_id)
+    db.execute(
+        insert(Favorite)
+        .values(guest_session_id=ctx.session.id, asset_id=asset.id, event_id=asset.event_id)
+        .on_conflict_do_nothing()
+    )
+    db.commit()
+
+
+@router.delete("/favorites/{asset_id}", status_code=status.HTTP_204_NO_CONTENT)
+def remove_favorite(asset_id: uuid.UUID, ctx: Guest, db: DbSession) -> None:
+    db.execute(
+        delete(Favorite).where(
+            Favorite.guest_session_id == ctx.session.id, Favorite.asset_id == asset_id
+        )
+    )
+    db.commit()
+
+
+@router.get("/favorites", response_model=GuestAssetPage)
+def list_favorites(ctx: Guest, db: DbSession) -> GuestAssetPage:
+    rows = db.scalars(
+        select(MediaAsset)
+        .join(
+            Favorite,
+            (Favorite.asset_id == MediaAsset.id) & (Favorite.guest_session_id == ctx.session.id),
+        )
+        .where(*visible_asset_filter(ctx))
+        .order_by(Favorite.created_at, MediaAsset.id)
+    ).all()
+    return GuestAssetPage(total=len(rows), items=_outs(db, ctx, list(rows)))
+
+
+# ---- find my photos ---------------------------------------------------------------------------
+@router.get("/matches", response_model=SearchOut)
+def my_matches(ctx: Guest, db: DbSession) -> SearchOut:
+    """The list produced by the guest's last search, still limited to what they may see."""
+    rows = db.scalars(
+        select(MediaAsset)
+        .join(
+            GuestMatch,
+            (GuestMatch.asset_id == MediaAsset.id)
+            & (GuestMatch.guest_session_id == ctx.session.id),
+        )
+        .where(*visible_asset_filter(ctx))
+        .order_by(GuestMatch.rank)
+    ).all()
+    return SearchOut(count=len(rows), matches=_outs(db, ctx, list(rows)))
+
+
+@router.post("/search", response_model=SearchOut)
+async def search(
+    request: Request,
+    ctx: Guest,
+    db: DbSession,
+    get_engine: EngineProvider,
+    consent: bool = False,
+    notice_version: str | None = None,
+) -> SearchOut:
+    """Find my photos. The request body IS the selfie (Content-Type: image/jpeg|png|webp) and is
+    read straight into memory; query params carry the consent flag and the notice version shown.
+    """
+    settings = get_settings()
+    ctype = (request.headers.get("content-type") or "").split(";")[0].strip().lower()
+    if ctype not in SELFIE_TYPES:
+        raise HTTPException(
+            status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            "Send the selfie as the request body with Content-Type image/jpeg, image/png or image/webp",
+        )
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > settings.max_selfie_bytes:
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "Selfie is too large")
+    buf = bytearray()
+    async for chunk in request.stream():
+        buf += chunk
+        if len(buf) > settings.max_selfie_bytes:
+            raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "Selfie is too large")
+    selfie = bytes(buf)
+    del buf
+    try:
+        return await run_in_threadpool(
+            _search, db, ctx, get_engine, selfie, _client_ip(request), consent, notice_version
+        )
+    finally:
+        del selfie  # nothing else ever held it: it was never written anywhere
+
+
+def _search(
+    db,
+    ctx: GuestContext,
+    get_engine: Callable[[], FaceEngine],
+    selfie: bytes,
+    ip: str,
+    consent: bool,
+    notice_version: str | None,
+) -> SearchOut:
+    settings = get_settings()
+    if not ctx.event.face_search_enabled:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            {
+                "code": "face_search_disabled",
+                "message": "Face search is not enabled for this event. You can still browse.",
+            },
+        )
+    if not selfie:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Empty selfie")
+
+    # 1. consent: explicit, for THIS notice text, recorded before any biometric processing
+    if _active_consent(db, ctx) is None:
+        if not consent:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                {
+                    "code": "consent_required",
+                    "message": "Face matching needs your consent",
+                    "notice_version": consent_notice.NOTICE_VERSION,
+                },
+            )
+        if notice_version != consent_notice.NOTICE_VERSION:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                {
+                    "code": "notice_changed",
+                    "message": "The consent notice changed; please read and accept it again",
+                    "notice_version": consent_notice.NOTICE_VERSION,
+                },
+            )
+        db.add(
+            ConsentRecord(
+                org_id=ctx.event.org_id,
+                event_id=ctx.event.id,
+                guest_session_id=ctx.session.id,
+                purpose=consent_notice.PURPOSE_SELFIE_SEARCH,
+                notice_version=consent_notice.NOTICE_VERSION,
+            )
+        )
+        audit(
+            db,
+            "guest.consent_granted",
+            org_id=ctx.event.org_id,
+            event_id=ctx.event.id,
+            object_type="guest_session",
+            object_id=ctx.session.id,
+            notice_version=consent_notice.NOTICE_VERSION,
+        )
+        db.commit()
+
+    # 2. abuse limits: each attempt counts, successful or not (a link must not become an oracle
+    #    for "is this person in the event?" at scale)
+    ip_key = f"ip:{ip}"
+    if search_limiter.blocked(ip_key):
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS, "Too many searches. Try again later."
+        )
+    search_limiter.record_failure(ip_key)
+    per_grant = (
+        db.scalar(
+            select(func.coalesce(func.sum(GuestSession.search_count), 0)).where(
+                GuestSession.grant_id == ctx.grant.id
+            )
+        )
+        or 0
+    )
+    if per_grant >= settings.guest_max_searches_per_grant:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS, "This link has reached its search limit"
+        )
+    bumped = db.execute(
+        update(GuestSession)
+        .where(
+            GuestSession.id == ctx.session.id,
+            GuestSession.search_count < settings.guest_max_searches_per_session,
+        )
+        .values(search_count=GuestSession.search_count + 1)
+        .returning(GuestSession.search_count)
+    ).scalar()
+    db.commit()
+    if bumped is None:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS, "You have used all searches for this session"
+        )
+
+    # 3. selfie -> embedding, in memory only
+    engine = get_engine()
+    try:
+        image = load_bgr(selfie)
+    except ImageRejected:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            {
+                "code": "selfie_rejected",
+                "reason": "bad_image",
+                "message": "That file is not a usable image",
+            },
+        ) from None
+    try:
+        query = face_service.embed_selfie(engine, image)
+    except SelfieRejected as exc:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            {"code": "selfie_rejected", "reason": exc.reason, "message": str(exc)},
+        ) from None
+    del image
+
+    # 4. exact cosine search over THIS event's visible photos, produced by the same embedder
+    threshold = (
+        settings.match_threshold
+        if settings.match_threshold is not None
+        else SFACE_ZOO_COSINE_THRESHOLD
+    )
+    dist = func.min(FaceEmbedding.embedding.cosine_distance(query))
+    ranked = db.execute(
+        select(FaceEmbedding.asset_id, dist)
+        .join(
+            MediaAsset,
+            (MediaAsset.id == FaceEmbedding.asset_id)
+            & (MediaAsset.event_id == FaceEmbedding.event_id),
+        )
+        .where(
+            FaceEmbedding.event_id == ctx.event.id,
+            FaceEmbedding.embedder_key == engine.model_keys["embedder"],
+            *visible_asset_filter(ctx),
+        )
+        .group_by(FaceEmbedding.asset_id)
+        .having(dist <= 1.0 - threshold)  # cosine distance = 1 - similarity; weaker = not shown
+        .order_by(dist)
+        .limit(settings.search_max_results)
+    ).all()
+    del query
+
+    # 5. authorisation re-check on every result, then remember only the ordered ids
+    order = {asset_id: i for i, (asset_id, _) in enumerate(ranked)}
+    allowed = (
+        db.scalars(
+            select(MediaAsset).where(MediaAsset.id.in_(list(order)), *visible_asset_filter(ctx))
+        ).all()
+        if order
+        else []
+    )
+    assets = sorted(allowed, key=lambda a: order[a.id])
+    db.execute(delete(GuestMatch).where(GuestMatch.guest_session_id == ctx.session.id))
+    for rank, a in enumerate(assets):
+        db.add(
+            GuestMatch(
+                guest_session_id=ctx.session.id, asset_id=a.id, event_id=a.event_id, rank=rank
+            )
+        )
+    audit(
+        db,
+        "guest.search",
+        org_id=ctx.event.org_id,
+        event_id=ctx.event.id,
+        object_type="guest_session",
+        object_id=ctx.session.id,
+        result_count=len(assets),
+    )
+    db.commit()
+    return SearchOut(count=len(assets), matches=_outs(db, ctx, assets))
+
+
+@router.post("/consent/withdraw", status_code=status.HTTP_204_NO_CONTENT)
+def withdraw_consent(ctx: Guest, db: DbSession) -> None:
+    """Stop face matching for this guest and delete what it produced (their match list)."""
+    now = datetime.now(UTC)
+    db.execute(
+        update(ConsentRecord)
+        .where(
+            ConsentRecord.guest_session_id == ctx.session.id, ConsentRecord.withdrawn_at.is_(None)
+        )
+        .values(withdrawn_at=now)
+    )
+    db.execute(delete(GuestMatch).where(GuestMatch.guest_session_id == ctx.session.id))
+    audit(
+        db,
+        "guest.consent_withdrawn",
+        org_id=ctx.event.org_id,
+        event_id=ctx.event.id,
+        object_type="guest_session",
+        object_id=ctx.session.id,
+    )
+    db.commit()

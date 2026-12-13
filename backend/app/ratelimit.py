@@ -43,3 +43,13 @@ class FailureLimiter:
 
 
 login_limiter = FailureLimiter(max_failures=5, window_seconds=15 * 60)
+# Guest side. All are counters of events inside a sliding window ("failures" for entry, plain hits
+# for searches), in memory and per process, like login_limiter.
+guest_entry_limiter = FailureLimiter(max_failures=20, window_seconds=15 * 60)  # per client IP
+grant_password_limiter = FailureLimiter(max_failures=10, window_seconds=15 * 60)  # per grant
+search_limiter = FailureLimiter(max_failures=60, window_seconds=60 * 60)  # per client IP
+
+
+def reset_all() -> None:
+    for lim in (login_limiter, guest_entry_limiter, grant_password_limiter, search_limiter):
+        lim.reset()

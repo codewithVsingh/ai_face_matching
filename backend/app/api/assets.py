@@ -6,7 +6,7 @@ import os
 import re
 import tempfile
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import quote
@@ -24,7 +24,7 @@ from fastapi import (
 )
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 
 from app import jobs
@@ -32,7 +32,7 @@ from app.audit import audit
 from app.config import get_settings
 from app.deps import CurrentUser, DbSession, load_asset, load_event
 from app.media import sniff_image_type
-from app.models import Album, Folder, MediaAsset, StorageObject
+from app.models import Album, Folder, GuestMatch, MediaAsset, StorageObject
 from app.storage import get_storage
 from app.storage.base import EXT_FOR_TYPE, StorageAdapter, object_key
 
@@ -59,6 +59,7 @@ class AssetOut(BaseModel):
     captured_at: datetime | None
     faces_detected: int | None
     faces_indexed: int | None
+    hidden: bool = False
     created_at: datetime
     thumb_url: str
     preview_url: str
@@ -86,6 +87,7 @@ def _out(a: MediaAsset, duplicate: bool = False) -> AssetOut:
         captured_at=a.captured_at,
         faces_detected=a.faces_detected,
         faces_indexed=a.faces_indexed,
+        hidden=a.hidden_at is not None,
         created_at=a.created_at,
         thumb_url=f"/api/assets/{a.id}/thumb",
         preview_url=f"/api/assets/{a.id}/preview",
@@ -97,6 +99,28 @@ def _display_name(raw: str | None) -> str:
     """The client's filename is display-only: strip control chars and path parts."""
     name = _UNSAFE.sub("_", Path(raw or "upload").name).strip() or "upload"
     return name[:255]
+
+
+def file_response(
+    storage: StorageAdapter, obj: StorageObject, extra_headers: dict[str, str] | None = None
+) -> StreamingResponse:
+    """Stream a stored object with the headers every private image response needs."""
+    f = storage.open(obj.key)
+
+    def stream():
+        try:
+            while chunk := f.read(CHUNK):
+                yield chunk
+        finally:
+            f.close()
+
+    headers = {
+        "Cache-Control": "private, no-store",  # private galleries must not sit in shared caches
+        "X-Content-Type-Options": "nosniff",
+        "Content-Length": str(obj.byte_size),
+        **(extra_headers or {}),
+    }
+    return StreamingResponse(stream(), media_type=obj.content_type, headers=headers)
 
 
 @router.post(
@@ -258,6 +282,34 @@ def get_asset(asset_id: uuid.UUID, user: CurrentUser, db: DbSession) -> AssetOut
     return _out(load_asset(db, user, asset_id))
 
 
+class AssetPatch(BaseModel):
+    hidden: bool
+
+
+@router.patch("/assets/{asset_id}", response_model=AssetOut)
+def patch_asset(
+    asset_id: uuid.UUID, body: AssetPatch, user: CurrentUser, db: DbSession
+) -> AssetOut:
+    """Hide a photo from (or restore it to) every guest view: gallery, files, search, matches."""
+    asset = load_asset(db, user, asset_id)
+    if body.hidden and asset.hidden_at is None:
+        asset.hidden_at = datetime.now(UTC)
+        db.execute(delete(GuestMatch).where(GuestMatch.asset_id == asset.id))
+    elif not body.hidden:
+        asset.hidden_at = None
+    audit(
+        db,
+        "asset.hide" if body.hidden else "asset.unhide",
+        org_id=asset.org_id,
+        event_id=asset.event_id,
+        actor=user.id,
+        object_type="asset",
+        object_id=asset.id,
+    )
+    db.commit()
+    return _out(asset)
+
+
 @router.get("/assets/{asset_id}/{kind}")
 def get_asset_file(
     asset_id: uuid.UUID,
@@ -272,25 +324,12 @@ def get_asset_file(
     )
     if obj is None or not storage.exists(obj.key):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "File not available (still processing?)")
-    f = storage.open(obj.key)
-
-    def stream():
-        try:
-            while chunk := f.read(CHUNK):
-                yield chunk
-        finally:
-            f.close()
-
-    headers = {
-        "Cache-Control": "private, no-store",  # private galleries must not sit in shared caches
-        "X-Content-Type-Options": "nosniff",
-        "Content-Length": str(obj.byte_size),
-    }
+    headers: dict[str, str] = {}
     if kind == "original":
         headers["Content-Disposition"] = (
             f"attachment; filename*=UTF-8''{quote(asset.original_filename)}"
         )
-    return StreamingResponse(stream(), media_type=obj.content_type, headers=headers)
+    return file_response(storage, obj, headers)
 
 
 @router.delete("/assets/{asset_id}", status_code=status.HTTP_204_NO_CONTENT)

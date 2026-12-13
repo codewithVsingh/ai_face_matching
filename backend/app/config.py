@@ -23,6 +23,18 @@ class Settings(BaseSettings):
     session_ttl_days: int = 14
     min_password_length: int = 10
 
+    # guests (Phase 3)
+    public_url: str = "http://localhost:5173"  # where guest links point (the website, Phase 4)
+    guest_session_hours: int = 24
+    min_grant_password_length: int = 8
+    max_selfie_bytes: int = 10 * 1024 * 1024
+    guest_max_searches_per_session: int = 10
+    guest_max_searches_per_grant: int = 2000
+    search_max_results: int = 300
+    # Cosine similarity needed for a photo to count as a match. None = the OpenCV Zoo SFace
+    # default (0.363). That is an UNTUNED starting point: tune it on consented data (Phase 1 eval).
+    match_threshold: float | None = None
+
     # uploads
     max_upload_bytes: int = 100 * 1024 * 1024
     thumb_px: int = 480

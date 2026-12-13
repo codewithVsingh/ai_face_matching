@@ -2,7 +2,7 @@
 
 Event photo platform where a guest opens an event link/QR, takes a selfie and gets back **their** photos from the event. Photographers upload and manage events, albums and access.
 
-Status: **Phases 0-2 complete** (scaffold, face engine + CLI, backend core: accounts, events, albums/folders, uploads, background processing). Next: Phase 3 guest search API. Research and decisions live in `../Event_Photo_Research/` (start with `FINAL_TECHNOLOGY_RECOMMENDATION.md`).
+Status: **Phases 0-3 complete** (scaffold, face engine + CLI, backend core, guest access + selfie search API). Next: Phase 4 website. Research and decisions live in `../Event_Photo_Research/` (start with `FINAL_TECHNOLOGY_RECOMMENDATION.md`).
 
 ## Principles (from the research)
 
@@ -69,7 +69,33 @@ Design decisions worth knowing:
 - **Authorization**: objects are always looked up through the caller's organization membership. Someone outside the organization gets `404`, not `403`, so they cannot tell that an event or photo exists. The database also enforces tenant/event consistency with composite foreign keys.
 - **Sessions**: opaque random token in an HttpOnly, SameSite=Lax cookie; only its SHA-256 is stored; passwords use argon2id; repeated failed logins are throttled (in-memory, single process - move to the database before running several API processes).
 
-Known limits (planned): uploads are a single request (resumable tus uploads come with the website), no guest access or selfie search endpoint yet (Phase 3), HEIC/RAW not accepted yet.
+**Guest side (Phase 3)**
+
+| Area | Endpoints |
+|---|---|
+| Links (photographer) | `POST/GET /api/events/{id}/grants`, `DELETE /api/grants/{id}` (revoke), `GET /api/events/{id}/guest-activity`, `PATCH /api/assets/{id}` (`hidden`) |
+| Entry (guest) | `GET /api/guest/consent-notice`, `POST /api/guest/enter`, `GET /api/guest/session`, `POST /api/guest/exit` |
+| Gallery | `GET /api/guest/albums`, `GET /api/guest/assets`, `GET /api/guest/assets/{id}/thumb\|preview\|download` |
+| Favourites | `PUT/DELETE /api/guest/favorites/{id}`, `GET /api/guest/favorites` |
+| Find my photos | `POST /api/guest/search` (body = the selfie image), `GET /api/guest/matches`, `POST /api/guest/consent/withdraw` |
+
+How it works:
+
+- **Links.** A photographer makes an *invite* link (secret token) or a *password* link (token + shared password), optionally limited to one album, with an expiry and a download switch. The token is shown **once** at creation and only its SHA-256 is stored. The website turns `path` (`/g/<token>`) into a URL / QR code.
+- **Guest sessions.** Entering a link creates a short-lived session (default 24 h, never longer than the link) in its own cookie `afm_guest`, scoped to `/api/guest` so the browser never sends it to photographer endpoints, and vice versa. Every request re-checks session, link, expiry, revocation and that the event is active, so revoking a link cuts access on the next request. Unknown, revoked and expired links give the identical `404`. Link guessing and password guessing are rate limited.
+- **One visibility rule.** `visible_asset_filter` (`app/guest_deps.py`) defines which photos a guest may see (their event, processed, not hidden, inside the link's album). Gallery, files, favourites, downloads **and search** all use it, so face matching can only *rank* what the guest can already see.
+- **Search.** The request body *is* the selfie (`Content-Type: image/jpeg|png|webp`, max 10 MB), read straight into memory - no multipart spooling, nothing written to disk, storage or logs. Consent for the current notice version must be recorded first (before any biometric processing); one dominant face is required; the embedding is compared by exact pgvector cosine search against **this event's** embeddings from the same model; only photos above the threshold are returned, each re-checked against the visibility rule. Responses contain photos only - no scores, boxes, vectors or other people.
+- **What is remembered.** Only the ordered ids of matched photos (`guest_match`) so the guest can come back to them. They are deleted on consent withdrawal, exit, link revocation, session expiry (worker sweep every 10 min), hiding the photo, or switching face search off for the event. Consent records (notice version + time, no identifiers) are kept as evidence.
+- **Budgets.** Per session (10), per link (2000) and per client IP (60/hour) so a link cannot be used as an oracle for "is this person in the event?". Defaults in `app/config.py`.
+- **Downloads** give the EXIF-stripped preview derivative as an attachment when the link allows it. Full-resolution originals for guests (and ZIP) come in Phase 5.
+
+Known limits (planned): uploads are a single request (resumable tus uploads come with the website), HEIC/RAW not accepted yet, rate limiters are in-memory (single API process), guest sessions are not resumable after expiry (favourites are lost), the face engine runs serialised inside the API process (fine for one box; scale-out later).
+
+**Open privacy items (need a decision, not just code)**
+
+- *Bystanders.* Faces of every person in an event photo get an embedding when face search is on. Consent withdrawal by a guest deletes what *their* search produced (their match list) and stops processing for them; it does **not** purge face vectors in the photographer's photos, because identifying "their" vectors safely needs a verified opt-out flow (otherwise anyone with a link could delete someone else's vectors). The owner's switch (`face_search_enabled`) is the event-level control.
+- *Consent text* (`app/consent.py`) is a draft; it needs legal review before any commercial launch (India DPDP, GDPR).
+- *Thresholds* (`match_threshold`, quality gate) are untuned starting points until the consented-photo accuracy test is done.
 
 ## Roadmap
 

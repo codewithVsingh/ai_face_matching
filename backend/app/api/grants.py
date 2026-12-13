@@ -1,0 +1,255 @@
+"""Photographer-side management of guest access links ("grants")."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, HTTPException, status
+from pydantic import BaseModel, Field, StringConstraints
+from sqlalchemy import delete, func, select, update
+
+from app.audit import audit
+from app.config import get_settings
+from app.deps import WRITE_ROLES, CurrentUser, DbSession, load_event
+from app.models import (
+    AccessGrant,
+    Album,
+    ConsentRecord,
+    GuestMatch,
+    GuestSession,
+    Membership,
+)
+from app.security import hash_password, new_token, token_hash
+
+router = APIRouter(prefix="/api", tags=["guest-access"])
+
+Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+
+
+class GrantIn(BaseModel):
+    kind: Literal["invite", "password"] = "invite"
+    label: Label | None = None
+    album_id: uuid.UUID | None = None  # None = the whole event
+    can_download: bool = False
+    expires_at: datetime | None = None
+    password: str | None = Field(default=None, max_length=128)  # required for kind=password
+
+
+class GrantOut(BaseModel):
+    id: uuid.UUID
+    event_id: uuid.UUID
+    kind: str
+    label: str | None
+    album_id: uuid.UUID | None
+    can_download: bool
+    expires_at: datetime | None
+    revoked_at: datetime | None
+    created_at: datetime
+    active_sessions: int = 0
+
+
+class GrantCreated(GrantOut):
+    # The secret appears here and NOWHERE else: only its hash is stored. Lose it => make a new link.
+    token: str
+    path: str
+    url: str
+
+
+def _out(g: AccessGrant, active_sessions: int = 0) -> GrantOut:
+    return GrantOut(
+        id=g.id,
+        event_id=g.event_id,
+        kind=g.kind,
+        label=g.label,
+        album_id=g.album_id,
+        can_download=g.can_download,
+        expires_at=g.expires_at,
+        revoked_at=g.revoked_at,
+        created_at=g.created_at,
+        active_sessions=active_sessions,
+    )
+
+
+@router.post(
+    "/events/{event_id}/grants", response_model=GrantCreated, status_code=status.HTTP_201_CREATED
+)
+def create_grant(
+    event_id: uuid.UUID, body: GrantIn, user: CurrentUser, db: DbSession
+) -> GrantCreated:
+    event = load_event(db, user, event_id)
+    settings = get_settings()
+    if event.state != "active":
+        raise HTTPException(status.HTTP_409_CONFLICT, "Event is archived")
+    if body.expires_at is not None:
+        if body.expires_at.tzinfo is None:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, "expires_at needs a time zone (e.g. ...Z)"
+            )
+        if body.expires_at <= datetime.now(UTC):
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "expires_at is in the past")
+    if body.album_id and not db.scalar(
+        select(Album.id).where(Album.id == body.album_id, Album.event_id == event.id)
+    ):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Album not found")
+    password_hash = None
+    if body.kind == "password":
+        if not body.password or len(body.password) < settings.min_grant_password_length:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                f"A password link needs a password of at least "
+                f"{settings.min_grant_password_length} characters",
+            )
+        password_hash = hash_password(body.password)
+    elif body.password:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "password is only for kind=password"
+        )
+
+    token = new_token()
+    grant = AccessGrant(
+        org_id=event.org_id,
+        event_id=event.id,
+        album_id=body.album_id,
+        kind=body.kind,
+        label=body.label,
+        token_hash=token_hash(token),
+        password_hash=password_hash,
+        can_download=body.can_download,
+        expires_at=body.expires_at,
+        created_by=user.id,
+    )
+    db.add(grant)
+    db.flush()
+    audit(
+        db,
+        "grant.create",
+        org_id=event.org_id,
+        event_id=event.id,
+        actor=user.id,
+        object_type="grant",
+        object_id=grant.id,
+        kind=body.kind,
+        scoped_to_album=body.album_id is not None,
+        can_download=body.can_download,
+    )
+    db.commit()
+    path = f"/g/{token}"
+    return GrantCreated(
+        **_out(grant).model_dump(),
+        token=token,
+        path=path,
+        url=settings.public_url.rstrip("/") + path,
+    )
+
+
+@router.get("/events/{event_id}/grants", response_model=list[GrantOut])
+def list_grants(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> list[GrantOut]:
+    event = load_event(db, user, event_id)
+    now = datetime.now(UTC)
+    sessions = dict(
+        db.execute(
+            select(GuestSession.grant_id, func.count())
+            .where(
+                GuestSession.event_id == event.id,
+                GuestSession.revoked_at.is_(None),
+                GuestSession.expires_at > now,
+            )
+            .group_by(GuestSession.grant_id)
+        ).all()
+    )
+    grants = db.scalars(
+        select(AccessGrant)
+        .where(AccessGrant.event_id == event.id)
+        .order_by(AccessGrant.created_at.desc())
+    )
+    return [_out(g, sessions.get(g.id, 0)) for g in grants]
+
+
+def _load_grant(db, user, grant_id: uuid.UUID) -> AccessGrant:
+    grant = db.scalar(
+        select(AccessGrant)
+        .join(Membership, Membership.org_id == AccessGrant.org_id)
+        .where(
+            AccessGrant.id == grant_id,
+            Membership.user_id == user.id,
+            Membership.role.in_(WRITE_ROLES),
+        )
+    )
+    if grant is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Link not found")
+    return grant
+
+
+@router.delete("/grants/{grant_id}", status_code=status.HTTP_204_NO_CONTENT)
+def revoke_grant(grant_id: uuid.UUID, user: CurrentUser, db: DbSession) -> None:
+    """Revoke a link. Every guest session that entered through it stops working at once, and the
+    match lists those guests had are deleted (derived data is removed with the access)."""
+    grant = _load_grant(db, user, grant_id)
+    now = datetime.now(UTC)
+    if grant.revoked_at is None:
+        grant.revoked_at = now
+    session_ids = select(GuestSession.id).where(GuestSession.grant_id == grant.id)
+    db.execute(
+        update(GuestSession)
+        .where(GuestSession.grant_id == grant.id, GuestSession.revoked_at.is_(None))
+        .values(revoked_at=now)
+    )
+    db.execute(delete(GuestMatch).where(GuestMatch.guest_session_id.in_(session_ids)))
+    db.execute(
+        update(ConsentRecord)
+        .where(
+            ConsentRecord.guest_session_id.in_(session_ids), ConsentRecord.withdrawn_at.is_(None)
+        )
+        .values(withdrawn_at=now)
+    )
+    audit(
+        db,
+        "grant.revoke",
+        org_id=grant.org_id,
+        event_id=grant.event_id,
+        actor=user.id,
+        object_type="grant",
+        object_id=grant.id,
+    )
+    db.commit()
+
+
+@router.get("/events/{event_id}/guest-activity")
+def guest_activity(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> dict:
+    """Anonymous counters for the photographer: how the guest side is being used."""
+    event = load_event(db, user, event_id)
+    now = datetime.now(UTC)
+    sessions_total, searches = db.execute(
+        select(func.count(), func.coalesce(func.sum(GuestSession.search_count), 0)).where(
+            GuestSession.event_id == event.id
+        )
+    ).one()
+    active_sessions = db.scalar(
+        select(func.count())
+        .select_from(GuestSession)
+        .where(
+            GuestSession.event_id == event.id,
+            GuestSession.revoked_at.is_(None),
+            GuestSession.expires_at > now,
+        )
+    )
+    consents = ConsentRecord.event_id == event.id
+    active = db.scalar(
+        select(func.count())
+        .select_from(ConsentRecord)
+        .where(consents, ConsentRecord.withdrawn_at.is_(None))
+    )
+    withdrawn = db.scalar(
+        select(func.count())
+        .select_from(ConsentRecord)
+        .where(consents, ConsentRecord.withdrawn_at.is_not(None))
+    )
+    return {
+        "guest_sessions": sessions_total,
+        "active_guest_sessions": active_sessions or 0,
+        "searches": int(searches),
+        "consents_active": active or 0,
+        "consents_withdrawn": withdrawn or 0,
+    }

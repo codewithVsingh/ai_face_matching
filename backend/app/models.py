@@ -4,7 +4,7 @@ Tenant/event consistency is enforced by the database with composite foreign keys
 can only point at a parent that has the SAME org_id / event_id, so a bug in application code
 cannot attach a photo of one event to an album of another.
 
-Phase 3 adds: guest_session, consent_record, favorite.
+Phase 3 adds: guest_session, consent_record, guest_match, favorite.
 """
 
 from __future__ import annotations
@@ -175,6 +175,8 @@ class MediaAsset(Base):
     faces_detected: Mapped[int | None] = mapped_column(sa.Integer)
     faces_indexed: Mapped[int | None] = mapped_column(sa.Integer)
     face_index_models: Mapped[str | None] = mapped_column(sa.Text)
+    # photographer can hide a photo from every guest view (listing, files, search, matches)
+    hidden_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     uploaded_by: Mapped[uuid.UUID | None] = mapped_column(
         sa.ForeignKey("app_user.id", ondelete="SET NULL")
     )
@@ -266,7 +268,10 @@ class AccessGrant(Base):
     event_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
     album_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid)  # NULL = whole event
     kind: Mapped[str] = mapped_column(sa.Text)
-    token_hash: Mapped[str | None] = mapped_column(sa.Text)  # SHA-256 of invite token
+    label: Mapped[str | None] = mapped_column(sa.Text)  # photographer's note, e.g. "Bride's family"
+    # Every grant is a secret link; only its SHA-256 is stored (shown to the photographer once).
+    token_hash: Mapped[str] = mapped_column(sa.Text)
+    # kind "password" = the link AND a shared password (second factor); "invite" = link only
     password_hash: Mapped[str | None] = mapped_column(sa.Text)
     can_download: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("false"))
     expires_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
@@ -284,6 +289,9 @@ class AccessGrant(Base):
         ),
         UniqueConstraint("token_hash"),
         CheckConstraint(_in("kind", ("invite", "password")), name="kind_valid"),
+        CheckConstraint(
+            "(kind = 'password') = (password_hash IS NOT NULL)", name="password_matches_kind"
+        ),
         Index("ix_access_grant_event_id", "event_id"),
     )
 
@@ -337,3 +345,90 @@ class AuditEvent(Base):
     meta: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
     created_at: Mapped[datetime] = created()
     __table_args__ = (Index("ix_audit_event_org_id_created_at", "org_id", "created_at"),)
+
+
+class GuestSession(Base):
+    """A guest's short-lived, revocable entry into ONE event through ONE grant. Every request
+    re-validates the session and its grant, so revoking a grant ends access immediately."""
+
+    __tablename__ = "guest_session"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    event_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    grant_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("access_grant.id", ondelete="CASCADE")
+    )
+    token_hash: Mapped[str] = mapped_column(sa.Text)
+    expires_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    search_count: Mapped[int] = mapped_column(sa.Integer, server_default=text("0"))
+    created_at: Mapped[datetime] = created()
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["event_id", "org_id"], ["event.id", "event.org_id"], ondelete="CASCADE"
+        ),
+        UniqueConstraint("token_hash"),
+        Index("ix_guest_session_grant_id", "grant_id"),
+        Index("ix_guest_session_expires_at", "expires_at"),
+    )
+
+
+class ConsentRecord(Base):
+    """Evidence that a guest agreed to a specific processing purpose (notice version + time).
+    Survives the guest session (it holds no biometric data and no personal identifiers); it is
+    removed with the event."""
+
+    __tablename__ = "consent_record"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    event_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    guest_session_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("guest_session.id", ondelete="SET NULL")
+    )
+    purpose: Mapped[str] = mapped_column(sa.Text)
+    notice_version: Mapped[str] = mapped_column(sa.Text)
+    granted_at: Mapped[datetime] = created()
+    withdrawn_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["event_id", "org_id"], ["event.id", "event.org_id"], ondelete="CASCADE"
+        ),
+        CheckConstraint(_in("purpose", ("selfie_search",)), name="purpose_valid"),
+        Index("ix_consent_record_guest_session_id", "guest_session_id"),
+    )
+
+
+class GuestMatch(Base):
+    """Photos matched to a guest's selfie, kept only so the guest can come back to them during
+    the session. Rank only (no similarity scores). Deleted on consent withdrawal, exit, session
+    expiry, or when face search is switched off for the event."""
+
+    __tablename__ = "guest_match"
+    guest_session_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("guest_session.id", ondelete="CASCADE"), primary_key=True
+    )
+    asset_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid, primary_key=True)
+    event_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    rank: Mapped[int] = mapped_column(sa.Integer)
+    created_at: Mapped[datetime] = created()
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["asset_id", "event_id"], ["media_asset.id", "media_asset.event_id"], ondelete="CASCADE"
+        ),
+        Index("ix_guest_match_event_id", "event_id"),
+    )
+
+
+class Favorite(Base):
+    __tablename__ = "favorite"
+    guest_session_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("guest_session.id", ondelete="CASCADE"), primary_key=True
+    )
+    asset_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid, primary_key=True)
+    event_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    created_at: Mapped[datetime] = created()
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["asset_id", "event_id"], ["media_asset.id", "media_asset.event_id"], ondelete="CASCADE"
+        ),
+    )

@@ -20,7 +20,7 @@ from alembic import command
 from app.config import get_settings
 from app.db import get_db
 from app.main import app
-from app.ratelimit import login_limiter
+from app.ratelimit import reset_all
 from app.storage import get_storage
 from app.storage.local import LocalDiskStorage
 
@@ -76,7 +76,7 @@ def _clean_db(request):
             )
         ]
         c.execute(text(f"TRUNCATE {', '.join(tables)} RESTART IDENTITY CASCADE"))
-    login_limiter.reset()
+    reset_all()
     yield
 
 
@@ -117,6 +117,33 @@ def make_client(session_factory, storage):
 @pytest.fixture
 def client(make_client) -> TestClient:
     return make_client()
+
+
+@pytest.fixture
+def scripted_engine(make_client):
+    """A model-free face engine used by the worker pipeline AND the guest search endpoint."""
+    from app.faces import service
+    from tests.guest_support import ScriptedEngine
+
+    eng = ScriptedEngine()
+    app.dependency_overrides[service.engine_provider] = lambda: lambda: eng
+    return eng
+
+
+@pytest.fixture
+def process(session_factory, storage, scripted_engine):
+    """Run the background worker until the queue is empty (derivatives + face indexing)."""
+    from app.worker import Pipeline, run_one
+
+    pipeline = Pipeline(storage, engine_factory=lambda: scripted_engine)
+
+    def drain(limit: int = 200) -> int:
+        n = 0
+        while n < limit and run_one(session_factory, pipeline, "test-worker"):
+            n += 1
+        return n
+
+    return drain
 
 
 _counter = itertools.count(1)

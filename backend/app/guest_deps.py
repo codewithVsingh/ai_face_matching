@@ -1,0 +1,82 @@
+"""Guest authentication and the ONE definition of "which photos may this guest see".
+
+Every guest endpoint that lists, serves, favourites, searches or downloads a photo builds its query
+from `visible_asset_filter`, and every request re-validates the session, its grant and the event.
+Revoking a grant therefore cuts access on the very next request. Face search only ever ranks
+photos inside this set; it cannot widen it.
+"""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Annotated
+
+from fastapi import Depends, HTTPException, Request, status
+from sqlalchemy import ColumnElement, select
+
+from app.deps import DbSession
+from app.models import AccessGrant, Event, GuestSession, MediaAsset
+from app.security import token_hash
+
+GUEST_COOKIE = "afm_guest"
+GUEST_COOKIE_PATH = "/api/guest"  # the browser never sends it to photographer endpoints
+
+
+@dataclass(frozen=True)
+class GuestContext:
+    session: GuestSession
+    grant: AccessGrant
+    event: Event
+
+
+def current_guest(request: Request, db: DbSession) -> GuestContext:
+    unauth = HTTPException(status.HTTP_401_UNAUTHORIZED, "Guest session is not valid")
+    token = request.cookies.get(GUEST_COOKIE)
+    if not token:
+        raise unauth
+    now = datetime.now(UTC)
+    row = db.execute(
+        select(GuestSession, AccessGrant, Event)
+        .join(AccessGrant, AccessGrant.id == GuestSession.grant_id)
+        .join(Event, Event.id == GuestSession.event_id)
+        .where(
+            GuestSession.token_hash == token_hash(token),
+            GuestSession.revoked_at.is_(None),
+            GuestSession.expires_at > now,
+            AccessGrant.revoked_at.is_(None),
+            (AccessGrant.expires_at.is_(None)) | (AccessGrant.expires_at > now),
+            AccessGrant.event_id == GuestSession.event_id,
+            Event.state == "active",
+        )
+    ).first()
+    if row is None:
+        raise unauth
+    return GuestContext(session=row[0], grant=row[1], event=row[2])
+
+
+Guest = Annotated[GuestContext, Depends(current_guest)]
+
+
+def visible_asset_filter(ctx: GuestContext) -> list[ColumnElement[bool]]:
+    """WHERE clauses selecting exactly the photos this guest is allowed to see."""
+    clauses: list[ColumnElement[bool]] = [
+        MediaAsset.event_id == ctx.event.id,
+        MediaAsset.status == "ready",
+        MediaAsset.hidden_at.is_(None),
+    ]
+    if ctx.grant.album_id is not None:  # album-scoped link
+        clauses.append(MediaAsset.album_id == ctx.grant.album_id)
+    return clauses
+
+
+def load_visible_asset(db, ctx: GuestContext, asset_id: uuid.UUID) -> MediaAsset:
+    """The asset, or 404 - the same answer whether it does not exist, belongs to another event,
+    is hidden, is outside the link's album, or is not processed yet."""
+    asset = db.scalar(
+        select(MediaAsset).where(MediaAsset.id == asset_id, *visible_asset_filter(ctx))
+    )
+    if asset is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Photo not found")
+    return asset

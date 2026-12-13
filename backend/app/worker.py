@@ -24,10 +24,12 @@ from app.faces.engine import FaceEngine
 from app.faces.imaging import ImageRejected, load_pil, pil_to_bgr
 from app.media import make_derivative, read_capture_time
 from app.models import Event, FaceEmbedding, MediaAsset, ProcessingJob, StorageObject
+from app.retention import purge_guest_data
 from app.storage import get_storage
 from app.storage.base import StorageAdapter, object_key
 
 log = logging.getLogger("afm.worker")
+SWEEP_EVERY_SECONDS = 600
 
 
 class JobTerminal(Exception):
@@ -229,7 +231,17 @@ def main(argv: list[str] | None = None) -> int:
         signal.signal(sig, lambda *_: stop.__setitem__("flag", True))
 
     log.info("worker %s started", worker_id)
+    last_sweep = 0.0
     while not stop["flag"]:
+        if time.monotonic() - last_sweep >= SWEEP_EVERY_SECONDS:
+            last_sweep = time.monotonic()
+            try:
+                with SessionLocal() as db:
+                    counts = purge_guest_data(db)
+                if any(counts.values()):
+                    log.info("retention sweep: %s", counts)
+            except Exception:
+                log.exception("retention sweep failed")
         if run_one(SessionLocal, pipeline, worker_id):
             continue
         if args.once:

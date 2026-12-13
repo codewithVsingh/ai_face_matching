@@ -13,7 +13,7 @@ from app import jobs
 from app.audit import audit
 from app.deps import OWNER_ONLY, WRITE_ROLES, CurrentUser, DbSession, load_event
 from app.faces.registry import DEFAULT_EMBEDDER
-from app.models import Event, FaceEmbedding, MediaAsset, Membership, ProcessingJob
+from app.models import Event, FaceEmbedding, GuestMatch, MediaAsset, Membership, ProcessingJob
 
 router = APIRouter(prefix="/api/events", tags=["events"])
 
@@ -153,6 +153,7 @@ def _set_face_search(db, event: Event, enabled: bool, actor: uuid.UUID) -> None:
     else:
         # Switching off removes every face vector of the event and cancels pending indexing.
         db.execute(delete(FaceEmbedding).where(FaceEmbedding.event_id == event.id))
+        db.execute(delete(GuestMatch).where(GuestMatch.event_id == event.id))  # derived from it
         db.execute(
             update(MediaAsset)
             .where(MediaAsset.event_id == event.id)
