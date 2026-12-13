@@ -1,6 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -16,6 +17,12 @@ class Settings(BaseSettings):
     storage_root: Path = REPO_ROOT / "storage"
     models_dir: Path = REPO_ROOT / "models"
     secret_key: str = "dev-only-change-me"
+
+    @field_validator("storage_root", "models_dir")
+    @classmethod
+    def _anchor_to_repo_root(cls, v: Path) -> Path:
+        # `./models` in .env must mean the repo's models/, not whatever the CWD happens to be
+        return v if v.is_absolute() else (REPO_ROOT / v).resolve()
 
 
 @lru_cache

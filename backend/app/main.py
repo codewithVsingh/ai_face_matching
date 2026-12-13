@@ -15,7 +15,5 @@ DbSession = Annotated[Session, Depends(get_db)]
 def healthz(db: DbSession) -> dict:
     """Liveness + DB + pgvector check."""
     db.execute(text("SELECT 1"))
-    has_vector = db.execute(
-        text("SELECT 1 FROM pg_extension WHERE extname = 'vector'")
-    ).scalar()
+    has_vector = db.execute(text("SELECT 1 FROM pg_extension WHERE extname = 'vector'")).scalar()
     return {"status": "ok", "database": "up", "pgvector": bool(has_vector)}
