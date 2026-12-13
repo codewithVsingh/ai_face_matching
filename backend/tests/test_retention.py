@@ -51,6 +51,7 @@ def test_expired_sessions_lose_their_matches_favorites_and_consent(
         "favorites": 0,
         "consents_ended": 0,
         "sessions": 0,
+        "downloads_removed": 0,
     }
 
 

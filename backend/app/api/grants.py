@@ -6,10 +6,11 @@ import uuid
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import delete, func, select, update
 
+from app import exports, tombstones
 from app.audit import audit
 from app.config import get_settings
 from app.deps import WRITE_ROLES, CurrentUser, DbSession, load_event
@@ -22,8 +23,11 @@ from app.models import (
     Membership,
 )
 from app.security import hash_password, new_token, token_hash
+from app.storage import get_storage
+from app.storage.base import StorageAdapter
 
 router = APIRouter(prefix="/api", tags=["guest-access"])
+Storage = Annotated[StorageAdapter, Depends(get_storage)]
 
 Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 
@@ -33,6 +37,9 @@ class GrantIn(BaseModel):
     label: Label | None = None
     album_id: uuid.UUID | None = None  # None = the whole event
     can_download: bool = False
+    # what a download gives the guest: the web-size photo (with the event's watermark, if any) or
+    # the full-resolution original with its metadata (GPS, camera serial...) cut out
+    download_quality: Literal["web", "original"] = "web"
     expires_at: datetime | None = None
     password: str | None = Field(default=None, max_length=128)  # required for kind=password
 
@@ -44,6 +51,7 @@ class GrantOut(BaseModel):
     label: str | None
     album_id: uuid.UUID | None
     can_download: bool
+    download_quality: str
     expires_at: datetime | None
     revoked_at: datetime | None
     created_at: datetime
@@ -65,6 +73,7 @@ def _out(g: AccessGrant, active_sessions: int = 0) -> GrantOut:
         label=g.label,
         album_id=g.album_id,
         can_download=g.can_download,
+        download_quality=g.download_quality,
         expires_at=g.expires_at,
         revoked_at=g.revoked_at,
         created_at=g.created_at,
@@ -117,6 +126,7 @@ def create_grant(
         token_hash=token_hash(token),
         password_hash=password_hash,
         can_download=body.can_download,
+        download_quality=body.download_quality,
         expires_at=body.expires_at,
         created_by=user.id,
     )
@@ -133,6 +143,7 @@ def create_grant(
         kind=body.kind,
         scoped_to_album=body.album_id is not None,
         can_download=body.can_download,
+        download_quality=body.download_quality if body.can_download else None,
     )
     db.commit()
     path = f"/g/{token}"
@@ -183,7 +194,7 @@ def _load_grant(db, user, grant_id: uuid.UUID) -> AccessGrant:
 
 
 @router.delete("/grants/{grant_id}", status_code=status.HTTP_204_NO_CONTENT)
-def revoke_grant(grant_id: uuid.UUID, user: CurrentUser, db: DbSession) -> None:
+def revoke_grant(grant_id: uuid.UUID, user: CurrentUser, db: DbSession, storage: Storage) -> None:
     """Revoke a link. Every guest session that entered through it stops working at once, and the
     match lists those guests had are deleted (derived data is removed with the access)."""
     grant = _load_grant(db, user, grant_id)
@@ -197,6 +208,7 @@ def revoke_grant(grant_id: uuid.UUID, user: CurrentUser, db: DbSession) -> None:
         .values(revoked_at=now)
     )
     db.execute(delete(GuestMatch).where(GuestMatch.guest_session_id.in_(session_ids)))
+    leftovers = exports.expire_for_sessions(db, db.scalars(session_ids).all())  # their ZIPs go too
     db.execute(
         update(ConsentRecord)
         .where(
@@ -214,6 +226,7 @@ def revoke_grant(grant_id: uuid.UUID, user: CurrentUser, db: DbSession) -> None:
         object_id=grant.id,
     )
     db.commit()
+    tombstones.run_and_commit(db, storage, leftovers)
 
 
 @router.get("/events/{event_id}/guest-activity")

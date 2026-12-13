@@ -2,7 +2,7 @@
 
 Event photo platform where a guest opens an event link/QR, takes a selfie and gets back **their** photos from the event. Photographers upload and manage events, albums and access.
 
-Status: **Phases 0-4 complete** (scaffold, face engine + CLI, backend core, guest access + selfie search API, website). Next: Phase 5 (watermark, ZIP/originals, people clustering, retention, audit viewer). Research and decisions live in `../Event_Photo_Research/` (start with `FINAL_TECHNOLOGY_RECOMMENDATION.md`). Decisions that are still open are tracked in [`docs/OPEN_DECISIONS.md`](docs/OPEN_DECISIONS.md).
+Status: **Phases 0-5 complete** (scaffold, face engine + CLI, backend core, guest access + selfie search API, website, full-feature layer: watermark, original/ZIP downloads, people tools, retention + tombstones, activity log). Next: Phase 6 (storage adapters). Research and decisions live in `../Event_Photo_Research/` (start with `FINAL_TECHNOLOGY_RECOMMENDATION.md`). Decisions that are still open are tracked in [`docs/OPEN_DECISIONS.md`](docs/OPEN_DECISIONS.md).
 
 ## Principles (from the research)
 
@@ -89,7 +89,28 @@ How it works:
 - **Search.** The request body *is* the selfie (`Content-Type: image/jpeg|png|webp`, max 10 MB), read straight into memory - no multipart spooling, nothing written to disk, storage or logs. Consent for the current notice version must be recorded first (before any biometric processing); one dominant face is required; the embedding is compared by exact pgvector cosine search against **this event's** embeddings from the same model; only photos above the threshold are returned, each re-checked against the visibility rule. Responses contain photos only - no scores, boxes, vectors or other people.
 - **What is remembered.** Only the ordered ids of matched photos (`guest_match`) so the guest can come back to them. They are deleted on consent withdrawal, exit, link revocation, session expiry (worker sweep every 10 min), hiding the photo, or switching face search off for the event. Consent records (notice version + time, no identifiers) are kept as evidence.
 - **Budgets.** Per session (10), per link (2000) and per client IP (60/hour) so a link cannot be used as an oracle for "is this person in the event?". Defaults in `app/config.py`.
-- **Downloads** give the EXIF-stripped preview derivative as an attachment when the link allows it. Full-resolution originals for guests (and ZIP) come in Phase 5.
+- **Downloads** depend on the link: *web size* (the preview, watermarked if the event has a watermark) or *original* (full resolution, metadata cut out). Details under Phase 5.
+
+**Full-feature layer (Phase 5)** - the website for all of this is described under Phase 4's routes.
+
+| Area | Endpoints |
+|---|---|
+| Watermark | `PATCH /api/events/{id}` with `watermark_text` (null/blank clears; Latin text, <= 60 chars) |
+| Link quality | `POST /api/events/{id}/grants` with `download_quality: "web" \| "original"` |
+| Guest ZIP | `POST/GET /api/guest/exports`, `GET/DELETE /api/guest/exports/{id}`, `GET /api/guest/exports/{id}/download` |
+| Photographer ZIP | `POST/GET /api/events/{id}/exports`, `GET/DELETE .../{export_id}`, `GET .../{export_id}/download` |
+| Archive / delete | `PATCH /api/events/{id}` with `state`, owner-only `POST /api/events/{id}/delete` `{confirm_name}` |
+| Per-photo opt-out | `PATCH /api/assets/{id}` with `faces_excluded` |
+| People (photographer only) | `GET /api/events/{id}/people`, `GET /api/events/{id}/faces/{face}/crop`, `POST /api/events/{id}/people/remove`, `POST /api/events/{id}/people/hide` |
+| Owner's log | `GET /api/activity` (`event_id`, `category`, `before`), `GET /api/deletions` |
+
+- **Metadata-free originals** (`app/mediastrip.py`). A guest original is the stored file with its metadata *cut out*, not re-encoded, so the picture is bit-identical. JPEG, PNG and WebP are parsed by hand with an **allow-list** (picture data, the colour profile and a minimal orientation tag are kept; EXIF/GPS, XMP, IPTC, comments, camera serials, thumbnails, trailing data are dropped), then the result is decoded again and compared (format, size, mode). Anything unexpected raises and the file is **not served** (fail closed). Mutation-tested: every rule has a test that fails without it.
+- **Watermark** (`app/watermark.py`). Stamped on the fly over thumbnails, previews and web-size downloads/ZIPs a guest sees (a tiled diagonal pattern with a small cache), never over originals, never on the photographer's own views, never stored. Changing the text applies immediately.
+- **ZIP downloads** (`app/exports.py`). A request only records *what* was asked for (the photo list is taken from the same visibility rule as the gallery); the worker builds the ZIP later, checks access and visibility **again** at build time, uses opaque names for guests (`photo-0001.jpg`, fixed timestamps) and the photographer's own names (made safe and unique) for owners, and stores it under an opaque key. It expires after 24 h or the moment the guest's session or link ends, the event is archived or deleted. A guest can only ever see their own ZIPs (another guest's id answers 404).
+- **Retention without leftovers** (`app/tombstones.py`). Deleting rows and deleting files cannot be one step, so the *tombstone* (what, who, when, counts, and the list of stored files) is written in the **same transaction** as the row delete; the files are then removed, and whatever fails is retried with backoff by the worker until it is gone. Archiving deletes the event's face vectors (and the match lists made from them) and cancels pending indexing; un-archiving re-indexes. Deleting an event needs the owner, an archived event and the exact name.
+- **People** (`app/people.py`). Faces of one event are grouped (cosine similarity to a group centre, `people_threshold`, untuned) only for the photographer, recomputed on every request - **no group or identity is stored anywhere**. "Delete face data" removes the vectors and remembers only a *rectangle on that photo* (`face_suppression`) so a later re-index skips it; "hide" removes the photos from every guest's gallery. A photo can also be opted out of face matching entirely.
+- **Worker** now also builds ZIPs and, every 30 s, retries file deletions and expires old ZIPs (the 10-minute guest-data sweep is unchanged). In-flight indexing jobs re-check, under row locks, that the event is active and the photo is not opted out before writing anything.
+- **Guest freshness.** The session carries `face_search.photos_pending` (photos still being processed or scanned) and the Find page says so, so a search that ran before the last uploads finished is not mistaken for a final answer.
 
 **Website (Phase 4)** - React 19 + TypeScript + Vite, Tailwind v4, React Router, TanStack Query, a window-virtualised photo grid.
 
@@ -97,7 +118,8 @@ How it works:
 |---|---|
 | `/` , `/login`, `/register` | Landing page and photographer sign-in / sign-up |
 | `/app` | Events list and creation |
-| `/app/events/:id` | **Photos** (upload with progress, per-file retry, select / hide / move / delete, lightbox), **Albums** (nested folders), **Sharing** (create invite or password links, show-once link + QR, revoke, anonymous activity counts), **Settings** (details, face-matching switch for owners, archive) |
+| `/app/events/:id` | **Photos** (upload with progress, per-file retry, select / hide / move / delete, lightbox, **download ZIP**, **don't match faces** per photo), **Albums** (nested folders), **People** (Phase 5), **Sharing** (create invite or password links, download quality, show-once link + QR, revoke, anonymous activity counts), **Settings** (details, **watermark**, face-matching switch for owners, archive, **delete event**) |
+| `/app/activity` | Owners only: the activity log (filter by event and kind) and the deletion records |
 | `/g/:token` | Guest entry: password prompt if needed, then the token is removed from the address bar |
 | `/guest`, `/guest/find`, `/guest/favorites` | Guest gallery, **Find my photos** (consent, camera or upload, results, withdraw) and favourites |
 
@@ -114,13 +136,13 @@ Known limits (planned): uploads are plain multi-file requests with progress, con
 
 **Open privacy items (need a decision, not just code)**
 
-- *Bystanders.* Faces of every person in an event photo get an embedding when face search is on. Consent withdrawal by a guest deletes what *their* search produced (their match list) and stops processing for them; it does **not** purge face vectors in the photographer's photos, because identifying "their" vectors safely needs a verified opt-out flow (otherwise anyone with a link could delete someone else's vectors). The owner's switch (`face_search_enabled`) is the event-level control.
+- *Bystanders.* Faces of every person in an event photo get an embedding when face search is on. Consent withdrawal by a guest deletes what *their* search produced (their match list); it does not purge face vectors in the photographer's photos (a self-service delete would let anyone with a link delete someone else's vectors). Since Phase 5 the photographer can remove a person's face data on request (People tab) and opt single photos out of face matching - see D2 for what that does and does not cover.
 - *Consent text* (`app/consent.py`) is a draft; it needs legal review before any commercial launch (India DPDP, GDPR).
 - *Thresholds* (`match_threshold`, quality gate) are untuned starting points until the consented-photo accuracy test is done.
-- *Guest downloads* are the EXIF-stripped preview, not the original. Originals and ZIP come in Phase 5.
+- *Download limits and retention schedule* are guesses (D4, R1).
 
 All of these, with the reasoning and when to revisit them, are in [`docs/OPEN_DECISIONS.md`](docs/OPEN_DECISIONS.md).
 
 ## Roadmap
 
-0 Setup → 1 Face engine + CLI → 2 Backend core → 3 Guest search API → 4 Website → 5 Full-feature layer → 6 Storage adapters → 7 Hardening. Details in the project plan.
+0 Setup → 1 Face engine + CLI → 2 Backend core → 3 Guest search API → 4 Website → **5 Full-feature layer (done)** → 6 Storage adapters → 7 Hardening. Details in the project plan.

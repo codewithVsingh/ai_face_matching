@@ -4,7 +4,18 @@ from fastapi import Depends, FastAPI
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.api import albums, assets, auth, events, grants, guest
+from app.api import (
+    activity,
+    albums,
+    assets,
+    auth,
+    event_exports,
+    events,
+    grants,
+    guest,
+    guest_exports,
+    people,
+)
 from app.db import get_db
 
 app = FastAPI(title="AI Face Matching - Event Photo Platform", version="0.3.0")
@@ -15,6 +26,10 @@ app.include_router(albums.router)
 app.include_router(assets.router)
 app.include_router(grants.router)
 app.include_router(guest.router)
+app.include_router(guest_exports.router)
+app.include_router(event_exports.router)
+app.include_router(people.router)
+app.include_router(activity.router)
 
 DbSession = Annotated[Session, Depends(get_db)]
 

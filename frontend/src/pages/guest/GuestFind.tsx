@@ -4,6 +4,7 @@ import { Link } from 'react-router'
 import { guest } from '../../api/guest'
 import { ApiError } from '../../api/http'
 import { Alert, Button, Card, CheckField, ConfirmDialog, EmptyState, PageSpinner, useToast } from '../../components/ui'
+import { GuestDownloads } from '../../features/exports/GuestDownloads'
 import { SelfieCamera } from '../../features/selfie/SelfieCamera'
 import { selfieAdvice, toSelfieJpeg } from '../../features/selfie/imageUtils'
 import { useGuestSession } from '../../lib/session'
@@ -22,6 +23,15 @@ function errorText(e: unknown): string {
     return e.message
   }
   return 'We couldn’t process that photo. Try another one.'
+}
+
+/** More photos are still being added or scanned, so a search now can miss some. */
+function FreshnessNote({ count }: { count: number }) {
+  return (
+    <Alert tone="neutral" className="mb-4">
+      {count} photo{count === 1 ? ' is' : 's are'} still being prepared, so this search may not include {count === 1 ? 'it' : 'them'} yet. Search again in a little while to catch up.
+    </Alert>
+  )
 }
 
 export default function GuestFind() {
@@ -56,6 +66,7 @@ export default function GuestFind() {
   )
 
   const consented = session?.face_search.consent_given ?? false
+  const pending = session?.face_search.photos_pending ?? 0
   const remaining = session?.face_search.searches_remaining ?? 0
 
   const search = useMutation({
@@ -123,6 +134,8 @@ export default function GuestFind() {
             </Button>
           </div>
         </div>
+        {pending > 0 && <FreshnessNote count={pending} />}
+        {count > 0 && <GuestDownloads scope="matches" count={count} label={`Download my ${count} photo${count === 1 ? '' : 's'} as ZIP`} />}
         {count === 0 ? (
           <EmptyState title="We didn’t find you yet">
             You may not be in this event’s photos, or the photographer is still adding more. Try a different selfie, or browse the full gallery.
@@ -155,6 +168,8 @@ export default function GuestFind() {
         <h2 className="font-display text-2xl font-semibold">Find my photos</h2>
         <p className="mt-1 text-[15px] text-muted">Take a selfie and we’ll show the photos from this event that match your face. Nothing leaves this event.</p>
       </div>
+
+      {pending > 0 && <FreshnessNote count={pending} />}
 
       {needsConsent && (
         <Card>

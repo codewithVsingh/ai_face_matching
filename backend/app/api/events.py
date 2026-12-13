@@ -5,17 +5,29 @@ import uuid
 from datetime import date, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import delete, func, select, update
 
-from app import jobs
+from app import exports, jobs, tombstones, watermark
 from app.audit import audit
 from app.deps import OWNER_ONLY, WRITE_ROLES, CurrentUser, DbSession, load_event
 from app.faces.registry import DEFAULT_EMBEDDER
-from app.models import Event, FaceEmbedding, GuestMatch, MediaAsset, Membership, ProcessingJob
+from app.models import (
+    Event,
+    ExportJob,
+    FaceEmbedding,
+    GuestMatch,
+    MediaAsset,
+    Membership,
+    ProcessingJob,
+    StorageObject,
+)
+from app.storage import get_storage
+from app.storage.base import StorageAdapter, export_key
 
 router = APIRouter(prefix="/api/events", tags=["events"])
+Storage = Annotated[StorageAdapter, Depends(get_storage)]
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 
@@ -31,6 +43,12 @@ class EventPatch(BaseModel):
     event_date: date | None = None
     state: str | None = Field(default=None, pattern="^(active|archived)$")
     face_search_enabled: bool | None = None
+    # text stamped over the photos guests see (never over originals); null or blank = no watermark
+    watermark_text: str | None = None
+
+
+class EventDelete(BaseModel):
+    confirm_name: str
 
 
 class EventOut(BaseModel):
@@ -40,6 +58,7 @@ class EventOut(BaseModel):
     event_date: date | None
     state: str
     face_search_enabled: bool
+    watermark_text: str | None = None
     created_at: datetime
     asset_count: int = 0
 
@@ -52,6 +71,7 @@ def _out(event: Event, asset_count: int = 0) -> EventOut:
         event_date=event.event_date,
         state=event.state,
         face_search_enabled=event.face_search_enabled,
+        watermark_text=event.watermark_text,
         created_at=event.created_at,
         asset_count=asset_count,
     )
@@ -119,19 +139,111 @@ def get_event(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> EventOut
 
 @router.patch("/{event_id}", response_model=EventOut)
 def update_event(
-    event_id: uuid.UUID, body: EventPatch, user: CurrentUser, db: DbSession
+    event_id: uuid.UUID, body: EventPatch, user: CurrentUser, db: DbSession, storage: Storage
 ) -> EventOut:
     changes = body.model_dump(exclude_unset=True)
     # Biometric switch is an owner decision; everything else any writer can edit.
     needs_owner = "face_search_enabled" in changes
     event = load_event(db, user, event_id, OWNER_ONLY if needs_owner else WRITE_ROLES)
-    for field in ("name", "event_date", "state"):
+    for field in ("name", "event_date"):
         if field in changes and changes[field] is not None:
             setattr(event, field, changes[field].strip() if field == "name" else changes[field])
+    if "watermark_text" in changes:
+        _set_watermark(db, event, changes["watermark_text"], user.id)
+    leftovers: list[uuid.UUID] = []
+    if changes.get("state") is not None:
+        leftovers = _set_state(db, event, changes["state"], user.id)
     if changes.get("face_search_enabled") is not None:
         _set_face_search(db, event, changes["face_search_enabled"], user.id)
     db.commit()
+    tombstones.run_and_commit(db, storage, leftovers)
     return _out(event, _asset_count(db, event.id))
+
+
+def _set_watermark(db, event: Event, raw: str | None, actor: uuid.UUID) -> None:
+    text = None
+    if raw is not None and raw.strip():
+        try:
+            text = watermark.validate_text(raw)
+        except ValueError as exc:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+    if text == event.watermark_text:
+        return
+    event.watermark_text = text
+    audit(
+        db,
+        "event.watermark_set" if text else "event.watermark_cleared",
+        org_id=event.org_id,
+        event_id=event.id,
+        actor=actor,
+        object_type="event",
+        object_id=event.id,
+    )
+
+
+def _set_state(db, event: Event, new_state: str, actor: uuid.UUID) -> list[uuid.UUID]:
+    """Archive or reopen an event. Returns tombstone ids whose files should be removed after commit.
+
+    Archiving closes the event to guests AND deletes its face vectors: nothing biometric is kept
+    for an event nobody is using. Reopening re-indexes (if face search is on), so it costs only
+    time. Download ZIPs are removed too."""
+    if event.state == new_state:
+        return []
+    # this UPDATE takes the event row lock first, so an in-flight indexing job finishes before the
+    # cleanup below, and any job that starts later sees the new state and stores nothing
+    db.execute(update(Event).where(Event.id == event.id).values(state=new_state))
+    event.state = new_state
+    leftovers: list[uuid.UUID] = []
+    if new_state == "archived":
+        _purge_face_data(db, event.id)
+        leftovers = exports.expire_for_event(db, event, actor)
+        action = "event.archive"
+    else:
+        if event.face_search_enabled:
+            _enqueue_indexing(db, event)
+        action = "event.unarchive"
+    audit(
+        db,
+        action,
+        org_id=event.org_id,
+        event_id=event.id,
+        actor=actor,
+        object_type="event",
+        object_id=event.id,
+    )
+    return leftovers
+
+
+def _purge_face_data(db, event_id: uuid.UUID) -> None:
+    """Every face vector of the event, what was matched from them, and the pending indexing."""
+    db.execute(delete(FaceEmbedding).where(FaceEmbedding.event_id == event_id))
+    db.execute(delete(GuestMatch).where(GuestMatch.event_id == event_id))  # derived from it
+    db.execute(
+        update(MediaAsset)
+        .where(MediaAsset.event_id == event_id)
+        .values(faces_detected=None, faces_indexed=None, face_index_models=None)
+    )
+    db.execute(
+        delete(ProcessingJob).where(
+            ProcessingJob.event_id == event_id,
+            ProcessingJob.kind == jobs.INDEX_FACES,
+            ProcessingJob.state == "queued",
+        )
+    )
+
+
+def _enqueue_indexing(db, event: Event) -> None:
+    generation = time.time_ns()  # a new generation key, so older "already done" jobs don't block
+    ready = db.scalars(
+        select(MediaAsset).where(
+            MediaAsset.event_id == event.id,
+            MediaAsset.status == "ready",
+            MediaAsset.faces_excluded_at.is_(None),
+        )
+    )
+    for asset in ready:
+        key = jobs.index_faces_key(asset.id, DEFAULT_EMBEDDER.key, generation)
+        jobs.enqueue(db, jobs.INDEX_FACES, asset, key)
 
 
 def _set_face_search(db, event: Event, enabled: bool, actor: uuid.UUID) -> None:
@@ -142,30 +254,12 @@ def _set_face_search(db, event: Event, enabled: bool, actor: uuid.UUID) -> None:
     db.execute(update(Event).where(Event.id == event.id).values(face_search_enabled=enabled))
     event.face_search_enabled = enabled
     if enabled:
-        generation = int(time.time())
-        ready = db.scalars(
-            select(MediaAsset).where(MediaAsset.event_id == event.id, MediaAsset.status == "ready")
-        )
-        for asset in ready:
-            key = jobs.index_faces_key(asset.id, DEFAULT_EMBEDDER.key, generation)
-            jobs.enqueue(db, jobs.INDEX_FACES, asset, key)
+        if event.state == "active":  # an archived event is indexed when it is reopened
+            _enqueue_indexing(db, event)
         action = "event.face_search_enabled"
     else:
         # Switching off removes every face vector of the event and cancels pending indexing.
-        db.execute(delete(FaceEmbedding).where(FaceEmbedding.event_id == event.id))
-        db.execute(delete(GuestMatch).where(GuestMatch.event_id == event.id))  # derived from it
-        db.execute(
-            update(MediaAsset)
-            .where(MediaAsset.event_id == event.id)
-            .values(faces_detected=None, faces_indexed=None, face_index_models=None)
-        )
-        db.execute(
-            delete(ProcessingJob).where(
-                ProcessingJob.event_id == event.id,
-                ProcessingJob.kind == jobs.INDEX_FACES,
-                ProcessingJob.state == "queued",
-            )
-        )
+        _purge_face_data(db, event.id)
         action = "event.face_search_disabled"
     audit(
         db,
@@ -210,3 +304,60 @@ def processing_status(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> 
         "faces_indexed": faces,
         "face_search_enabled": event.face_search_enabled,
     }
+
+
+@router.post("/{event_id}/delete", status_code=status.HTTP_204_NO_CONTENT)
+def delete_event(
+    event_id: uuid.UUID, body: EventDelete, user: CurrentUser, db: DbSession, storage: Storage
+) -> None:
+    """Delete an event for good: photos, face data, links, guest data, download ZIPs.
+
+    Owner only, only after the event was archived (so it is closed to guests and holds no face
+    vectors), and only when the exact event name is typed. A tombstone (ids, counts, who, when -
+    no photos, no names) stays behind and its stored files are removed with retries."""
+    event = load_event(db, user, event_id, OWNER_ONLY)
+    if event.state != "archived":
+        raise HTTPException(status.HTTP_409_CONFLICT, "Archive the event before deleting it.")
+    if body.confirm_name.strip() != event.name:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "The name you typed does not match this event."
+        )
+    keys = list(
+        db.scalars(
+            select(StorageObject.key)
+            .join(MediaAsset, MediaAsset.id == StorageObject.asset_id)
+            .where(MediaAsset.event_id == event.id)
+        )
+    )
+    # download ZIPs: the key follows from the export id, so even one still being built is covered
+    keys += [
+        export_key(e.org_id, e.event_id, e.id)
+        for e in db.scalars(
+            select(ExportJob).where(ExportJob.event_id == event.id, ExportJob.state != "expired")
+        )
+    ]
+    asset_count = _asset_count(db, event.id)
+    tombstone = tombstones.record(
+        db,
+        org_id=event.org_id,
+        event_id=event.id,
+        kind="event",
+        subject_id=event.id,
+        keys=keys,
+        asset_count=asset_count,
+        actor=user.id,
+    )
+    tombstone_id = tombstone.id
+    audit(
+        db,
+        "event.delete",
+        org_id=event.org_id,
+        event_id=event.id,
+        actor=user.id,
+        object_type="event",
+        object_id=event.id,
+        assets=asset_count,
+    )
+    db.delete(event)  # cascades to albums, assets, links, guest sessions, matches, exports, jobs
+    db.commit()
+    tombstones.run_and_commit(db, storage, [tombstone_id])

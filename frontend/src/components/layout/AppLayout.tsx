@@ -6,8 +6,12 @@ import { cn } from '../../lib/format'
 import { useMe } from '../../lib/session'
 import { Button, Logo } from '../ui'
 
+const navLink = ({ isActive }: { isActive: boolean }) =>
+  cn('rounded-lg px-3 py-1.5 text-[15px]', isActive ? 'bg-ink/8 font-medium' : 'text-muted hover:text-ink')
+
 export function AppLayout() {
   const me = useMe()
+  const isOwner = me.data?.memberships.some((m) => m.role === 'owner') ?? false
   const qc = useQueryClient()
   const navigate = useNavigate()
   const logout = useMutation({
@@ -29,16 +33,15 @@ export function AppLayout() {
               <Logo className="size-6" />
               {APP_NAME}
             </Link>
-            <nav aria-label="Dashboard">
-              <NavLink
-                to="/app"
-                end
-                className={({ isActive }) =>
-                  cn('rounded-lg px-3 py-1.5 text-[15px]', isActive ? 'bg-ink/8 font-medium' : 'text-muted hover:text-ink')
-                }
-              >
+            <nav aria-label="Dashboard" className="flex gap-1">
+              <NavLink to="/app" end className={navLink}>
                 Events
               </NavLink>
+              {isOwner && (
+                <NavLink to="/app/activity" className={navLink}>
+                  Activity
+                </NavLink>
+              )}
             </nav>
           </div>
           <div className="flex items-center gap-3">

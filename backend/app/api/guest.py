@@ -23,13 +23,13 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from app import consent as consent_notice
-from app.api.assets import file_response
+from app import exports, jobs, tombstones, watermark
+from app.api.assets import bytes_response, file_response
 from app.audit import audit
 from app.config import get_settings
 from app.deps import DbSession
@@ -45,6 +45,7 @@ from app.guest_deps import (
     load_visible_asset,
     visible_asset_filter,
 )
+from app.mediastrip import StripError, strip_metadata
 from app.models import (
     AccessGrant,
     Album,
@@ -55,6 +56,7 @@ from app.models import (
     GuestMatch,
     GuestSession,
     MediaAsset,
+    ProcessingJob,
     StorageObject,
 )
 from app.ratelimit import grant_password_limiter, guest_entry_limiter, search_limiter
@@ -85,12 +87,16 @@ class FaceSearchState(BaseModel):
     available: bool
     consent_given: bool
     searches_remaining: int
+    # photos in this guest's gallery that face search has not looked at yet (still being
+    # prepared or scanned): a search now may miss them, a search later will not
+    photos_pending: int = 0
 
 
 class GuestSessionOut(BaseModel):
     event: GuestEventOut
     album_id: uuid.UUID | None
     can_download: bool
+    download_quality: str
     expires_at: datetime
     face_search: FaceSearchState
 
@@ -183,17 +189,52 @@ def _session_out(db, ctx: GuestContext) -> GuestSessionOut:
         event=GuestEventOut(id=ctx.event.id, name=ctx.event.name, event_date=ctx.event.event_date),
         album_id=ctx.grant.album_id,
         can_download=ctx.grant.can_download,
+        download_quality=ctx.grant.download_quality,
         expires_at=ctx.session.expires_at,
         face_search=FaceSearchState(
             available=ctx.event.face_search_enabled,
             consent_given=_active_consent(db, ctx) is not None,
             searches_remaining=_searches_remaining(ctx),
+            photos_pending=_photos_pending(db, ctx) if ctx.event.face_search_enabled else 0,
         ),
     )
 
 
-def _end_session_data(db, session_ids) -> None:
-    """Delete everything derived from / belonging to these guest sessions."""
+def _photos_pending(db, ctx: GuestContext) -> int:
+    """Photos this guest can (or soon will) see that face search has not covered yet."""
+    scope = [MediaAsset.event_id == ctx.event.id, MediaAsset.hidden_at.is_(None)]
+    if ctx.grant.album_id is not None:
+        scope.append(MediaAsset.album_id == ctx.grant.album_id)
+    being_scanned = MediaAsset.id.in_(
+        select(ProcessingJob.asset_id).where(
+            ProcessingJob.event_id == ctx.event.id,
+            ProcessingJob.kind == jobs.INDEX_FACES,
+            ProcessingJob.state.in_(("queued", "leased")),
+        )
+    )
+    return (
+        db.scalar(
+            select(func.count())
+            .select_from(MediaAsset)
+            .where(
+                *scope,
+                or_(
+                    MediaAsset.status.in_(("uploaded", "processing")),
+                    and_(
+                        MediaAsset.status == "ready",
+                        MediaAsset.faces_excluded_at.is_(None),
+                        being_scanned,
+                    ),
+                ),
+            )
+        )
+        or 0
+    )
+
+
+def _end_session_data(db, session_ids) -> list[uuid.UUID]:
+    """Delete everything derived from / belonging to these guest sessions. Returns tombstone ids
+    for their download ZIPs: run them (`tombstones.run_and_commit`) after committing."""
     db.execute(delete(GuestMatch).where(GuestMatch.guest_session_id.in_(session_ids)))
     db.execute(delete(Favorite).where(Favorite.guest_session_id.in_(session_ids)))
     db.execute(
@@ -203,6 +244,7 @@ def _end_session_data(db, session_ids) -> None:
         )
         .values(withdrawn_at=datetime.now(UTC))
     )
+    return exports.expire_for_sessions(db, session_ids)
 
 
 def _set_cookie(response: Response, token: str, max_age: int) -> None:
@@ -225,7 +267,9 @@ def get_consent_notice() -> dict[str, str]:
 
 
 @router.post("/enter", response_model=GuestSessionOut)
-def enter(body: EnterIn, request: Request, response: Response, db: DbSession) -> GuestSessionOut:
+def enter(
+    body: EnterIn, request: Request, response: Response, db: DbSession, storage: Storage
+) -> GuestSessionOut:
     ip_key = f"ip:{_client_ip(request)}"
     if guest_entry_limiter.blocked(ip_key):
         raise HTTPException(
@@ -297,6 +341,7 @@ def enter(body: EnterIn, request: Request, response: Response, db: DbSession) ->
         grant_password_limiter.clear(gkey)
 
     # one guest session per browser: a previous one (maybe for another event) ends here
+    leftovers: list[uuid.UUID] = []
     old = request.cookies.get(GUEST_COOKIE)
     if old:
         old_ids = db.scalars(
@@ -308,7 +353,7 @@ def enter(body: EnterIn, request: Request, response: Response, db: DbSession) ->
             db.execute(
                 update(GuestSession).where(GuestSession.id.in_(old_ids)).values(revoked_at=now)
             )
-            _end_session_data(db, old_ids)
+            leftovers = _end_session_data(db, old_ids)
 
     settings = get_settings()
     expires = now + timedelta(hours=settings.guest_session_hours)
@@ -333,6 +378,7 @@ def enter(body: EnterIn, request: Request, response: Response, db: DbSession) ->
         object_id=session.id,
     )
     db.commit()
+    tombstones.run_and_commit(db, storage, leftovers)
     _set_cookie(response, token, int((expires - now).total_seconds()))
     return _session_out(db, GuestContext(session=session, grant=grant, event=event))
 
@@ -343,14 +389,14 @@ def get_session(ctx: Guest, db: DbSession) -> GuestSessionOut:
 
 
 @router.post("/exit", status_code=status.HTTP_204_NO_CONTENT)
-def exit_session(ctx: Guest, response: Response, db: DbSession) -> None:
+def exit_session(ctx: Guest, response: Response, db: DbSession, storage: Storage) -> None:
     """Leave: the session ends and its match list, favourites and consent are removed."""
     db.execute(
         update(GuestSession)
         .where(GuestSession.id == ctx.session.id)
         .values(revoked_at=datetime.now(UTC))
     )
-    _end_session_data(db, [ctx.session.id])
+    leftovers = _end_session_data(db, [ctx.session.id])
     audit(
         db,
         "guest.exit",
@@ -360,6 +406,7 @@ def exit_session(ctx: Guest, response: Response, db: DbSession) -> None:
         object_id=ctx.session.id,
     )
     db.commit()
+    tombstones.run_and_commit(db, storage, leftovers)
     response.delete_cookie(GUEST_COOKIE, path=GUEST_COOKIE_PATH)
 
 
@@ -412,23 +459,44 @@ def get_file(
     ctx: Guest,
     db: DbSession,
     storage: Storage,
-) -> StreamingResponse:
-    """Thumb/preview inline; `download` = the preview derivative as an attachment (EXIF/GPS were
-    stripped when it was made). Full-resolution originals are not offered to guests in this phase."""
+) -> Response:
+    """Thumb/preview inline; `download` as an attachment.
+
+    What a guest gets is decided by the link: `web` = the preview-size photo, `original` = the
+    full-resolution file with every metadata block cut out (no GPS, no camera serial, no
+    re-encoding). The event's watermark, if set, is stamped over everything shown or downloaded at
+    web size - never over an original, and never on the photographer's own views."""
     asset = load_visible_asset(db, ctx, asset_id)
     if kind == "download" and not ctx.grant.can_download:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Downloads are not allowed for this link")
+    original = kind == "download" and ctx.grant.download_quality == "original"
+    stored = "original" if original else ("preview" if kind == "download" else kind)
     obj = db.scalar(
         select(StorageObject).where(
-            StorageObject.asset_id == asset.id,
-            StorageObject.kind == ("preview" if kind == "download" else kind),
+            StorageObject.asset_id == asset.id, StorageObject.kind == stored
         )
     )
     if obj is None or not storage.exists(obj.key):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Photo not found")
     extra = {}
     if kind == "download":
-        extra["Content-Disposition"] = f'attachment; filename="photo-{str(asset.id)[:8]}.jpg"'
+        ext = obj.key.rsplit(".", 1)[-1]
+        extra["Content-Disposition"] = f'attachment; filename="photo-{str(asset.id)[:8]}.{ext}"'
+    if original:
+        try:
+            data = strip_metadata(storage.read_bytes(obj.key))
+        except StripError:
+            # fail closed: a file whose metadata cannot be removed with certainty is not handed out
+            raise HTTPException(
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+                "This photo can't be prepared for download right now.",
+            ) from None
+        return bytes_response(data, obj.content_type, extra)
+    if ctx.event.watermark_text:
+        data = watermark.watermarked(
+            obj.sha256, lambda: storage.read_bytes(obj.key), ctx.event.watermark_text
+        )
+        return bytes_response(data, "image/jpeg", extra)
     return file_response(storage, obj, extra)
 
 

@@ -10,6 +10,8 @@ export type EventItem = {
   event_date: string | null
   state: 'active' | 'archived'
   face_search_enabled: boolean
+  /** text stamped over the photos guests see; null = none */
+  watermark_text: string | null
   created_at: string
   asset_count: number
 }
@@ -34,6 +36,8 @@ export type Asset = {
   faces_detected: number | null
   faces_indexed: number | null
   hidden: boolean
+  /** the photographer opted this photo out of face matching */
+  faces_excluded: boolean
   created_at: string
   thumb_url: string
   preview_url: string
@@ -55,11 +59,13 @@ export type Grant = {
   label: string | null
   album_id: string | null
   can_download: boolean
+  download_quality: DownloadQuality
   expires_at: string | null
   revoked_at: string | null
   created_at: string
   active_sessions: number
 }
+export type DownloadQuality = 'web' | 'original'
 export type GrantCreated = Grant & { token: string; path: string; url: string }
 export type GuestActivity = {
   guest_sessions: number
@@ -74,8 +80,9 @@ export type GuestSession = {
   event: { id: string; name: string; event_date: string | null }
   album_id: string | null
   can_download: boolean
+  download_quality: DownloadQuality
   expires_at: string
-  face_search: { available: boolean; consent_given: boolean; searches_remaining: number }
+  face_search: { available: boolean; consent_given: boolean; searches_remaining: number; photos_pending: number }
 }
 export type GuestAsset = {
   id: string
@@ -92,3 +99,60 @@ export type GuestAssetPage = { total: number; items: GuestAsset[] }
 export type GuestAlbum = { id: string; title: string; photo_count: number }
 export type SearchResult = { count: number; matches: GuestAsset[] }
 export type ConsentNotice = { version: string; purpose: string; text: string }
+
+// ---- downloads (ZIP) ----
+export type ExportState = 'queued' | 'running' | 'ready' | 'failed' | 'expired'
+export type ExportItem = {
+  id: string
+  scope: string
+  quality: DownloadQuality
+  state: ExportState
+  photo_count: number
+  file_count: number
+  byte_size: number | null
+  created_at: string
+  expires_at: string
+  error: string | null
+  download_url: string | null
+}
+export type GuestExportScope = 'all' | 'matches' | 'favorites'
+
+// ---- people (photographer only) ----
+export type FaceRef = { id: number; asset_id: string }
+export type Person = { face_count: number; photo_count: number; faces: FaceRef[]; truncated: boolean }
+export type People = {
+  threshold: number
+  faces: number
+  people: number
+  seen_once: number
+  offset: number
+  limit: number
+  items: Person[]
+}
+
+// ---- activity log (owner only) ----
+export type ActivityCategory = 'photos' | 'events' | 'sharing' | 'guests' | 'downloads' | 'people'
+export type ActivityItem = {
+  id: number
+  created_at: string
+  action: string
+  actor: string | null
+  event_id: string | null
+  event_name: string | null
+  object_type: string | null
+  decision: 'allow' | 'deny' | string
+  details: Record<string, unknown>
+}
+export type ActivityPage = { items: ActivityItem[]; next_before: number | null }
+export type Deletion = {
+  id: string
+  kind: 'asset' | 'event'
+  event_id: string
+  event_name: string | null
+  deleted_by: string | null
+  asset_count: number
+  created_at: string
+  completed_at: string | null
+  files_remaining: number
+  attempts: number
+}

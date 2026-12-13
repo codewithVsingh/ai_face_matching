@@ -75,7 +75,7 @@ class ScriptedEngine:
         self.analyze_calls += 1
         out = []
         for i, f in enumerate(_faces_for_width(bgr.shape[1])):
-            face = DetectedFace(10 * i, 10, 80 - 5 * i, 90, np.zeros((5, 2)), 0.95)
+            face = DetectedFace(150 * i, 10, 80 - 5 * i, 90, np.zeros((5, 2)), 0.95)
             if isinstance(f, str):
                 q = QualityResult(False, ("blurry",), {"face_px": 80.0})
                 out.append(FaceResult(face, q, None))

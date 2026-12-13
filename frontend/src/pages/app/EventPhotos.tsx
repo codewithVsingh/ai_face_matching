@@ -7,6 +7,7 @@ import { Lightbox } from '../../components/Lightbox'
 import type { LightboxItem } from '../../components/Lightbox'
 import { PhotoGrid } from '../../components/PhotoGrid'
 import { Alert, Button, ConfirmDialog, EmptyState, PageSpinner, SelectField, useToast } from '../../components/ui'
+import { EventDownloadDialog } from '../../features/exports/EventDownloadDialog'
 import { UploadPanel } from '../../features/upload/UploadPanel'
 import { buildTree, flattenTree } from '../../lib/folders'
 import { MoveDialog } from './MoveDialog'
@@ -25,6 +26,7 @@ export default function EventPhotos() {
   const [viewer, setViewer] = useState<number | null>(null)
   const [moving, setMoving] = useState<string[] | null>(null)
   const [deleting, setDeleting] = useState<string[] | null>(null)
+  const [downloading, setDownloading] = useState(false)
 
   const albums = useAlbums(event.id)
   const uploadFolders = useFolders(uploadAlbum || null)
@@ -82,6 +84,9 @@ export default function EventPhotos() {
   const ids = [...selected]
   const hide = (list: string[], hidden: boolean) =>
     bulk.mutate({ ids: list, verb: hidden ? 'Hid' : 'Restored', run: (id) => assetsApi.patch(id, { hidden }) })
+  // opt photos out of (or back into) face matching; the photo itself stays visible
+  const matchFaces = (list: string[], excluded: boolean) =>
+    bulk.mutate({ ids: list, verb: excluded ? 'Stopped face matching for' : 'Re-enabled face matching for', run: (id) => assetsApi.patch(id, { faces_excluded: excluded }) })
 
   const proc = processing.data?.assets
   const nProcessing = (proc?.uploaded ?? 0) + (proc?.processing ?? 0)
@@ -139,12 +144,17 @@ export default function EventPhotos() {
             ))}
           </SelectField>
         </div>
+        <div className="flex flex-wrap items-center gap-3">
+        <Button variant="secondary" size="sm" onClick={() => setDownloading(true)} disabled={total === 0}>
+          Download…
+        </Button>
         <p className="text-sm text-muted" role="status" aria-live="polite">
           {total} photo{total === 1 ? '' : 's'}
           {nProcessing > 0 && ` · ${nProcessing} being prepared`}
           {nProblem > 0 && ` · ${nProblem} with problems`}
           {event.face_search_enabled && processing.data && ` · ${processing.data.faces_indexed} faces indexed`}
         </p>
+        </div>
       </div>
 
       {selected.size > 0 && (
@@ -163,6 +173,16 @@ export default function EventPhotos() {
           <Button size="sm" variant="secondary" onClick={() => setMoving(ids)}>
             Move…
           </Button>
+          {event.face_search_enabled && (
+            <>
+              <Button size="sm" variant="secondary" onClick={() => matchFaces(ids, true)}>
+                Don’t match faces
+              </Button>
+              <Button size="sm" variant="secondary" onClick={() => matchFaces(ids, false)}>
+                Match faces again
+              </Button>
+            </>
+          )}
           <Button size="sm" variant="danger" onClick={() => setDeleting(ids)}>
             Delete…
           </Button>
@@ -214,6 +234,11 @@ export default function EventPhotos() {
               <Button size="sm" variant="secondary" onClick={() => setMoving([current.id])}>
                 Move…
               </Button>
+              {event.face_search_enabled && (
+                <Button size="sm" variant="secondary" onClick={() => matchFaces([current.id], !current.faces_excluded)}>
+                  {current.faces_excluded ? 'Match faces again' : 'Don’t match faces'}
+                </Button>
+              )}
               <Button size="sm" variant="danger" onClick={() => setDeleting([current.id])}>
                 Delete…
               </Button>
@@ -222,6 +247,7 @@ export default function EventPhotos() {
         }
       />
 
+      <EventDownloadDialog open={downloading} eventId={event.id} albumId={albumFilter} albumTitle={albumFilter ? albumTitle(albumFilter) : undefined} onClose={() => setDownloading(false)} />
       <MoveDialog
         open={moving !== null}
         eventId={event.id}

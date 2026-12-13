@@ -1,9 +1,9 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { useOutletContext } from 'react-router'
+import { useNavigate, useOutletContext } from 'react-router'
 import { events } from '../../api/photographer'
 import type { EventItem } from '../../api/types'
-import { Alert, Badge, Button, Card, ConfirmDialog, TextField, useToast } from '../../components/ui'
+import { Alert, Badge, Button, Card, ConfirmDialog, Dialog, TextField, useToast } from '../../components/ui'
 import { useMe } from '../../lib/session'
 import { pendingCount, useProcessing } from './queries'
 
@@ -53,6 +53,8 @@ export default function EventSettings() {
         </form>
       </Card>
 
+      <WatermarkCard event={event} />
+
       <Card>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="max-w-xl">
@@ -98,8 +100,8 @@ export default function EventSettings() {
         <h2 className="font-display text-xl font-semibold">{event.state === 'active' ? 'Archive event' : 'Archived event'}</h2>
         <p className="mt-1 text-[15px] text-muted">
           {event.state === 'active'
-            ? 'Archiving closes the gallery to guests (their links stop working) and stops new uploads. Nothing is deleted.'
-            : 'This event is closed to guests and uploads. Restore it to open it again.'}
+            ? 'Archiving closes the gallery to guests (their links stop working), stops new uploads, deletes this event’s face templates and removes any download ZIPs. Your photos are kept.'
+            : 'This event is closed to guests and uploads, and holds no face templates. Restoring opens it again and, if face matching is on, scans the photos again.'}
         </p>
         <div className="mt-4">
           {event.state === 'active' ? (
@@ -113,6 +115,8 @@ export default function EventSettings() {
           )}
         </div>
       </Card>
+
+      {isOwner && <DeleteEventCard event={event} />}
 
       <ConfirmDialog
         open={confirmFace !== null}
@@ -143,8 +147,136 @@ export default function EventSettings() {
         onClose={() => setConfirmArchive(false)}
         onConfirm={() => patch.mutate({ state: 'archived' }, { onSuccess: () => toast.show('Event archived.', 'success') })}
       >
-        <p>Guests with a link are locked out right away. You can restore the event later.</p>
+        <p>Guests with a link are locked out right away, face templates and download ZIPs are deleted, and you can restore the event later.</p>
       </ConfirmDialog>
     </div>
+  )
+}
+
+/** Text stamped over the photos guests see. Originals and the photographer's own views stay clean. */
+function WatermarkCard({ event }: { event: EventItem }) {
+  const qc = useQueryClient()
+  const toast = useToast()
+  const [text, setText] = useState(event.watermark_text ?? '')
+  const save = useMutation({
+    mutationFn: (value: string | null) => events.patch(event.id, { watermark_text: value }),
+    onSuccess: (ev) => {
+      qc.setQueryData(['event', event.id], ev)
+      qc.invalidateQueries({ queryKey: ['events'] })
+      setText(ev.watermark_text ?? '')
+      toast.show(ev.watermark_text ? 'Watermark saved.' : 'Watermark removed.', 'success')
+    },
+  })
+  const dirty = text.trim() !== (event.watermark_text ?? '')
+  return (
+    <Card>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="max-w-xl">
+          <h2 className="font-display text-xl font-semibold">Watermark</h2>
+          <p className="mt-1 text-[15px] text-muted">
+            Text stamped across the photos guests see: the gallery, previews and web-size downloads. Your own views and the original files are never stamped.
+            Guests whose link offers full-size originals get those clean.
+          </p>
+        </div>
+        <Badge tone={event.watermark_text ? 'accent' : 'neutral'}>{event.watermark_text ? 'On' : 'Off'}</Badge>
+      </div>
+      <form
+        className="mt-4 flex flex-wrap items-end gap-3"
+        onSubmit={(e) => {
+          e.preventDefault()
+          save.mutate(text.trim() || null)
+        }}
+      >
+        <TextField
+          className="min-w-64 flex-1"
+          label="Watermark text"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          maxLength={60}
+          placeholder="© Studio Rao 2026"
+          hint="Up to 60 characters: letters, digits and common punctuation."
+          error={save.error?.message}
+        />
+        <Button type="submit" loading={save.isPending} disabled={!dirty}>
+          Save
+        </Button>
+        {event.watermark_text && (
+          <Button variant="secondary" disabled={save.isPending} onClick={() => save.mutate(null)}>
+            Remove
+          </Button>
+        )}
+      </form>
+    </Card>
+  )
+}
+
+/** Delete for good: only after archiving, and only by typing the event's exact name. */
+function DeleteEventCard({ event }: { event: EventItem }) {
+  const [open, setOpen] = useState(false)
+  const archived = event.state === 'archived'
+  return (
+    <Card className="border-rose-700/30">
+      <h2 className="font-display text-xl font-semibold text-rose-700">Delete event</h2>
+      <p className="mt-1 text-[15px] text-muted">
+        Permanently deletes all {event.asset_count} photo{event.asset_count === 1 ? '' : 's'} (originals and previews), share links, guest data and downloads of this event.
+        A short record stays in your activity log saying it was deleted, by whom and when - never the photos or any face data.
+      </p>
+      <div className="mt-4">
+        {archived ? (
+          <Button variant="danger" onClick={() => setOpen(true)}>
+            Delete this event…
+          </Button>
+        ) : (
+          <Alert tone="neutral">Archive the event first. That closes it to guests and deletes its face data; then it can be deleted for good.</Alert>
+        )}
+      </div>
+      <Dialog open={open} onClose={() => setOpen(false)} title="Delete this event for good?" size="sm">
+        <DeleteForm event={event} onClose={() => setOpen(false)} />
+      </Dialog>
+    </Card>
+  )
+}
+
+function DeleteForm({ event, onClose }: { event: EventItem; onClose: () => void }) {
+  const qc = useQueryClient()
+  const toast = useToast()
+  const navigate = useNavigate()
+  const [typed, setTyped] = useState('')
+  const remove = useMutation({
+    mutationFn: () => events.remove(event.id, typed),
+    onSuccess: () => {
+      qc.removeQueries({ queryKey: ['event', event.id] })
+      qc.invalidateQueries({ queryKey: ['events'] })
+      toast.show('Event deleted.', 'success')
+      navigate('/app', { replace: true })
+    },
+  })
+  const matches = typed.trim() === event.name
+  return (
+    <form
+      className="space-y-4"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (matches) remove.mutate()
+      }}
+    >
+      <Alert tone="warn">This cannot be undone. Photos, links and downloads are removed for good.</Alert>
+      <TextField
+        label={`Type “${event.name}” to confirm`}
+        value={typed}
+        onChange={(e) => setTyped(e.target.value)}
+        autoComplete="off"
+        autoFocus
+      />
+      {remove.error && <Alert>{remove.error.message}</Alert>}
+      <div className="flex justify-end gap-2 pt-1">
+        <Button variant="ghost" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button type="submit" variant="danger" loading={remove.isPending} disabled={!matches}>
+          Delete for good
+        </Button>
+      </div>
+    </form>
   )
 }

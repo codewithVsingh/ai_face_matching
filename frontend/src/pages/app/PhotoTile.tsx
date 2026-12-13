@@ -35,7 +35,7 @@ function FaceBadge({ asset }: { asset: Asset }) {
 
 export function PhotoTile({ asset, index, selected, selecting, showFaces, onOpen, onToggle }: Props) {
   const ready = asset.status === 'ready'
-  const faces = showFaces && ready && asset.faces_indexed !== null ? `, ${faceSummary(asset).long}` : ''
+  const faces = showFaces && asset.faces_excluded ? ', not used for face matching' : showFaces && ready && asset.faces_indexed !== null ? `, ${faceSummary(asset).long}` : ''
   const label = `Photo ${index + 1}: ${asset.original_filename}${asset.hidden ? ', hidden from guests' : ''}${faces}${selected ? ', selected' : ''}`
   return (
     <div className={cn('group relative aspect-square overflow-hidden rounded-lg bg-line', selected && 'ring-4 ring-ember-600')}>
@@ -83,7 +83,8 @@ export function PhotoTile({ asset, index, selected, selecting, showFaces, onOpen
         {(asset.status === 'failed' || asset.status === 'quarantined') && (
           <span className="rounded bg-rose-700 px-1.5 py-0.5 text-[11px] text-white">Problem</span>
         )}
-        {showFaces && ready && asset.faces_indexed !== null && <FaceBadge asset={asset} />}
+        {showFaces && asset.faces_excluded && <span className="rounded bg-ink/80 px-1.5 py-0.5 text-[11px] text-white">No face matching</span>}
+        {showFaces && !asset.faces_excluded && ready && asset.faces_indexed !== null && <FaceBadge asset={asset} />}
       </div>
     </div>
   )

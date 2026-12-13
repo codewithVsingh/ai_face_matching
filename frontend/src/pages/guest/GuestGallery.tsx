@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from 'react'
 import { Alert, EmptyState, PageSpinner } from '../../components/ui'
+import { GuestDownloads } from '../../features/exports/GuestDownloads'
 import { cn } from '../../lib/format'
 import { useGuestSession } from '../../lib/session'
 import { GuestPhotos } from './GuestPhotos'
@@ -42,6 +43,7 @@ export default function GuestGallery() {
       <p className="mb-3 text-sm text-muted" role="status" aria-live="polite">
         {q.isSuccess && `${total} photo${total === 1 ? '' : 's'}`}
       </p>
+      <GuestDownloads scope="all" albumId={albumId} count={total} label={albumId ? `Download this album (${total}) as ZIP` : `Download all ${total} as ZIP`} />
       {q.isPending && <PageSpinner label="Loading photos" />}
       {q.error && <Alert>{q.error.message}</Alert>}
       {q.isSuccess && items.length === 0 && <EmptyState title="No photos here yet">The photographer hasn’t published photos to this link yet. Check back soon.</EmptyState>}

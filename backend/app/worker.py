@@ -17,19 +17,28 @@ from collections.abc import Callable
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
-from app import jobs
+from app import exports, jobs, tombstones
 from app.config import get_settings
 from app.db import SessionLocal
 from app.faces.engine import FaceEngine
+from app.faces.geometry import SUPPRESSION_IOU, iou
 from app.faces.imaging import ImageRejected, load_pil, pil_to_bgr
 from app.media import make_derivative, read_capture_time
-from app.models import Event, FaceEmbedding, MediaAsset, ProcessingJob, StorageObject
+from app.models import (
+    Event,
+    FaceEmbedding,
+    FaceSuppression,
+    MediaAsset,
+    ProcessingJob,
+    StorageObject,
+)
 from app.retention import purge_guest_data
 from app.storage import get_storage
 from app.storage.base import StorageAdapter, object_key
 
 log = logging.getLogger("afm.worker")
-SWEEP_EVERY_SECONDS = 600
+SWEEP_EVERY_SECONDS = 600  # guest data retention
+CLEANUP_EVERY_SECONDS = 30  # stored-file deletion retries and expired downloads
 
 
 class JobTerminal(Exception):
@@ -137,11 +146,13 @@ class Pipeline:
         self._index_faces(db, asset, im)
 
     def _index_faces(self, db: Session, asset: MediaAsset, im) -> None:
-        """Detect + embed, then store - but only if face search is STILL enabled for the event.
+        """Detect + embed, then store - but only if face search is STILL wanted for this photo.
 
-        The flag is re-read under a shared row lock right before writing. Switching the feature
-        off updates the event row (waiting for this transaction) and then deletes embeddings, so
-        a job that was already in flight cannot leave biometric data behind."""
+        The event row is re-read under a shared lock right before writing. Switching face search
+        off, archiving the event, or opting this photo out each update the event/photo row FIRST
+        (waiting for this transaction) and delete the vectors afterwards, so a job that was already
+        in flight cannot leave biometric data behind. Faces the photographer removed on request
+        (`face_suppression`) are never stored again."""
         engine = self.face_engine
         results = engine.analyze(pil_to_bgr(im))
         event = db.execute(
@@ -150,10 +161,23 @@ class Pipeline:
             .with_for_update(read=True)
             .execution_options(
                 populate_existing=True
-            )  # must see the committed flag, not a cached one
+            )  # must see the committed state, not a cached one
         ).scalar_one_or_none()
-        if event is None or not event.face_search_enabled:
+        if event is None or not event.face_search_enabled or event.state != "active":
             return
+        db.flush()  # populate_existing below must not throw away this job's unsaved changes
+        locked = db.execute(
+            select(MediaAsset)
+            .where(MediaAsset.id == asset.id)
+            .with_for_update(read=True)
+            .execution_options(populate_existing=True)
+        ).scalar_one_or_none()
+        if locked is None or locked.faces_excluded_at is not None:
+            return
+        removed = [
+            (b.box_x, b.box_y, b.box_w, b.box_h)
+            for b in db.scalars(select(FaceSuppression).where(FaceSuppression.asset_id == asset.id))
+        ]
         db.execute(delete(FaceEmbedding).where(FaceEmbedding.asset_id == asset.id))
         keys = engine.model_keys
         indexed = 0
@@ -161,6 +185,8 @@ class Pipeline:
             if r.embedding is None:
                 continue
             f = r.face
+            if any(iou((f.x, f.y, f.w, f.h), box) >= SUPPRESSION_IOU for box in removed):
+                continue
             db.add(
                 FaceEmbedding(
                     org_id=asset.org_id,
@@ -217,6 +243,23 @@ def run_one(session_factory: sessionmaker, pipeline: Pipeline, worker_id: str) -
         return True
 
 
+def _with_db(fn, storage):
+    with SessionLocal() as db:
+        counts = fn(db, storage)
+    if counts and any(counts.values()):
+        log.info("%s", counts)
+    return counts
+
+
+def _guarded(what: str, fn):
+    """Run one piece of housekeeping; a failure is logged and never stops the worker."""
+    try:
+        return fn()
+    except Exception:
+        log.exception("%s failed", what)
+        return False
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Event photo background worker")
     ap.add_argument("--once", action="store_true", help="drain the queue, then exit")
@@ -231,18 +274,21 @@ def main(argv: list[str] | None = None) -> int:
         signal.signal(sig, lambda *_: stop.__setitem__("flag", True))
 
     log.info("worker %s started", worker_id)
-    last_sweep = 0.0
+    storage = pipeline.storage
+    last_sweep = last_cleanup = 0.0
     while not stop["flag"]:
+        if time.monotonic() - last_cleanup >= CLEANUP_EVERY_SECONDS:
+            last_cleanup = time.monotonic()
+            _guarded("file deletion retries", lambda: _with_db(tombstones.sweep, storage))
+            _guarded("expired downloads", lambda: _with_db(exports.sweep, storage))
         if time.monotonic() - last_sweep >= SWEEP_EVERY_SECONDS:
             last_sweep = time.monotonic()
-            try:
-                with SessionLocal() as db:
-                    counts = purge_guest_data(db)
-                if any(counts.values()):
-                    log.info("retention sweep: %s", counts)
-            except Exception:
-                log.exception("retention sweep failed")
+            _guarded(
+                "retention sweep", lambda: _with_db(lambda db, _s: purge_guest_data(db), storage)
+            )
         if run_one(SessionLocal, pipeline, worker_id):
+            continue
+        if _guarded("download build", lambda: exports.run_one(SessionLocal, storage)):
             continue
         if args.once:
             break

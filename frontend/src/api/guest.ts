@@ -1,5 +1,5 @@
 import { api } from './http'
-import type { ConsentNotice, GuestAlbum, GuestAssetPage, GuestSession, SearchResult } from './types'
+import type { ConsentNotice, ExportItem, GuestAlbum, GuestAssetPage, GuestExportScope, GuestSession, SearchResult } from './types'
 
 export const guest = {
   notice: () => api<ConsentNotice>('/api/guest/consent-notice'),
@@ -24,4 +24,12 @@ export const guest = {
       { method: 'POST', body: selfie, headers: { 'Content-Type': selfie.type || 'image/jpeg' } },
     ),
   withdraw: () => api('/api/guest/consent/withdraw', { method: 'POST' }),
+}
+
+export const guestExports = {
+  list: () => api<ExportItem[]>('/api/guest/exports'),
+  get: (id: string) => api<ExportItem>(`/api/guest/exports/${id}`),
+  create: (scope: GuestExportScope, albumId?: string) =>
+    api<ExportItem>('/api/guest/exports', { method: 'POST', json: { scope, album_id: albumId } }),
+  remove: (id: string) => api(`/api/guest/exports/${id}`, { method: 'DELETE' }),
 }

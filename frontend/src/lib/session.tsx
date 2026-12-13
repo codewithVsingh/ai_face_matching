@@ -46,6 +46,8 @@ export function useGuestSession() {
       }
     },
     staleTime: 30_000,
+    // while photos are still being added/scanned, keep the "still being prepared" count fresh
+    refetchInterval: (q) => ((q.state.data?.face_search.photos_pending ?? 0) > 0 ? 15_000 : false),
   })
 }
 

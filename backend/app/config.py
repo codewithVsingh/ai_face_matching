@@ -40,6 +40,18 @@ class Settings(BaseSettings):
     thumb_px: int = 480
     preview_px: int = 1920
 
+    # downloads (Phase 5): ZIP exports are built by the worker and expire on their own
+    export_ttl_hours: int = 24
+    export_max_files: int = 1000
+    export_max_bytes: int = 2 * 1024**3
+    export_max_active_per_session: int = 3
+    # the owners of the photos may take far more at once than a guest
+    export_max_files_staff: int = 5000
+    export_max_bytes_staff: int = 20 * 1024**3
+    # Faces of one event are grouped for the photographer when their cosine similarity to a
+    # group's centre is at least this. UNTUNED, like match_threshold: it needs the accuracy test.
+    people_threshold: float = 0.45
+
     # background jobs
     job_lease_seconds: int = 300
     job_max_attempts: int = 3

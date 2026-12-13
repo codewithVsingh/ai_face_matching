@@ -5,6 +5,7 @@ import logging
 import os
 import re
 import tempfile
+import time
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -27,12 +28,21 @@ from pydantic import BaseModel
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 
-from app import jobs
+from app import jobs, tombstones
 from app.audit import audit
 from app.config import get_settings
 from app.deps import CurrentUser, DbSession, load_asset, load_event
+from app.faces.registry import DEFAULT_EMBEDDER
 from app.media import sniff_image_type
-from app.models import Album, Folder, GuestMatch, MediaAsset, StorageObject
+from app.models import (
+    Album,
+    Event,
+    FaceEmbedding,
+    Folder,
+    GuestMatch,
+    MediaAsset,
+    StorageObject,
+)
 from app.storage import get_storage
 from app.storage.base import EXT_FOR_TYPE, StorageAdapter, object_key
 
@@ -60,6 +70,7 @@ class AssetOut(BaseModel):
     faces_detected: int | None
     faces_indexed: int | None
     hidden: bool = False
+    faces_excluded: bool = False
     created_at: datetime
     thumb_url: str
     preview_url: str
@@ -88,6 +99,7 @@ def _out(a: MediaAsset, duplicate: bool = False) -> AssetOut:
         faces_detected=a.faces_detected,
         faces_indexed=a.faces_indexed,
         hidden=a.hidden_at is not None,
+        faces_excluded=a.faces_excluded_at is not None,
         created_at=a.created_at,
         thumb_url=f"/api/assets/{a.id}/thumb",
         preview_url=f"/api/assets/{a.id}/preview",
@@ -99,6 +111,23 @@ def _display_name(raw: str | None) -> str:
     """The client's filename is display-only: strip control chars and path parts."""
     name = _UNSAFE.sub("_", Path(raw or "upload").name).strip() or "upload"
     return name[:255]
+
+
+_PRIVATE_IMAGE_HEADERS = {
+    "Cache-Control": "private, no-store",  # private galleries must not sit in shared caches
+    "X-Content-Type-Options": "nosniff",
+}
+
+
+def bytes_response(
+    data: bytes, media_type: str, extra_headers: dict[str, str] | None = None
+) -> Response:
+    """Like `file_response`, for bytes made on the fly (watermarked or metadata-stripped)."""
+    return Response(
+        content=data,
+        media_type=media_type,
+        headers={**_PRIVATE_IMAGE_HEADERS, **(extra_headers or {})},
+    )
 
 
 def file_response(
@@ -115,8 +144,7 @@ def file_response(
             f.close()
 
     headers = {
-        "Cache-Control": "private, no-store",  # private galleries must not sit in shared caches
-        "X-Content-Type-Options": "nosniff",
+        **_PRIVATE_IMAGE_HEADERS,
         "Content-Length": str(obj.byte_size),
         **(extra_headers or {}),
     }
@@ -288,6 +316,8 @@ class AssetPatch(BaseModel):
     hidden: bool | None = None
     album_id: uuid.UUID | None = None
     folder_id: uuid.UUID | None = None
+    # true = never keep face vectors for this photo (e.g. a bystander asked); false = allow again
+    faces_excluded: bool | None = None
 
 
 @router.patch("/assets/{asset_id}", response_model=AssetOut)
@@ -296,12 +326,16 @@ def patch_asset(
 ) -> AssetOut:
     """Hide/restore a photo for guests, and/or file it into an album and folder."""
     asset = load_asset(db, user, asset_id)
-    sent = body.model_fields_set & {"hidden", "album_id", "folder_id"}
+    sent = body.model_fields_set & {"hidden", "album_id", "folder_id", "faces_excluded"}
     if not sent:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Nothing to change")
 
     if "hidden" in sent and body.hidden is None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "hidden must be true or false")
+    if "faces_excluded" in sent and body.faces_excluded is None:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "faces_excluded must be true or false"
+        )
     if sent & {"album_id", "folder_id"}:
         album_id = body.album_id if "album_id" in sent else asset.album_id
         # changing the album without naming a folder drops the old folder (it belongs to the old album)
@@ -344,8 +378,40 @@ def patch_asset(
             object_type="asset",
             object_id=asset.id,
         )
+
+    if "faces_excluded" in sent:
+        _set_faces_excluded(db, asset, bool(body.faces_excluded), user.id)
     db.commit()
     return _out(asset)
+
+
+def _set_faces_excluded(db, asset: MediaAsset, excluded: bool, actor: uuid.UUID) -> None:
+    """Opt one photo out of (or back into) face matching."""
+    if excluded and asset.faces_excluded_at is None:
+        asset.faces_excluded_at = datetime.now(UTC)
+        if asset.faces_indexed is not None:
+            asset.faces_indexed = 0
+        # write the photo row FIRST: that waits for an indexing job already working on this photo
+        # (it holds a shared lock on the row), so the delete below cannot be undone by it
+        db.flush()
+        db.execute(delete(FaceEmbedding).where(FaceEmbedding.asset_id == asset.id))
+    elif not excluded and asset.faces_excluded_at is not None:
+        asset.faces_excluded_at = None
+        event = db.get(Event, asset.event_id)
+        if event is not None and event.face_search_enabled and event.state == "active":
+            key = jobs.index_faces_key(asset.id, DEFAULT_EMBEDDER.key, time.time_ns())
+            jobs.enqueue(db, jobs.INDEX_FACES, asset, key)
+    else:
+        return  # nothing changed, nothing to record
+    audit(
+        db,
+        "asset.faces_excluded" if excluded else "asset.faces_included",
+        org_id=asset.org_id,
+        event_id=asset.event_id,
+        actor=actor,
+        object_type="asset",
+        object_id=asset.id,
+    )
 
 
 @router.get("/assets/{asset_id}/{kind}")
@@ -374,6 +440,19 @@ def get_asset_file(
 def delete_asset(asset_id: uuid.UUID, user: CurrentUser, db: DbSession, storage: Storage) -> None:
     asset = load_asset(db, user, asset_id)
     keys = db.scalars(select(StorageObject.key).where(StorageObject.asset_id == asset.id)).all()
+    # the tombstone is written in the SAME transaction as the delete: whatever happens next, the
+    # stored files are remembered until they are really gone
+    tombstone = tombstones.record(
+        db,
+        org_id=asset.org_id,
+        event_id=asset.event_id,
+        kind="asset",
+        subject_id=asset.id,
+        keys=list(keys),
+        asset_count=1,
+        actor=user.id,
+    )
+    tombstone_id = tombstone.id
     audit(
         db,
         "asset.delete",
@@ -385,8 +464,4 @@ def delete_asset(asset_id: uuid.UUID, user: CurrentUser, db: DbSession, storage:
     )
     db.delete(asset)  # FK cascades remove storage_object, face_embedding and queued jobs
     db.commit()
-    for key in keys:  # files last: a crash leaves an orphan file, never a row pointing at nothing
-        try:
-            storage.delete(key)
-        except Exception:
-            log.exception("could not delete stored object %s", key)
+    tombstones.run_and_commit(db, storage, [tombstone_id])

@@ -3,7 +3,7 @@ import { QRCodeCanvas } from 'qrcode.react'
 import { useRef, useState } from 'react'
 import { useOutletContext } from 'react-router'
 import { grants as grantsApi } from '../../api/photographer'
-import type { EventItem, Grant, GrantCreated } from '../../api/types'
+import type { DownloadQuality, EventItem, Grant, GrantCreated } from '../../api/types'
 import { Alert, Badge, Button, Card, CheckField, ConfirmDialog, Dialog, EmptyState, PageSpinner, SelectField, TextField, useToast } from '../../components/ui'
 import { formatDateTime } from '../../lib/format'
 import { useAlbums, useGrants } from './queries'
@@ -34,6 +34,7 @@ function NewLinkForm({ event, onClose, onCreated }: Omit<NewLinkProps, 'open'>) 
   const [albumId, setAlbumId] = useState('')
   const [expires, setExpires] = useState('')
   const [canDownload, setCanDownload] = useState(false)
+  const [quality, setQuality] = useState<DownloadQuality>('web')
   const [password, setPassword] = useState('')
   const create = useMutation({
     mutationFn: () =>
@@ -42,6 +43,7 @@ function NewLinkForm({ event, onClose, onCreated }: Omit<NewLinkProps, 'open'>) 
         label: label.trim() || null,
         album_id: albumId || null,
         can_download: canDownload,
+        download_quality: canDownload ? quality : 'web',
         expires_at: expires ? new Date(expires).toISOString() : null,
         password: kind === 'password' ? password : undefined,
       }),
@@ -100,10 +102,25 @@ function NewLinkForm({ event, onClose, onCreated }: Omit<NewLinkProps, 'open'>) 
       <TextField label="Expires (optional)" type="datetime-local" value={expires} onChange={(e) => setExpires(e.target.value)} hint="After this time the link stops working." />
       <CheckField
         label="Allow downloads"
-        hint="Guests can save web-size copies (location data removed). Full-resolution originals aren’t offered to guests yet."
+        hint="Guests can save single photos or a ZIP of everything they can see."
         checked={canDownload}
         onChange={(e) => setCanDownload(e.target.checked)}
       />
+      {canDownload && (
+        <SelectField
+          label="What a download contains"
+          value={quality}
+          onChange={(e) => setQuality(e.target.value as DownloadQuality)}
+          hint={
+            quality === 'original'
+              ? 'The full-resolution file with location, camera and other hidden details removed (the picture itself is untouched). Never watermarked.'
+              : 'Web-size copy with your watermark, if you set one in Settings. Location data removed.'
+          }
+        >
+          <option value="web">Web size (with watermark)</option>
+          <option value="original">Full-size original (details removed)</option>
+        </SelectField>
+      )}
       {create.error && <Alert>{create.error.message}</Alert>}
       <div className="flex justify-end gap-2 pt-1">
         <Button variant="ghost" onClick={onClose}>
@@ -229,7 +246,7 @@ export default function EventSharing() {
                       <span className="font-medium">{g.label ?? 'Untitled link'}</span>
                       <span className="mt-0.5 block text-sm text-muted">
                         {g.kind === 'password' ? 'Link + password' : 'Anyone with the link'}
-                        {g.can_download ? ' · downloads on' : ''}
+                        {g.can_download ? (g.download_quality === 'original' ? ' · full-size downloads' : ' · web-size downloads') : ''}
                       </span>
                     </td>
                     <td className="px-4 py-3">{albumTitle(g.album_id)}</td>

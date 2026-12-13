@@ -6,6 +6,7 @@ import { useEvent } from './queries'
 const tabs = [
   { to: '', label: 'Photos', end: true },
   { to: 'albums', label: 'Albums' },
+  { to: 'people', label: 'People' },
   { to: 'sharing', label: 'Sharing' },
   { to: 'settings', label: 'Settings' },
 ]

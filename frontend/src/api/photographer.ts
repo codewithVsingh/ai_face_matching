@@ -1,14 +1,20 @@
 import { api } from './http'
 import type {
+  ActivityCategory,
+  ActivityPage,
   Album,
   Asset,
   AssetPage,
+  Deletion,
+  DownloadQuality,
   EventItem,
+  ExportItem,
   Folder,
   Grant,
   GrantCreated,
   GuestActivity,
   Me,
+  People,
   Processing,
 } from './types'
 
@@ -24,8 +30,11 @@ export const events = {
   list: () => api<EventItem[]>('/api/events'),
   get: (id: string) => api<EventItem>(`/api/events/${id}`),
   create: (b: { name: string; event_date?: string | null }) => api<EventItem>('/api/events', { method: 'POST', json: b }),
-  patch: (id: string, b: Partial<Pick<EventItem, 'name' | 'event_date' | 'state' | 'face_search_enabled'>>) =>
+  patch: (id: string, b: Partial<Pick<EventItem, 'name' | 'event_date' | 'state' | 'face_search_enabled' | 'watermark_text'>>) =>
     api<EventItem>(`/api/events/${id}`, { method: 'PATCH', json: b }),
+  /** Delete for good: needs an archived event and its exact name. */
+  remove: (id: string, confirmName: string) =>
+    api(`/api/events/${id}/delete`, { method: 'POST', json: { confirm_name: confirmName } }),
   processing: (id: string) => api<Processing>(`/api/events/${id}/processing`),
 }
 
@@ -52,7 +61,7 @@ export const assets = {
     if (f.status) q.set('status', f.status)
     return api<AssetPage>(`/api/events/${eventId}/assets?${q}`)
   },
-  patch: (id: string, b: { hidden?: boolean; album_id?: string | null; folder_id?: string | null }) =>
+  patch: (id: string, b: { hidden?: boolean; album_id?: string | null; folder_id?: string | null; faces_excluded?: boolean }) =>
     api<Asset>(`/api/assets/${id}`, { method: 'PATCH', json: b }),
   remove: (id: string) => api(`/api/assets/${id}`, { method: 'DELETE' }),
 }
@@ -66,10 +75,39 @@ export const grants = {
       label?: string | null
       album_id?: string | null
       can_download?: boolean
+      download_quality?: DownloadQuality
       expires_at?: string | null
       password?: string
     },
   ) => api<GrantCreated>(`/api/events/${eventId}/grants`, { method: 'POST', json: b }),
   revoke: (id: string) => api(`/api/grants/${id}`, { method: 'DELETE' }),
   activity: (eventId: string) => api<GuestActivity>(`/api/events/${eventId}/guest-activity`),
+}
+
+export const eventExports = {
+  list: (eventId: string) => api<ExportItem[]>(`/api/events/${eventId}/exports`),
+  create: (eventId: string, b: { quality: DownloadQuality; album_id?: string | null }) =>
+    api<ExportItem>(`/api/events/${eventId}/exports`, { method: 'POST', json: b }),
+  remove: (eventId: string, id: string) => api(`/api/events/${eventId}/exports/${id}`, { method: 'DELETE' }),
+}
+
+export const peopleApi = {
+  list: (eventId: string, minFaces: number, offset: number, limit = 24) =>
+    api<People>(`/api/events/${eventId}/people?${new URLSearchParams({ min_faces: String(minFaces), offset: String(offset), limit: String(limit) })}`),
+  cropUrl: (eventId: string, faceId: number, size = 112) => `/api/events/${eventId}/faces/${faceId}/crop?size=${size}`,
+  remove: (eventId: string, faceIds: number[]) =>
+    api<{ faces_removed: number; photos_affected: number }>(`/api/events/${eventId}/people/remove`, { method: 'POST', json: { face_ids: faceIds } }),
+  hide: (eventId: string, faceIds: number[]) =>
+    api<{ photos_hidden: number }>(`/api/events/${eventId}/people/hide`, { method: 'POST', json: { face_ids: faceIds } }),
+}
+
+export const activityApi = {
+  list: (f: { event_id?: string; category?: ActivityCategory; before?: number }) => {
+    const q = new URLSearchParams({ limit: '40' })
+    if (f.event_id) q.set('event_id', f.event_id)
+    if (f.category) q.set('category', f.category)
+    if (f.before) q.set('before', String(f.before))
+    return api<ActivityPage>(`/api/activity?${q}`)
+  },
+  deletions: () => api<Deletion[]>('/api/deletions'),
 }

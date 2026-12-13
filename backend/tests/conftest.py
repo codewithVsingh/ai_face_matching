@@ -146,6 +146,20 @@ def process(session_factory, storage, scripted_engine):
     return drain
 
 
+@pytest.fixture
+def build_exports(session_factory, storage):
+    """Run the worker's ZIP builder until nothing is waiting."""
+    from app import exports
+
+    def run(limit: int = 20) -> int:
+        n = 0
+        while n < limit and exports.run_one(session_factory, storage):
+            n += 1
+        return n
+
+    return run
+
+
 _counter = itertools.count(1)
 PASSWORD = "correct horse battery staple"
 

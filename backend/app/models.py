@@ -5,6 +5,8 @@ can only point at a parent that has the SAME org_id / event_id, so a bug in appl
 cannot attach a photo of one event to an album of another.
 
 Phase 3 adds: guest_session, consent_record, guest_match, favorite.
+Phase 5 adds: deletion_tombstone, export_job, face_suppression, event.watermark_text, access_grant.download_quality,
+media_asset.faces_excluded_at.
 """
 
 from __future__ import annotations
@@ -26,6 +28,10 @@ ROLES = ("owner", "photographer")
 ASSET_STATUSES = ("uploaded", "processing", "ready", "quarantined", "failed")
 JOB_STATES = ("queued", "leased", "succeeded", "failed")
 STORAGE_KINDS = ("original", "thumb", "preview")
+DOWNLOAD_QUALITIES = ("web", "original")
+EXPORT_STATES = ("queued", "running", "ready", "failed", "expired")
+EXPORT_SCOPES = ("all", "matches", "favorites", "event")
+MAX_WATERMARK_CHARS = 60
 MAX_FOLDER_DEPTH = 64
 
 
@@ -98,6 +104,9 @@ class Event(Base):
     state: Mapped[str] = mapped_column(sa.Text, server_default="active")
     # Biometric processing is OFF unless the owner deliberately enables it for this event.
     face_search_enabled: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("false"))
+    # Text stamped across guest-facing previews and web-size downloads (NULL = no watermark).
+    # Originals are never stamped: the photographer decides per link who may have those.
+    watermark_text: Mapped[str | None] = mapped_column(sa.Text)
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         sa.ForeignKey("app_user.id", ondelete="SET NULL")
     )
@@ -105,6 +114,10 @@ class Event(Base):
     __table_args__ = (
         UniqueConstraint("id", "org_id", name="uq_event_id_org_id"),  # target for composite FKs
         CheckConstraint(_in("state", ("active", "archived")), name="state_valid"),
+        CheckConstraint(
+            f"watermark_text IS NULL OR (length(trim(watermark_text)) BETWEEN 1 AND {MAX_WATERMARK_CHARS})",
+            name="watermark_text_length",
+        ),
         CheckConstraint("length(trim(name)) > 0", name="name_not_blank"),
         Index("ix_event_org_id", "org_id"),
     )
@@ -177,6 +190,8 @@ class MediaAsset(Base):
     face_index_models: Mapped[str | None] = mapped_column(sa.Text)
     # photographer can hide a photo from every guest view (listing, files, search, matches)
     hidden_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    # photographer opted this photo out of face matching (e.g. a bystander asked): no vectors kept
+    faces_excluded_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     uploaded_by: Mapped[uuid.UUID | None] = mapped_column(
         sa.ForeignKey("app_user.id", ondelete="SET NULL")
     )
@@ -274,6 +289,9 @@ class AccessGrant(Base):
     # kind "password" = the link AND a shared password (second factor); "invite" = link only
     password_hash: Mapped[str | None] = mapped_column(sa.Text)
     can_download: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("false"))
+    # what a download gives: "web" = the preview-size derivative, "original" = the photographer's
+    # full-resolution file with its metadata cut out (never the file as uploaded)
+    download_quality: Mapped[str] = mapped_column(sa.Text, server_default="web")
     expires_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     created_by: Mapped[uuid.UUID | None] = mapped_column(
@@ -289,6 +307,7 @@ class AccessGrant(Base):
         ),
         UniqueConstraint("token_hash"),
         CheckConstraint(_in("kind", ("invite", "password")), name="kind_valid"),
+        CheckConstraint(_in("download_quality", DOWNLOAD_QUALITIES), name="download_quality_valid"),
         CheckConstraint(
             "(kind = 'password') = (password_hash IS NOT NULL)", name="password_matches_kind"
         ),
@@ -344,7 +363,10 @@ class AuditEvent(Base):
     decision: Mapped[str] = mapped_column(sa.Text, server_default="allow")
     meta: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
     created_at: Mapped[datetime] = created()
-    __table_args__ = (Index("ix_audit_event_org_id_created_at", "org_id", "created_at"),)
+    __table_args__ = (
+        Index("ix_audit_event_org_id_created_at", "org_id", "created_at"),
+        Index("ix_audit_event_event_id_created_at", "event_id", "created_at"),
+    )
 
 
 class GuestSession(Base):
@@ -431,4 +453,119 @@ class Favorite(Base):
         ForeignKeyConstraint(
             ["asset_id", "event_id"], ["media_asset.id", "media_asset.event_id"], ondelete="CASCADE"
         ),
+    )
+
+
+class DeletionTombstone(Base):
+    """Proof that something was deleted, and the reliable queue that removes its stored files.
+
+    Written in the SAME transaction that deletes the rows, so a crash can never leave stored
+    files that nothing remembers. The worker removes `storage_keys` (idempotent, retried with
+    backoff) and stamps `completed_at`, after which the key list is emptied. A tombstone holds ids,
+    counts and times only: no names, photos, face data or anything identifying.
+    """
+
+    __tablename__ = "deletion_tombstone"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("organization.id", ondelete="CASCADE"))
+    event_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)  # no FK: it outlives the event
+    kind: Mapped[str] = mapped_column(sa.Text)
+    subject_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    deleted_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("app_user.id", ondelete="SET NULL")
+    )
+    asset_count: Mapped[int] = mapped_column(sa.Integer, server_default=text("0"))
+    storage_keys: Mapped[list] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    attempts: Mapped[int] = mapped_column(sa.Integer, server_default=text("0"))
+    next_attempt_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.func.now()
+    )
+    last_error: Mapped[str | None] = mapped_column(sa.Text)
+    completed_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    created_at: Mapped[datetime] = created()
+    __table_args__ = (
+        CheckConstraint(_in("kind", ("asset", "event", "export")), name="kind_valid"),
+        Index("ix_deletion_tombstone_org_id_created_at", "org_id", "created_at"),
+        Index(
+            "ix_deletion_tombstone_pending",
+            "next_attempt_at",
+            postgresql_where=text("completed_at IS NULL"),
+        ),
+    )
+
+
+class ExportJob(Base):
+    """A ZIP being built (or built) for a guest or a photographer.
+
+    The photo list is fixed when the export is requested, from the same visibility rule the
+    gallery uses, so a ZIP can never contain more than the requester could already see. The ZIP
+    lives in storage until `expires_at` (or until the guest's session ends), then it is deleted.
+    """
+
+    __tablename__ = "export_job"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    event_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    guest_session_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("guest_session.id", ondelete="CASCADE")
+    )
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("app_user.id", ondelete="CASCADE")
+    )
+    scope: Mapped[str] = mapped_column(sa.Text)
+    quality: Mapped[str] = mapped_column(sa.Text)
+    asset_ids: Mapped[list] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    state: Mapped[str] = mapped_column(sa.Text, server_default="queued")
+    attempts: Mapped[int] = mapped_column(sa.Integer, server_default=text("0"))
+    lease_expires_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    file_count: Mapped[int] = mapped_column(sa.Integer, server_default=text("0"))
+    byte_size: Mapped[int | None] = mapped_column(sa.BigInteger)
+    storage_key: Mapped[str | None] = mapped_column(sa.Text)
+    error: Mapped[str | None] = mapped_column(sa.Text)
+    created_at: Mapped[datetime] = created()
+    finished_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["event_id", "org_id"], ["event.id", "event.org_id"], ondelete="CASCADE"
+        ),
+        CheckConstraint(_in("state", EXPORT_STATES), name="state_valid"),
+        CheckConstraint(_in("scope", EXPORT_SCOPES), name="scope_valid"),
+        CheckConstraint(_in("quality", DOWNLOAD_QUALITIES), name="quality_valid"),
+        CheckConstraint(
+            "(guest_session_id IS NULL) <> (user_id IS NULL)", name="exactly_one_requester"
+        ),
+        Index("ix_export_job_state_created_at", "state", "created_at"),
+        Index("ix_export_job_guest_session_id", "guest_session_id"),
+        Index("ix_export_job_event_id", "event_id"),
+    )
+
+
+class FaceSuppression(Base):
+    """A rectangle on one photo where the photographer removed a person's face data.
+
+    Re-indexing (toggling face search, un-archiving, a new model) skips any detected face that
+    overlaps one of these boxes, so a removal request stays honoured. It is only a box on a photo
+    that already exists - no vector, no template, nothing that could identify anyone.
+    """
+
+    __tablename__ = "face_suppression"
+    id: Mapped[int] = mapped_column(sa.BigInteger, sa.Identity(), primary_key=True)
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    event_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    asset_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    box_x: Mapped[int] = mapped_column(sa.Integer)
+    box_y: Mapped[int] = mapped_column(sa.Integer)
+    box_w: Mapped[int] = mapped_column(sa.Integer)
+    box_h: Mapped[int] = mapped_column(sa.Integer)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("app_user.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = created()
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["asset_id", "event_id"], ["media_asset.id", "media_asset.event_id"], ondelete="CASCADE"
+        ),
+        CheckConstraint("box_w > 0 AND box_h > 0", name="box_positive"),
+        Index("ix_face_suppression_asset_id", "asset_id"),
     )

@@ -15,6 +15,7 @@ const event: EventItem = {
   event_date: null,
   state: 'active',
   face_search_enabled: true,
+  watermark_text: null,
   created_at: '2026-12-01T00:00:00Z',
   asset_count: 3,
 }
@@ -26,6 +27,7 @@ const created = (over: Partial<GrantCreated> = {}): GrantCreated => ({
   label: null,
   album_id: null,
   can_download: true,
+  download_quality: 'web',
   expires_at: null,
   revoked_at: null,
   created_at: '2026-12-01T00:00:00Z',

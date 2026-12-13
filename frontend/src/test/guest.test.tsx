@@ -15,8 +15,9 @@ const session = (over: object = {}) => ({
   event: { id: 'e1', name: 'Wedding', event_date: null },
   album_id: null,
   can_download: false,
+  download_quality: 'web',
   expires_at: '2030-01-01T00:00:00Z',
-  face_search: { available: true, consent_given: false, searches_remaining: 10 },
+  face_search: { available: true, consent_given: false, searches_remaining: 10, photos_pending: 0 },
   ...over,
 })
 const asset = (id: string) => ({ id, album_id: null, width: 100, height: 100, captured_at: null, thumb_url: `/t/${id}`, preview_url: `/p/${id}`, download_url: null, favorite: false })
