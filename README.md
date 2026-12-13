@@ -19,7 +19,7 @@ backend/    FastAPI API + worker (Python 3.12)
 frontend/   React + TypeScript + Vite
 scripts/    clone_reference_repos.ps1, db-init/, (later) download_models.py, eval_faces.py
 models/     gitignored model files (see models/MODELS.md)
-docs/       REFERENCE_INDEX.md, THIRD_PARTY_NOTICES.md, OPEN_DECISIONS.md
+docs/       PROGRESS.md (what is done), REFERENCE_INDEX.md, THIRD_PARTY_NOTICES.md, OPEN_DECISIONS.md
 ```
 
 Reference repos (Immich, LibrePhotos, DeepFace, …) are cloned **outside** this repo into `../reference_repos/`. See `docs/REFERENCE_INDEX.md` for which repo/path to read per feature, and the license rule there.
