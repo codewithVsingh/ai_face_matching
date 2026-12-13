@@ -1,0 +1,23 @@
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="AFM_", env_file=REPO_ROOT / ".env", extra="ignore"
+    )
+
+    env: str = "dev"
+    database_url: str = "postgresql+psycopg://afm:afm_dev_password@127.0.0.1:54329/afm"
+    storage_root: Path = REPO_ROOT / "storage"
+    models_dir: Path = REPO_ROOT / "models"
+    secret_key: str = "dev-only-change-me"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

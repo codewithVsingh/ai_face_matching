@@ -1,0 +1,42 @@
+# Secrets / local config
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+build/
+dist/
+
+# Node
+node_modules/
+frontend/dist/
+.vite/
+
+# Data that must never be committed: face models, photos, uploads, embeddings
+models/*
+!models/.gitkeep
+!models/MODELS.md
+data/
+uploads/
+storage/
+*.onnx
+*.npy
+
+# Local DB volumes / logs
+pgdata/
+*.log
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json

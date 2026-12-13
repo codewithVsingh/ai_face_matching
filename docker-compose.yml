@@ -1,0 +1,24 @@
+# Local dev services. MinIO / tusd are added in later phases.
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    container_name: afm_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-afm}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-afm_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-afm}
+    ports:
+      # 54329 on the host so it never clashes with locally installed PostgreSQL servers (5432/5433)
+      - "127.0.0.1:${POSTGRES_PORT:-54329}:5432"
+    volumes:
+      - afm_pgdata:/var/lib/postgresql/data
+      - ./scripts/db-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-afm} -d ${POSTGRES_DB:-afm}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  afm_pgdata:
