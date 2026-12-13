@@ -283,29 +283,67 @@ def get_asset(asset_id: uuid.UUID, user: CurrentUser, db: DbSession) -> AssetOut
 
 
 class AssetPatch(BaseModel):
-    hidden: bool
+    """Only the fields that are sent change. `album_id`/`folder_id` may be null to unfile."""
+
+    hidden: bool | None = None
+    album_id: uuid.UUID | None = None
+    folder_id: uuid.UUID | None = None
 
 
 @router.patch("/assets/{asset_id}", response_model=AssetOut)
 def patch_asset(
     asset_id: uuid.UUID, body: AssetPatch, user: CurrentUser, db: DbSession
 ) -> AssetOut:
-    """Hide a photo from (or restore it to) every guest view: gallery, files, search, matches."""
+    """Hide/restore a photo for guests, and/or file it into an album and folder."""
     asset = load_asset(db, user, asset_id)
-    if body.hidden and asset.hidden_at is None:
-        asset.hidden_at = datetime.now(UTC)
-        db.execute(delete(GuestMatch).where(GuestMatch.asset_id == asset.id))
-    elif not body.hidden:
-        asset.hidden_at = None
-    audit(
-        db,
-        "asset.hide" if body.hidden else "asset.unhide",
-        org_id=asset.org_id,
-        event_id=asset.event_id,
-        actor=user.id,
-        object_type="asset",
-        object_id=asset.id,
-    )
+    sent = body.model_fields_set & {"hidden", "album_id", "folder_id"}
+    if not sent:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Nothing to change")
+
+    if "hidden" in sent and body.hidden is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "hidden must be true or false")
+    if sent & {"album_id", "folder_id"}:
+        album_id = body.album_id if "album_id" in sent else asset.album_id
+        # changing the album without naming a folder drops the old folder (it belongs to the old album)
+        folder_id = body.folder_id if "folder_id" in sent else None
+        if folder_id and not album_id:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, "folder_id requires album_id"
+            )
+        if album_id and not db.scalar(
+            select(Album.id).where(Album.id == album_id, Album.event_id == asset.event_id)
+        ):
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Album not found")
+        if folder_id and not db.scalar(
+            select(Folder.id).where(Folder.id == folder_id, Folder.album_id == album_id)
+        ):
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Folder not found")
+        asset.album_id, asset.folder_id = album_id, folder_id
+        audit(
+            db,
+            "asset.move",
+            org_id=asset.org_id,
+            event_id=asset.event_id,
+            actor=user.id,
+            object_type="asset",
+            object_id=asset.id,
+        )
+
+    if "hidden" in sent:
+        if body.hidden and asset.hidden_at is None:
+            asset.hidden_at = datetime.now(UTC)
+            db.execute(delete(GuestMatch).where(GuestMatch.asset_id == asset.id))
+        elif not body.hidden:
+            asset.hidden_at = None
+        audit(
+            db,
+            "asset.hide" if body.hidden else "asset.unhide",
+            org_id=asset.org_id,
+            event_id=asset.event_id,
+            actor=user.id,
+            object_type="asset",
+            object_id=asset.id,
+        )
     db.commit()
     return _out(asset)
 

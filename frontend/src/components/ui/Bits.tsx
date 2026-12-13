@@ -1,0 +1,65 @@
+import type { ReactNode } from 'react'
+import { cn } from '../../lib/format'
+
+export function Card({ className, children }: { className?: string; children: ReactNode }) {
+  return <div className={cn('rounded-2xl border border-line bg-surface p-5 shadow-[0_1px_0_rgb(0_0_0/0.02)]', className)}>{children}</div>
+}
+
+type Tone = 'neutral' | 'good' | 'warn' | 'bad' | 'accent'
+const tones: Record<Tone, string> = {
+  neutral: 'bg-ink/5 text-ink',
+  good: 'bg-sage-50 text-sage-700',
+  warn: 'bg-amber-50 text-amber-800',
+  bad: 'bg-rose-50 text-rose-700',
+  accent: 'bg-ember-50 text-ember-700',
+}
+export function Badge({ tone = 'neutral', children, className }: { tone?: Tone; children: ReactNode; className?: string }) {
+  return <span className={cn('inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium', tones[tone], className)}>{children}</span>
+}
+
+const alertTones = {
+  bad: 'border-rose-700/25 bg-rose-50 text-rose-700',
+  warn: 'border-amber-800/25 bg-amber-50 text-amber-800',
+  good: 'border-sage-700/25 bg-sage-50 text-sage-700',
+  neutral: 'border-line bg-paper text-muted',
+}
+
+export function Alert({ tone = 'bad', children, className }: { tone?: keyof typeof alertTones; children: ReactNode; className?: string }) {
+  return (
+    <div role={tone === 'bad' ? 'alert' : 'status'} className={cn('rounded-lg border px-4 py-3 text-sm', alertTones[tone], className)}>
+      {children}
+    </div>
+  )
+}
+
+export function EmptyState({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="rounded-2xl border border-dashed border-line-strong px-6 py-12 text-center">
+      <h3 className="font-display text-lg font-semibold">{title}</h3>
+      {children && <p className="mx-auto mt-1.5 max-w-md text-[15px] text-muted">{children}</p>}
+      {action && <div className="mt-5 flex justify-center">{action}</div>}
+    </div>
+  )
+}
+
+export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: ReactNode; actions?: ReactNode }) {
+  return (
+    <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+      <div>
+        <h1 className="font-display text-3xl font-semibold tracking-tight">{title}</h1>
+        {subtitle && <p className="mt-1 text-[15px] text-muted">{subtitle}</p>}
+      </div>
+      {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+    </div>
+  )
+}
+
+export function Logo({ className }: { className?: string }) {
+  return (
+    <svg className={cn('size-7', className)} viewBox="0 0 64 64" aria-hidden="true">
+      <rect width="64" height="64" rx="14" fill="#c2410c" />
+      <circle cx="32" cy="32" r="15" fill="none" stroke="#fff" strokeWidth="5" />
+      <circle cx="32" cy="32" r="5" fill="#fff" />
+    </svg>
+  )
+}

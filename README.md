@@ -2,7 +2,7 @@
 
 Event photo platform where a guest opens an event link/QR, takes a selfie and gets back **their** photos from the event. Photographers upload and manage events, albums and access.
 
-Status: **Phases 0-3 complete** (scaffold, face engine + CLI, backend core, guest access + selfie search API). Next: Phase 4 website. Research and decisions live in `../Event_Photo_Research/` (start with `FINAL_TECHNOLOGY_RECOMMENDATION.md`).
+Status: **Phases 0-4 complete** (scaffold, face engine + CLI, backend core, guest access + selfie search API, website). Next: Phase 5 (watermark, ZIP/originals, people clustering, retention, audit viewer). Research and decisions live in `../Event_Photo_Research/` (start with `FINAL_TECHNOLOGY_RECOMMENDATION.md`). Decisions that are still open are tracked in [`docs/OPEN_DECISIONS.md`](docs/OPEN_DECISIONS.md).
 
 ## Principles (from the research)
 
@@ -19,7 +19,7 @@ backend/    FastAPI API + worker (Python 3.12)
 frontend/   React + TypeScript + Vite
 scripts/    clone_reference_repos.ps1, db-init/, (later) download_models.py, eval_faces.py
 models/     gitignored model files (see models/MODELS.md)
-docs/       REFERENCE_INDEX.md, THIRD_PARTY_NOTICES.md
+docs/       REFERENCE_INDEX.md, THIRD_PARTY_NOTICES.md, OPEN_DECISIONS.md
 ```
 
 Reference repos (Immich, LibrePhotos, DeepFace, …) are cloned **outside** this repo into `../reference_repos/`. See `docs/REFERENCE_INDEX.md` for which repo/path to read per feature, and the license rule there.
@@ -41,10 +41,12 @@ py -3.12 -m venv .venv
 
 cd ..\frontend
 pnpm install
-pnpm dev                                      # http://localhost:5173
+pnpm dev                                      # http://localhost:5173  (open it as localhost, not 127.0.0.1)
 ```
 
-Tests: `cd backend; .\.venv\Scripts\python -m pytest` (needs the database container; real-model tests also need `afm models download`). Reference repos (one-time): `powershell -ExecutionPolicy Bypass -File scripts\clone_reference_repos.ps1`.
+The dev server proxies `/api` to the API on `127.0.0.1:8000` (override with `AFM_API_URL`), so the browser only ever talks to one origin and the session cookies stay same-site. Vite listens on IPv6 `localhost`, which is why `http://127.0.0.1:5173` does not answer.
+
+Tests: `cd backend; .\.venv\Scripts\python -m pytest` (needs the database container; real-model tests also need `afm models download`). Frontend: `cd frontend; pnpm lint; pnpm exec vitest run; pnpm build`. Reference repos (one-time): `powershell -ExecutionPolicy Bypass -File scripts\clone_reference_repos.ps1`.
 
 Port note: the DB uses host port **54329** because 5432/5433 are commonly taken by local PostgreSQL installs.
 
@@ -73,7 +75,7 @@ Design decisions worth knowing:
 
 | Area | Endpoints |
 |---|---|
-| Links (photographer) | `POST/GET /api/events/{id}/grants`, `DELETE /api/grants/{id}` (revoke), `GET /api/events/{id}/guest-activity`, `PATCH /api/assets/{id}` (`hidden`) |
+| Links (photographer) | `POST/GET /api/events/{id}/grants`, `DELETE /api/grants/{id}` (revoke), `GET /api/events/{id}/guest-activity`, `PATCH /api/assets/{id}` (`hidden`, `album_id`, `folder_id`: only the fields sent change) |
 | Entry (guest) | `GET /api/guest/consent-notice`, `POST /api/guest/enter`, `GET /api/guest/session`, `POST /api/guest/exit` |
 | Gallery | `GET /api/guest/albums`, `GET /api/guest/assets`, `GET /api/guest/assets/{id}/thumb\|preview\|download` |
 | Favourites | `PUT/DELETE /api/guest/favorites/{id}`, `GET /api/guest/favorites` |
@@ -89,13 +91,35 @@ How it works:
 - **Budgets.** Per session (10), per link (2000) and per client IP (60/hour) so a link cannot be used as an oracle for "is this person in the event?". Defaults in `app/config.py`.
 - **Downloads** give the EXIF-stripped preview derivative as an attachment when the link allows it. Full-resolution originals for guests (and ZIP) come in Phase 5.
 
-Known limits (planned): uploads are a single request (resumable tus uploads come with the website), HEIC/RAW not accepted yet, rate limiters are in-memory (single API process), guest sessions are not resumable after expiry (favourites are lost), the face engine runs serialised inside the API process (fine for one box; scale-out later).
+**Website (Phase 4)** - React 19 + TypeScript + Vite, Tailwind v4, React Router, TanStack Query, a window-virtualised photo grid.
+
+| Route | What it is |
+|---|---|
+| `/` , `/login`, `/register` | Landing page and photographer sign-in / sign-up |
+| `/app` | Events list and creation |
+| `/app/events/:id` | **Photos** (upload with progress, per-file retry, select / hide / move / delete, lightbox), **Albums** (nested folders), **Sharing** (create invite or password links, show-once link + QR, revoke, anonymous activity counts), **Settings** (details, face-matching switch for owners, archive) |
+| `/g/:token` | Guest entry: password prompt if needed, then the token is removed from the address bar |
+| `/guest`, `/guest/find`, `/guest/favorites` | Guest gallery, **Find my photos** (consent, camera or upload, results, withdraw) and favourites |
+
+Design decisions worth knowing:
+
+- **Same-origin cookies.** The dev server proxies `/api`, so photographer (`afm_session`, path `/`) and guest (`afm_guest`, path `/api/guest`) cookies stay separate and `SameSite=Lax` works without CORS. A guest link opened in the photographer's own browser does not mix the two.
+- **The selfie never leaves the page as anything but a small JPEG.** It is downscaled to at most 1280 px in a canvas (which also drops EXIF/GPS), sent as the raw request body, shown only as a local preview, and the preview and file are dropped as soon as the search finishes or consent is withdrawn. The camera stream is always stopped.
+- **Share links are shown once.** The server keeps only a hash, so the dialog says so plainly, offers copy and a QR download, and a new link always starts from the safest defaults (invite, whole event, downloads off).
+- **The UI never overstates what face matching did.** A group shot where the faces were too small shows "0 of 4 faces" instead of "0 faces", and guests are told matching "can miss photos".
+- **Accessibility basics are built in:** native `<dialog>` for modals and the lightbox (focus trap, Esc, focus restore), labelled controls, status announcements for bulk actions, visible focus rings, reduced-motion support, a skip link, and no horizontal overflow at phone width (checked at 390 px).
+- **Brand.** "EventLens" is a placeholder name (`src/lib/brand.ts`).
+
+Known limits (planned): uploads are plain multi-file requests with progress, concurrency 3 and retry (resumable tus uploads are deferred - see D5 in `docs/OPEN_DECISIONS.md`), HEIC/RAW not accepted yet, rate limiters are in-memory (single API process), guest sessions are not resumable after expiry (favourites are lost), the face engine runs serialised inside the API process (fine for one box; scale-out later).
 
 **Open privacy items (need a decision, not just code)**
 
 - *Bystanders.* Faces of every person in an event photo get an embedding when face search is on. Consent withdrawal by a guest deletes what *their* search produced (their match list) and stops processing for them; it does **not** purge face vectors in the photographer's photos, because identifying "their" vectors safely needs a verified opt-out flow (otherwise anyone with a link could delete someone else's vectors). The owner's switch (`face_search_enabled`) is the event-level control.
 - *Consent text* (`app/consent.py`) is a draft; it needs legal review before any commercial launch (India DPDP, GDPR).
 - *Thresholds* (`match_threshold`, quality gate) are untuned starting points until the consented-photo accuracy test is done.
+- *Guest downloads* are the EXIF-stripped preview, not the original. Originals and ZIP come in Phase 5.
+
+All of these, with the reasoning and when to revisit them, are in [`docs/OPEN_DECISIONS.md`](docs/OPEN_DECISIONS.md).
 
 ## Roadmap
 

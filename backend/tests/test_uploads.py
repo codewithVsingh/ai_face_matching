@@ -254,3 +254,46 @@ def test_originals_are_immutable_but_derivatives_can_be_regenerated(storage):
     assert storage.read_bytes(k) == b"one"
     storage.put_bytes(k, b"three", overwrite=True)  # explicit opt-in used only for derivatives
     assert storage.read_bytes(k) == b"three"
+
+
+# ---- moving photos between albums / folders (website "move to" action) --------------------------
+def test_photos_can_be_moved_between_albums_and_folders_and_unfiled(client, owner):
+    ev = new_event(client)
+    a1 = client.post(f"/api/events/{ev['id']}/albums", json={"title": "Ceremony"}).json()["id"]
+    a2 = client.post(f"/api/events/{ev['id']}/albums", json={"title": "Party"}).json()["id"]
+    f1 = client.post(f"/api/albums/{a1}/folders", json={"name": "Rings"}).json()["id"]
+    asset = upload(client, ev["id"], jpeg_bytes(501)).json()["id"]
+
+    r = client.patch(f"/api/assets/{asset}", json={"album_id": a1, "folder_id": f1})
+    assert (r.status_code, r.json()["album_id"], r.json()["folder_id"]) == (200, a1, f1)
+    # moving to another album without naming a folder drops the old folder
+    r = client.patch(f"/api/assets/{asset}", json={"album_id": a2})
+    assert (r.json()["album_id"], r.json()["folder_id"]) == (a2, None)
+    # null unfiles
+    r = client.patch(f"/api/assets/{asset}", json={"album_id": None})
+    assert (r.json()["album_id"], r.json()["folder_id"]) == (None, None)
+
+
+def test_moving_a_photo_rejects_foreign_albums_and_mismatched_folders(client, owner, make_client):
+    ev, other_ev = new_event(client, "A"), new_event(client, "B")
+    mine = client.post(f"/api/events/{ev['id']}/albums", json={"title": "Mine"}).json()["id"]
+    foreign = client.post(f"/api/events/{other_ev['id']}/albums", json={"title": "X"}).json()["id"]
+    folder_in_foreign = client.post(f"/api/albums/{foreign}/folders", json={"name": "F"}).json()[
+        "id"
+    ]
+    asset = upload(client, ev["id"], jpeg_bytes(502)).json()["id"]
+    url = f"/api/assets/{asset}"
+
+    assert client.patch(url, json={"album_id": foreign}).status_code == 404  # another event's album
+    assert (
+        client.patch(url, json={"album_id": mine, "folder_id": folder_in_foreign}).status_code
+        == 404
+    )
+    assert client.patch(url, json={"folder_id": folder_in_foreign}).status_code == 422  # no album
+    assert client.patch(url, json={}).status_code == 422  # nothing to change
+    assert client.patch(url, json={"hidden": None}).status_code == 422
+    assert client.get(url).json()["album_id"] is None  # nothing stuck
+
+    stranger = make_client()
+    register(stranger)
+    assert stranger.patch(url, json={"album_id": mine}).status_code == 404

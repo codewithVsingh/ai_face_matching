@@ -34,6 +34,9 @@ storage/
 pgdata/
 *.log
 
+# Browser-automation scratch (screenshots, snapshots, sample uploads)
+.playwright-mcp/
+
 # OS / editor
 .DS_Store
 Thumbs.db
