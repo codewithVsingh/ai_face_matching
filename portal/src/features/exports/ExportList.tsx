@@ -47,7 +47,7 @@ export function ExportList({
               <a
                 href={e.download_url}
                 download
-                className="inline-flex h-9 items-center rounded-lg bg-ember-600 px-3 text-sm font-medium text-white hover:bg-ember-700"
+                className="inline-flex h-9 items-center rounded-lg bg-brand-600 px-3 text-sm font-medium text-white hover:bg-brand-700"
               >
                 Download ZIP
               </a>

@@ -22,7 +22,7 @@ function ItemRow({ item, onRetry }: { item: UploadItem; onRetry: () => void }) {
             aria-valuenow={Math.round(item.progress * 100)}
             className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-line"
           >
-            <div className="h-full bg-ember-600 transition-[width]" style={{ width: `${Math.round(item.progress * 100)}%` }} />
+            <div className="h-full bg-brand-600 transition-[width]" style={{ width: `${Math.round(item.progress * 100)}%` }} />
           </div>
         )}
         {item.status === 'error' && <p className="mt-0.5 text-rose-700">{item.error}</p>}
@@ -103,7 +103,7 @@ export function UploadPanel({ eventId, target, targetLabel, disabled }: Props) {
         onDrop={onDrop}
         className={cn(
           'rounded-2xl border-2 border-dashed px-6 py-8 text-center transition-colors',
-          dragging ? 'border-ember-600 bg-ember-50' : 'border-line-strong bg-surface',
+          dragging ? 'border-brand-600 bg-brand-50' : 'border-line-strong bg-surface',
           disabled && 'opacity-60',
         )}
       >

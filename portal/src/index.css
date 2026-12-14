@@ -1,19 +1,20 @@
 @import 'tailwindcss';
 
 @theme {
-  --font-sans: ui-sans-serif, system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-  --font-display: ui-serif, 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif;
+  /* Same look as the marketing website (EventLens V4 design): Inter if installed, else the system sans. */
+  --font-sans: Inter, ui-sans-serif, system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-display: Inter, ui-sans-serif, system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
 
-  --color-paper: #faf8f5;
+  --color-paper: #f8f8fb;
   --color-surface: #ffffff;
-  --color-line: #e7e2da;
-  --color-line-strong: #cfc8bc;
-  --color-ink: #1c1917;
-  --color-muted: #625b52;
-  --color-ember-50: #fff4ed;
-  --color-ember-100: #ffe6d5;
-  --color-ember-600: #c2410c;
-  --color-ember-700: #9a3412;
+  --color-line: #e2e4ec;
+  --color-line-strong: #cfd2dd;
+  --color-ink: #171a22;
+  --color-muted: #5f6573;
+  --color-brand-50: #eef0fe;
+  --color-brand-100: #dde2fd;
+  --color-brand-600: #263ee8;
+  --color-brand-700: #1526ab;
   --color-sage-50: #eef6f0;
   --color-sage-700: #2f6b45;
   --color-rose-50: #fdf0ee;
@@ -43,7 +44,7 @@
     min-height: 100dvh;
   }
   :focus-visible {
-    outline: 3px solid var(--color-ember-600);
+    outline: 3px solid var(--color-brand-600);
     outline-offset: 2px;
     border-radius: 4px;
   }
@@ -53,7 +54,7 @@
     -webkit-tap-highlight-color: transparent;
   }
   dialog::backdrop {
-    background: rgb(28 25 23 / 0.6);
+    background: rgb(23 26 34 / 0.6);
   }
   @media (prefers-reduced-motion: reduce) {
     *,
@@ -67,6 +68,10 @@
 }
 
 @layer utilities {
+  /* the sans display face reads best with tight tracking, as on the marketing site */
+  .font-display {
+    letter-spacing: -0.025em;
+  }
   .sr-only-focusable:not(:focus):not(:focus-within) {
     position: absolute;
     width: 1px;

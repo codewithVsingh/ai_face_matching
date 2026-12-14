@@ -19,7 +19,7 @@ export default function EventLayout() {
     return (
       <div className="space-y-4">
         <Alert>We couldn’t open that event. It may not exist, or it belongs to another account.</Alert>
-        <Link to="/app" className="text-ember-700 underline">
+        <Link to="/app" className="text-brand-700 underline">
           Back to your events
         </Link>
       </div>
@@ -48,7 +48,7 @@ export default function EventLayout() {
             className={({ isActive }) =>
               cn(
                 '-mb-px whitespace-nowrap border-b-2 px-4 py-2.5 text-[15px]',
-                isActive ? 'border-ember-600 font-semibold' : 'border-transparent text-muted hover:text-ink',
+                isActive ? 'border-brand-600 font-semibold' : 'border-transparent text-muted hover:text-ink',
               )
             }
           >

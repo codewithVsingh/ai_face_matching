@@ -38,7 +38,7 @@ export function PhotoTile({ asset, index, selected, selecting, showFaces, onOpen
   const faces = showFaces && asset.faces_excluded ? ', not used for face matching' : showFaces && ready && asset.faces_indexed !== null ? `, ${faceSummary(asset).long}` : ''
   const label = `Photo ${index + 1}: ${asset.original_filename}${asset.hidden ? ', hidden from guests' : ''}${faces}${selected ? ', selected' : ''}`
   return (
-    <div className={cn('group relative aspect-square overflow-hidden rounded-lg bg-line', selected && 'ring-4 ring-ember-600')}>
+    <div className={cn('group relative aspect-square overflow-hidden rounded-lg bg-line', selected && 'ring-4 ring-brand-600')}>
       <button
         type="button"
         onClick={selecting ? onToggle : ready ? onOpen : undefined}
@@ -72,7 +72,7 @@ export function PhotoTile({ asset, index, selected, selecting, showFaces, onOpen
           'absolute left-1.5 top-1.5 grid size-7 place-items-center rounded-md border-2 border-white bg-black/40 text-white',
           'opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100',
           (selecting || selected) && 'opacity-100',
-          selected && 'border-ember-600 bg-ember-600',
+          selected && 'border-brand-600 bg-brand-600',
         )}
       >
         {selected ? '✓' : ''}

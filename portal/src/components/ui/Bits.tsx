@@ -11,7 +11,7 @@ const tones: Record<Tone, string> = {
   good: 'bg-sage-50 text-sage-700',
   warn: 'bg-amber-50 text-amber-800',
   bad: 'bg-rose-50 text-rose-700',
-  accent: 'bg-ember-50 text-ember-700',
+  accent: 'bg-brand-50 text-brand-700',
 }
 export function Badge({ tone = 'neutral', children, className }: { tone?: Tone; children: ReactNode; className?: string }) {
   return <span className={cn('inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium', tones[tone], className)}>{children}</span>
@@ -56,10 +56,12 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
 
 export function Logo({ className }: { className?: string }) {
   return (
-    <svg className={cn('size-7', className)} viewBox="0 0 64 64" aria-hidden="true">
-      <rect width="64" height="64" rx="14" fill="#c2410c" />
-      <circle cx="32" cy="32" r="15" fill="none" stroke="#fff" strokeWidth="5" />
-      <circle cx="32" cy="32" r="5" fill="#fff" />
+    <svg className={cn('size-7', className)} viewBox="0 0 48 48" aria-hidden="true">
+      <rect width="48" height="48" rx="13" fill="#253dea" />
+      <g fill="none" stroke="white" strokeWidth="3" strokeLinecap="round">
+        <path d="M12 20v-5a3 3 0 0 1 3-3h5m8 0h5a3 3 0 0 1 3 3v5m0 8v5a3 3 0 0 1-3 3h-5m-8 0h-5a3 3 0 0 1-3-3v-5" />
+        <circle cx="24" cy="24" r="7" />
+      </g>
     </svg>
   )
 }

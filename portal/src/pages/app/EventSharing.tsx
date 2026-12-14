@@ -63,15 +63,15 @@ function NewLinkForm({ event, onClose, onCreated }: Omit<NewLinkProps, 'open'>) 
     >
       <fieldset className="space-y-2">
         <legend className="mb-1.5 text-sm font-medium">Who can open it</legend>
-        <label className="flex items-start gap-3 rounded-lg border border-line p-3 has-[:checked]:border-ember-600 has-[:checked]:bg-ember-50">
-          <input type="radio" name="kind" className="mt-1 accent-ember-600" checked={kind === 'invite'} onChange={() => setKind('invite')} />
+        <label className="flex items-start gap-3 rounded-lg border border-line p-3 has-[:checked]:border-brand-600 has-[:checked]:bg-brand-50">
+          <input type="radio" name="kind" className="mt-1 accent-brand-600" checked={kind === 'invite'} onChange={() => setKind('invite')} />
           <span>
             <span className="block font-medium">Anyone with the link</span>
             <span className="text-sm text-muted">Simple to share by message or QR code.</span>
           </span>
         </label>
-        <label className="flex items-start gap-3 rounded-lg border border-line p-3 has-[:checked]:border-ember-600 has-[:checked]:bg-ember-50">
-          <input type="radio" name="kind" className="mt-1 accent-ember-600" checked={kind === 'password'} onChange={() => setKind('password')} />
+        <label className="flex items-start gap-3 rounded-lg border border-line p-3 has-[:checked]:border-brand-600 has-[:checked]:bg-brand-50">
+          <input type="radio" name="kind" className="mt-1 accent-brand-600" checked={kind === 'password'} onChange={() => setKind('password')} />
           <span>
             <span className="block font-medium">Link + password</span>
             <span className="text-sm text-muted">Guests also need a password you give them separately.</span>

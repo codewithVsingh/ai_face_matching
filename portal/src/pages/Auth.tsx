@@ -44,7 +44,7 @@ export function Login() {
       subtitle={`Sign in to your ${APP_NAME} account.`}
       footer={
         <>
-          New here? <Link to="/register" className="font-medium text-ember-700 underline">Create an account</Link>
+          New here? <Link to="/register" className="font-medium text-brand-700 underline">Create an account</Link>
         </>
       }
     >
@@ -83,7 +83,7 @@ export function Register() {
       subtitle="For photographers and organisers. Guests don’t need an account."
       footer={
         <>
-          Already registered? <Link to="/login" className="font-medium text-ember-700 underline">Sign in</Link>
+          Already registered? <Link to="/login" className="font-medium text-brand-700 underline">Sign in</Link>
         </>
       }
     >

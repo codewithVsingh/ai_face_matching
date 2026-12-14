@@ -21,7 +21,7 @@ export default function GuestGallery() {
   return (
     <div>
       {session?.face_search.available && (
-        <div className="mb-5 rounded-xl bg-ember-50 px-4 py-3 text-[15px]">
+        <div className="mb-5 rounded-xl bg-brand-50 px-4 py-3 text-[15px]">
           <strong>Looking for yourself?</strong> Use <em>Find my photos</em> above to match a selfie against this event’s photos.
         </div>
       )}

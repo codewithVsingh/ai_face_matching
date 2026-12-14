@@ -107,7 +107,7 @@ export default function GuestFind() {
   if (!session) return null
   if (!session.face_search.available)
     return (
-      <EmptyState title="Face matching isn’t available for this event" action={<Link to="/guest" className="text-ember-700 underline">Browse all photos</Link>}>
+      <EmptyState title="Face matching isn’t available for this event" action={<Link to="/guest" className="text-brand-700 underline">Browse all photos</Link>}>
         The photographer hasn’t turned it on. You can still look through every photo in the gallery.
       </EmptyState>
     )

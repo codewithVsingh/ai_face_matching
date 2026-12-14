@@ -28,10 +28,11 @@ export function AppLayout() {
       </a>
       <header className="sticky top-0 z-30 border-b border-line bg-paper/90 backdrop-blur">
         <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-3 px-4">
-          <div className="flex items-center gap-6">
+          <div className="flex items-center gap-3 sm:gap-6">
             <Link to="/app" className="flex items-center gap-2 font-display text-lg font-semibold">
               <Logo className="size-6" />
-              {APP_NAME}
+              {/* phones: logo only (the name stays for screen readers) so the header fits in 320px */}
+              <span className="max-sm:sr-only">{APP_NAME}</span>
             </Link>
             <nav aria-label="Dashboard" className="flex gap-1">
               <NavLink to="/app" end className={navLink}>

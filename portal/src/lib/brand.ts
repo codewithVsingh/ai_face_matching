@@ -1,4 +1,7 @@
-/** Working title - change it here, in index.html and in ../website/src/lib/site.ts. */
+/**
+ * Working title - change it here, in index.html and in ../website/src/lib/site.ts.
+ * The brand mark (Logo in components/ui/Bits.tsx, public/favicon.svg) is the EventLens V4 mark shared with the website.
+ */
 export const APP_NAME = 'EventLens'
 
 /**

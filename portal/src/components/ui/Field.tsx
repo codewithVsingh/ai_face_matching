@@ -4,7 +4,7 @@ import { cn } from '../../lib/format'
 
 const control =
   'block w-full rounded-lg border border-line-strong bg-surface px-3 text-[15px] text-ink placeholder:text-muted/70 ' +
-  'h-11 focus:border-ember-600 disabled:bg-paper disabled:text-muted aria-[invalid=true]:border-rose-700'
+  'h-11 focus:border-brand-600 disabled:bg-paper disabled:text-muted aria-[invalid=true]:border-rose-700'
 
 type FieldShell = { label: string; hint?: ReactNode; error?: string | null; className?: string }
 
@@ -65,7 +65,7 @@ export function CheckField({
   const id = useId()
   return (
     <div className={cn('flex items-start gap-3', className)}>
-      <input id={id} type="checkbox" className="mt-1 size-5 shrink-0 accent-ember-600" {...rest} />
+      <input id={id} type="checkbox" className="mt-1 size-5 shrink-0 accent-brand-600" {...rest} />
       <label htmlFor={id} className="text-[15px] leading-snug">
         {label}
         {hint && <span className="mt-0.5 block text-sm text-muted">{hint}</span>}

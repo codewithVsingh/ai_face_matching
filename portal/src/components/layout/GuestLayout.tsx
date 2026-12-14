@@ -19,7 +19,7 @@ export function GuestLayout() {
   })
   const s = session.data
   const tab = ({ isActive }: { isActive: boolean }) =>
-    cn('-mb-px whitespace-nowrap border-b-2 px-4 py-2.5 text-[15px]', isActive ? 'border-ember-600 font-semibold' : 'border-transparent text-muted hover:text-ink')
+    cn('-mb-px whitespace-nowrap border-b-2 px-4 py-2.5 text-[15px]', isActive ? 'border-brand-600 font-semibold' : 'border-transparent text-muted hover:text-ink')
   return (
     <div className="flex min-h-dvh flex-col">
       <a href="#main" className="sr-only-focusable fixed left-3 top-3 z-50 rounded bg-ink px-3 py-2 text-white">

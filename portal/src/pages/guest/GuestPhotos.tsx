@@ -39,7 +39,7 @@ export function GuestPhotos({ items, label, onNearEnd }: Props) {
               aria-label={a.favorite ? `Remove photo ${i + 1} from favourites` : `Add photo ${i + 1} to favourites`}
               className={cn(
                 'absolute right-1.5 top-1.5 grid size-9 place-items-center rounded-full text-lg shadow',
-                a.favorite ? 'bg-white text-ember-600' : 'bg-black/35 text-white opacity-90 hover:bg-black/55',
+                a.favorite ? 'bg-white text-brand-600' : 'bg-black/35 text-white opacity-90 hover:bg-black/55',
               )}
             >
               <span aria-hidden="true">{a.favorite ? '♥' : '♡'}</span>
