@@ -17,7 +17,9 @@ dist/
 
 # Node
 node_modules/
-frontend/dist/
+portal/dist/
+website/dist/
+.astro/
 .vite/
 
 # Data that must never be committed: face models, photos, uploads, embeddings

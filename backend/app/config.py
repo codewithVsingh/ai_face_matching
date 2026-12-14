@@ -24,7 +24,7 @@ class Settings(BaseSettings):
     min_password_length: int = 10
 
     # guests (Phase 3)
-    public_url: str = "http://localhost:5173"  # where guest links point (the website, Phase 4)
+    public_url: str = "http://localhost:5173"  # where guest links point (the portal, not the marketing website)
     guest_session_hours: int = 24
     min_grant_password_length: int = 8
     max_selfie_bytes: int = 10 * 1024 * 1024

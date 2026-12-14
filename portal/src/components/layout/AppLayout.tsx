@@ -18,7 +18,7 @@ export function AppLayout() {
     mutationFn: auth.logout,
     onSuccess: () => {
       qc.clear()
-      navigate('/', { replace: true })
+      navigate('/login', { replace: true })
     },
   })
   return (

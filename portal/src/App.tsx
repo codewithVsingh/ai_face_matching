@@ -1,12 +1,11 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
 import { AppLayout } from './components/layout/AppLayout'
+import { AuthLayout } from './components/layout/AuthLayout'
 import { GuestLayout } from './components/layout/GuestLayout'
-import { MarketingLayout } from './components/layout/MarketingLayout'
 import { ToastProvider } from './components/ui'
 import { queryClient, RequireAuth, RequireGuest } from './lib/session'
 import { Login, Register } from './pages/Auth'
-import Landing from './pages/Landing'
 import EventAlbums from './pages/app/EventAlbums'
 import EventLayout from './pages/app/EventLayout'
 import EventPeople from './pages/app/EventPeople'
@@ -32,8 +31,9 @@ function NotFound() {
 export function AppRoutes() {
   return (
     <Routes>
-      <Route element={<MarketingLayout />}>
-        <Route index element={<Landing />} />
+      {/* the portal has no marketing page: the bare address goes to the dashboard, and RequireAuth sends signed-out visitors to /login */}
+      <Route index element={<Navigate to="/app" replace />} />
+      <Route element={<AuthLayout />}>
         <Route path="login" element={<Login />} />
         <Route path="register" element={<Register />} />
         <Route path="*" element={<NotFound />} />
