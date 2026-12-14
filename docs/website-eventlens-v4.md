@@ -80,9 +80,13 @@ Not done: Safari/Firefox, screen readers, real phones, Lighthouse, production he
 
 ## Open items
 
-- **Font**: the design uses Inter but never loads it, so it only looks exactly right where Inter is
-  installed (otherwise Segoe UI/Arial). Self-hosting `@fontsource-variable/inter` (SIL OFL) would fix
-  it; adding that dependency needs your OK.
+- **Font** (done 2026-12-14, at your request): the design names Inter but never loaded it, so it only looked
+  right where Inter was installed. `@fontsource-variable/inter` (SIL OFL) is now a dependency of both `website/`
+  and `portal/`, imported once in `Site.astro` / `main.tsx` and served from our own origin (no third-party
+  request). The font stack is `'Inter Variable', Inter, 'Segoe UI', Arial, sans-serif`. English pages download
+  only the ~48 KB Latin file. Re-checked with Inter: no horizontal overflow at 320 to 1440, axe clean on all 15
+  website pages and 16 portal screens, 0 clipped controls, portal 91 tests and build pass. Logged in
+  `docs/THIRD_PARTY_NOTICES.md`.
 - **Look and photos need your acceptance** (D7 in `OPEN_DECISIONS.md`): the blue/logo are provisional,
   and the library is three scenes. Replace with a rights-cleared set before any public launch.
 - Tailwind is no longer used by the website (plain CSS); the dependency and Vite plugin can be dropped.

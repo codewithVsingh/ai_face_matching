@@ -20,8 +20,7 @@ Every snippet, algorithm port or asset copied from another project is logged her
 |---|---|---|---|
 | 2026-12-14 | `website/` pages, `src/styles/eventlens.css`, `src/scripts/site.js`, inline SVG icons, `public/favicon.svg` | EventLens V4 design folder supplied by the project owner | Original HTML/CSS/JS/SVG per its README (no competitor code, images or logos); the brand and blue are provisional. No third-party code copied. |
 | 2026-12-14 | `website/public/media/*.webp` | Crops of our three synthetic scenes in `website/assets/source/` | Register: `docs/website-research/WEBSITE_ASSET_AND_LICENCE_REGISTER.md`. Rebuilt by `website/scripts/prepare-media.mjs`. |
-
-No font files are bundled (the CSS names Inter, then system fonts).
+| 2026-12-14 | `@fontsource-variable/inter` 5.3.2 (npm), used by `website/` and `portal/` | Fontsource packaging of Inter, https://github.com/rsms/inter | SIL Open Font License 1.1 (licence text: `node_modules/@fontsource-variable/inter/LICENSE`). Unmodified `.woff2` files, served from our own origin (no Google Fonts or CDN request). Only the `latin` file (~48 KB) is downloaded for English pages; the other subsets load only if a page uses those characters. |
 
 ## Models
 

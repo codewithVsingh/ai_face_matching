@@ -1,9 +1,9 @@
 @import 'tailwindcss';
 
 @theme {
-  /* Same look as the marketing website (EventLens V4 design): Inter if installed, else the system sans. */
-  --font-sans: Inter, ui-sans-serif, system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-  --font-display: Inter, ui-sans-serif, system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  /* Same look as the marketing website (EventLens V4 design): Inter (self-hosted, @fontsource-variable/inter), else the system sans. */
+  --font-sans: 'Inter Variable', Inter, ui-sans-serif, system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-display: 'Inter Variable', Inter, ui-sans-serif, system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
 
   --color-paper: #f8f8fb;
   --color-surface: #ffffff;
