@@ -1,0 +1,34 @@
+---
+import Logo from './Logo.astro'
+import Icon from './Icon.astro'
+import { SITE_NAME, AUDIENCES, portalUrl } from '../lib/site'
+const here = Astro.url.pathname
+const product = [
+ { href:'/features/', label:'Features', detail:'The tools behind your event gallery.' },
+ { href:'/how-it-works/', label:'How it works', detail:'Follow the photographer-to-guest journey.' },
+]
+---
+<header class="site-header">
+ <div class="wrap header-row">
+  <a class="brand" href="/" aria-label={`${SITE_NAME} home`}><Logo />{SITE_NAME}</a>
+  <nav class="desktop-nav" aria-label="Main">
+   <details class="nav-group" name="desktop-navigation"><summary>Product <Icon name="chevron" /></summary><div class="nav-panel">{product.map(l=><a href={l.href} aria-current={here===l.href?'page':undefined}><strong>{l.label}</strong><span>{l.detail}</span></a>)}</div></details>
+   <details class="nav-group" name="desktop-navigation"><summary>For <Icon name="chevron" /></summary><div class="nav-panel">{AUDIENCES.map(l=><a href={l.href} aria-current={here===l.href?'page':undefined}><strong>{l.label}</strong><span>{l.detail}</span></a>)}</div></details>
+   <a href="/how-it-works/" aria-current={here==='/how-it-works/'?'page':undefined}>How it works</a>
+   <a href="/privacy/" aria-current={here==='/privacy/'?'page':undefined}>Privacy &amp; trust</a>
+   <a href="/contact/" aria-current={here==='/contact/'?'page':undefined}>Contact</a>
+   <a class="nav-separator" href={portalUrl('/login')}>Sign in</a>
+   <a class="button button-primary" href={portalUrl('/register')}>Get started <Icon /></a>
+  </nav>
+  <details class="mobile-nav"><summary>Menu</summary>
+   <nav class="mobile-panel" aria-label="Mobile main">
+    <a class="button button-primary" href={portalUrl('/register')}>Get started <Icon /></a>
+    <p class="mobile-label">Explore the product</p>
+    {product.map(l=><a href={l.href} aria-current={here===l.href?'page':undefined}>{l.label}</a>)}
+    <p class="mobile-label">Made for your work</p>
+    {AUDIENCES.map(l=><a href={l.href} aria-current={here===l.href?'page':undefined}>{l.label}</a>)}
+    <a href="/privacy/">Privacy &amp; trust</a><a href="/faq/">FAQ</a><a href="/contact/">Contact</a><a href={portalUrl('/login')}>Photographer sign in <span aria-hidden="true">↗</span></a>
+   </nav>
+  </details>
+ </div>
+</header>

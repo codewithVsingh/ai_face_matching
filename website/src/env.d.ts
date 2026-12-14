@@ -1,4 +1,5 @@
 /// <reference types="astro/client" />
+declare const __SITE_INDEXING_ENABLED__: boolean
 
 interface ImportMetaEnv {
   readonly PUBLIC_PORTAL_URL?: string

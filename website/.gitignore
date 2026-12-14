@@ -1,0 +1,2 @@
+# Isolated HEAD source/build used only for baseline rendering experiments.
+.qa-baseline/

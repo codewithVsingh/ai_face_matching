@@ -1,60 +1,29 @@
 ---
-import CtaBand from '../components/CtaBand.astro'
-import HeroVisual from '../components/HeroVisual.astro'
-import PromiseGrid from '../components/PromiseGrid.astro'
-import Base from '../layouts/Base.astro'
-import { btn } from '../lib/buttons'
-import { steps } from '../lib/content'
-import { SITE_NAME, portalUrl } from '../lib/site'
+import Marketing from '../layouts/Marketing.astro'
+import Photo from '../components/Photo.astro'
+import Icon from '../components/Icon.astro'
+import Workflow from '../components/Workflow.astro'
+import FaqList from '../components/FaqList.astro'
+import CtaSection from '../components/CtaSection.astro'
+import { portalUrl } from '../lib/site'
+const faqs=[
+ ['Do guests need an app or an account?','Neither. Guests open the event link or QR code supplied by their photographer in a browser. Some links also require a password.'],
+ ['How does selfie search work?','When the owner enables it, a guest can agree to the notice and submit a selfie. The product finds likely matches inside the photos their event link permits. Matching can miss photos or include an incorrect result.'],
+ ['Who chooses what guests can download?','The photographer sets permissions for each link: no downloads, web-size copies or original-quality files with metadata removed. Guests can save permitted single photos or request a ZIP.'],
+ ['What does it cost?','Pricing has not been decided. EventLens is a product in development; commercial availability will be confirmed separately.'],
+] as const
 ---
-
-<Base
-  fullTitle
-  title={`${SITE_NAME}: event photos, found by selfie`}
-  description="Upload an event once. Guests open a private link, take a selfie and see their own photos, matched inside that single event and nowhere else."
->
-  <section class="mx-auto grid max-w-6xl items-center gap-12 px-4 py-14 md:grid-cols-[1.15fr_1fr] md:py-24">
-    <div>
-      <p class="mb-4 inline-block rounded-full bg-ember-50 px-3 py-1 text-sm font-medium text-ember-700">Event photos, found by selfie</p>
-      <h1 class="font-display text-4xl font-semibold leading-[1.08] tracking-tight sm:text-6xl">Every guest finds their own photos with one selfie.</h1>
-      <p class="mt-5 max-w-xl text-lg text-muted">
-        Upload an event once. Guests open a private link, take a selfie, and see their own photos — matched inside that single event and nowhere else.
-      </p>
-      <div class="mt-8 flex flex-wrap gap-3">
-        <a href={portalUrl('/register')} class={btn('primary', 'lg')}>Start an event</a>
-        <a href="#how" class={btn('secondary', 'lg')}>See how it works</a>
-      </div>
-      <p class="mt-4 text-sm text-muted">Are you a guest? Open the link or scan the QR code your photographer gave you.</p>
-    </div>
-    <HeroVisual />
-  </section>
-
-  <section id="how" class="border-y border-line bg-surface py-16">
-    <div class="mx-auto max-w-6xl px-4">
-      <h2 class="font-display text-3xl font-semibold tracking-tight">How {SITE_NAME} works</h2>
-      <ol class="mt-8 grid gap-6 md:grid-cols-3">
-        {
-          steps.map((s) => (
-            <li class="rounded-2xl border border-line bg-paper p-6">
-              <span class="grid size-9 place-items-center rounded-full bg-ember-600 font-display font-semibold text-white">{s.n}</span>
-              <h3 class="mt-4 font-display text-xl font-semibold">{s.title}</h3>
-              <p class="mt-2 text-[15px] text-muted">{s.body}</p>
-            </li>
-          ))
-        }
-      </ol>
-      <p class="mt-8"><a href="/how-it-works/" class="font-medium text-ember-700 underline underline-offset-2">The full walk-through, for photographers and for guests</a></p>
-    </div>
-  </section>
-
-  <section id="privacy" class="py-16">
-    <div class="mx-auto max-w-6xl px-4">
-      <h2 class="font-display text-3xl font-semibold tracking-tight">Private by design</h2>
-      <p class="mt-2 max-w-2xl text-muted">Faces are sensitive. These rules are built into how the product works, not added later.</p>
-      <PromiseGrid />
-      <p class="mt-8"><a href="/privacy/" class="font-medium text-ember-700 underline underline-offset-2">What is stored, what is deleted, and what face matching cannot do</a></p>
-    </div>
-  </section>
-
-  <CtaBand />
-</Base>
+<Marketing fullTitle title="EventLens · Event galleries, thoughtfully delivered" description="Organise event photography, share galleries with access controls, and help guests discover photos with optional event-specific selfie search.">
+ <section class="wrap home-hero" aria-labelledby="home-title">
+  <div class="hero-copy"><p class="eyebrow">Event photography, thoughtfully delivered</p><h1 id="home-title" class="display">Great moments.<br />A better way to <em>share them.</em></h1><p class="lead">From your first upload to their favourite photo. Organise your event, share a gallery, and help guests find their moments with optional selfie search.</p><div class="actions"><a class="button button-primary" href={portalUrl('/register')}>Get started <Icon /></a><a class="text-link" href="/how-it-works/">Explore the workflow <Icon /></a></div><p class="guest-note">Here for your photos? <a href="/faq/#guest-access">Use the event link your photographer shared.</a></p></div>
+  <div class="hero-art"><span class="hero-side-note" aria-hidden="true">THE MOMENT IS ONLY THE BEGINNING</span><Photo name="celebration" class="main-photo" alt="Friends sharing a laugh at an outdoor celebration; synthetic demonstration photograph" priority sizes="(max-width: 559px) 88vw, (max-width: 819px) 480px, (max-width: 1099px) 390px, 520px" /><Photo name="conference" class="secondary-photo" alt="Adults in conversation at a conference reception; synthetic demonstration photograph" sizes="180px" /><svg class="hero-curve" viewBox="0 0 180 130" fill="none" aria-hidden="true"><path d="M4 12C66 124 148 20 132 71c-12 38-72 30-62 4 8-20 69 9 100 41m-13-4 13 4-1-13" stroke="currentColor" stroke-width="1" /></svg><figure class="gallery-peek"><img src="/images/portal-guest.webp" alt="Current guest gallery showing synthetic sample photographs, with no face matching performed" width="390" height="620" loading="eager" decoding="async" /><figcaption>Current gallery · sample data</figcaption></figure><p class="asset-note">Synthetic moments. A real product workflow.</p></div>
+ </section>
+ <div class="wrap capability-line"><span>Built for <strong>photographers &amp; event teams</strong></span><span>Event organisation &nbsp; / &nbsp; Controlled sharing &nbsp; / &nbsp; Optional discovery</span></div>
+ <section class="wrap section" aria-labelledby="workflow-title"><div class="section-heading"><div><p class="eyebrow">One connected journey</p><h2 id="workflow-title" class="display">You capture the story.<br />Give it a way to travel.</h2></div><p class="prose">The care you put into the photographs should carry through to the way people receive them.</p></div><Workflow /><p class="workflow-foot"><a class="text-link" href="/how-it-works/">Meet both sides of the experience <Icon /></a></p></section>
+ <section class="surface-section section" aria-labelledby="organise-title"><div class="wrap editorial"><div class="editorial-visual"><figure class="product-frame"><img src="/images/portal-gallery.webp" alt="Current photographer interface showing an event, albums, upload controls and a gallery of synthetic sample photos" width="1000" height="733" loading="lazy" decoding="async" /><figcaption>Current photographer portal · synthetic sample data</figcaption></figure></div><div><p class="eyebrow">A little order. A lot of possibility.</p><h2 id="organise-title" class="display">A whole event.<br /><em>Beautifully organised.</em></h2><p class="prose">The big gathering. The quiet in-between. Keep each part of an event together with albums and nested folders, while deciding which photographs guests can see.</p><ul class="detail-list"><li>Multiple-photo uploads with progress and retry</li><li>Identical-file detection within an event</li><li>Albums, folders and photograph visibility controls</li></ul><a class="text-link" href="/features/">Explore the tools behind the gallery <Icon /></a></div></div></section>
+ <section class="wrap section" aria-labelledby="delivery-title"><div class="section-heading"><div><p class="eyebrow">Considered details</p><h2 id="delivery-title" class="display">Your photographs.<br />Your delivery choices.</h2></div><p class="prose">Choose the audience, the access and the way your work can be saved. Thoughtful controls, right where you need them.</p></div><div class="bento"><article class="bento-sharing"><div><p class="eyebrow">01 / Share with intention</p><h3 class="display">One link.<br />The right boundaries.</h3><p>Share by link or QR code. Add a password, set an expiry or share just one album.</p><a class="text-link" href="/features/#sharing">See sharing controls <Icon /></a><p class="image-credit">Current portal · unsaved sample settings</p></div><figure class="control-capture"><img src="/images/portal-sharing.webp" alt="Actual share-link dialog with password, album, expiry and download options; unsaved demonstration settings" width="513" height="680" loading="lazy" decoding="async" /></figure></article><article class="bento-watermark"><p class="eyebrow">02 / Keep your signature</p><h3 class="display">Let the work carry your name.</h3><p>Add a text watermark to guest previews and web-size downloads. Originals stay unwatermarked.</p><span class="watermark-type" aria-hidden="true">YOUR STUDIO</span></article><article class="bento-download"><div><p class="eyebrow">03 / Ready to keep</p><h3 class="display">From a favourite<br />to a folder of memories.</h3><p>Guests can mark favourites for their visit, save permitted photos or request a ZIP prepared in the background.</p></div><div class="file-stack" aria-hidden="true">.ZIP</div></article></div></section>
+ <section class="wrap section" style="padding-top:0" aria-labelledby="audiences-title"><div class="section-heading"><div><p class="eyebrow">Made for the people behind the moments</p><h2 id="audiences-title" class="display">Different roles.<br />One well-shared event.</h2></div></div><div class="audience-grid"><article class="audience-card"><Photo name="photographer" class="photo" alt="An event photographer observing a reception with her camera; synthetic demonstration photograph" /><h3 class="display">For the ones who capture.</h3><p>Prepare your event, organise your work and choose how it reaches your audience.</p><a class="text-link" href="/for-photographers/">For photographers <Icon /></a></article><article class="audience-card"><Photo name="conference" class="photo" alt="Conference attendees enjoying a conversation; synthetic demonstration photograph" /><h3 class="display">For the ones who bring people together.</h3><p>Coordinate the photo handoff and give attendees clear, useful instructions for finding the gallery.</p><a class="text-link" href="/for-event-organisers/">For event organisers <Icon /></a></article></div></section>
+ <section class="trust-section" aria-labelledby="trust-title"><div class="wrap trust-grid"><div><p class="eyebrow">Clarity is part of the experience</p><h2 id="trust-title" class="display">Personal moments.<br /><em>Considered boundaries.</em></h2><a class="text-link" href="/privacy/">Understand privacy &amp; trust <Icon /></a></div><div><p class="prose">Selfie search is optional. Access comes from the event link and its permissions; matching never unlocks additional photographs.</p><div class="trust-items"><div><Icon name="frame" /><p>Search stays inside one event and the photos your link permits.</p></div><div><Icon name="check" /><p>A guest agrees to the notice before their selfie is used. Event-photo indexing is separate.</p></div><div><Icon name="lock" /><p>The submitted selfie is processed in memory rather than saved. Event face data has its own lifecycle.</p></div></div></div></div></section>
+ <section class="wrap section faq-layout" aria-labelledby="faq-title"><div><p class="eyebrow">Good questions</p><h2 id="faq-title" class="display">A little clarity<br />before you begin.</h2><a class="text-link" href="/faq/">All questions &amp; answers <Icon /></a></div><FaqList items={faqs} /></section>
+ <CtaSection />
+</Marketing>

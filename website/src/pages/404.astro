@@ -1,12 +1,5 @@
 ---
-import Base from '../layouts/Base.astro'
-import { btn } from '../lib/buttons'
+import Marketing from '../layouts/Marketing.astro'
+import Icon from '../components/Icon.astro'
 ---
-
-<Base noindex title="Page not found" description="That address doesn’t exist.">
-  <section class="mx-auto max-w-md px-4 py-24 text-center">
-    <h1 class="font-display text-3xl font-semibold">Page not found</h1>
-    <p class="mt-2 text-muted">That address doesn’t exist.</p>
-    <a href="/" class={`${btn('secondary', 'md')} mt-6`}>Back to the home page</a>
-  </section>
-</Base>
+<Marketing noindex title="Page not found" description="This page could not be found. Return to EventLens or explore how event photo delivery works."><section class="wrap error-hero"><div class="error-number" aria-hidden="true">404</div><div><p class="eyebrow" style="margin-bottom:20px">A little out of frame</p><h1 class="display">This page<br /><em>isn’t in the gallery.</em></h1><p class="lead">The address may have changed, or the page may not exist. Let’s get you somewhere useful.</p><div class="actions"><a class="button button-primary" href="/">Back to home <Icon /></a><a class="text-link" href="/how-it-works/">How it works <Icon /></a></div><p class="small">Looking for event photographs? Use the link supplied by your photographer. This marketing website cannot recover private invitations.</p></div></section></Marketing>

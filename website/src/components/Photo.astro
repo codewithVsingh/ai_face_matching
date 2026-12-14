@@ -1,0 +1,7 @@
+---
+interface Props { name:'celebration'|'conference'|'photographer'; alt:string; class?:string; sizes?:string; priority?:boolean }
+const { name, alt, class:className, sizes='(max-width: 819px) calc(100vw - 40px), 600px', priority=false }=Astro.props
+const widths=[240,480,768,1200]
+const srcset=(extension:string)=>widths.map(w=>`/images/${name}-${w}.${extension} ${w}w`).join(', ')
+---
+<picture><source type="image/avif" srcset={srcset('avif')} sizes={sizes} /><img class={className} src={`/images/${name}-768.webp`} srcset={srcset('webp')} sizes={sizes} alt={alt} width="1200" height={name==='celebration'?1500:800} loading={priority?'eager':'lazy'} fetchpriority={priority?'high':'auto'} decoding="async" /></picture>

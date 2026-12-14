@@ -1,0 +1,146 @@
+[
+  {
+    "file": "public/images/celebration-240.avif",
+    "width": 240,
+    "height": 300,
+    "bytes": 6902
+  },
+  {
+    "file": "public/images/celebration-240.webp",
+    "width": 240,
+    "height": 300,
+    "bytes": 13686
+  },
+  {
+    "file": "public/images/celebration-480.avif",
+    "width": 480,
+    "height": 600,
+    "bytes": 19439
+  },
+  {
+    "file": "public/images/celebration-480.webp",
+    "width": 480,
+    "height": 600,
+    "bytes": 36222
+  },
+  {
+    "file": "public/images/celebration-768.avif",
+    "width": 768,
+    "height": 960,
+    "bytes": 36831
+  },
+  {
+    "file": "public/images/celebration-768.webp",
+    "width": 768,
+    "height": 960,
+    "bytes": 68414
+  },
+  {
+    "file": "public/images/celebration-1200.avif",
+    "width": 1200,
+    "height": 1500,
+    "bytes": 67181
+  },
+  {
+    "file": "public/images/celebration-1200.webp",
+    "width": 1200,
+    "height": 1500,
+    "bytes": 121182
+  },
+  {
+    "file": "public/images/conference-240.avif",
+    "width": 240,
+    "height": 160,
+    "bytes": 4753
+  },
+  {
+    "file": "public/images/conference-240.webp",
+    "width": 240,
+    "height": 160,
+    "bytes": 9514
+  },
+  {
+    "file": "public/images/conference-480.avif",
+    "width": 480,
+    "height": 320,
+    "bytes": 13046
+  },
+  {
+    "file": "public/images/conference-480.webp",
+    "width": 480,
+    "height": 320,
+    "bytes": 25842
+  },
+  {
+    "file": "public/images/conference-768.avif",
+    "width": 768,
+    "height": 512,
+    "bytes": 24977
+  },
+  {
+    "file": "public/images/conference-768.webp",
+    "width": 768,
+    "height": 512,
+    "bytes": 47386
+  },
+  {
+    "file": "public/images/conference-1200.avif",
+    "width": 1200,
+    "height": 800,
+    "bytes": 44803
+  },
+  {
+    "file": "public/images/conference-1200.webp",
+    "width": 1200,
+    "height": 800,
+    "bytes": 84636
+  },
+  {
+    "file": "public/images/photographer-240.avif",
+    "width": 240,
+    "height": 160,
+    "bytes": 3255
+  },
+  {
+    "file": "public/images/photographer-240.webp",
+    "width": 240,
+    "height": 160,
+    "bytes": 6160
+  },
+  {
+    "file": "public/images/photographer-480.avif",
+    "width": 480,
+    "height": 320,
+    "bytes": 8049
+  },
+  {
+    "file": "public/images/photographer-480.webp",
+    "width": 480,
+    "height": 320,
+    "bytes": 15044
+  },
+  {
+    "file": "public/images/photographer-768.avif",
+    "width": 768,
+    "height": 512,
+    "bytes": 15570
+  },
+  {
+    "file": "public/images/photographer-768.webp",
+    "width": 768,
+    "height": 512,
+    "bytes": 28888
+  },
+  {
+    "file": "public/images/photographer-1200.avif",
+    "width": 1200,
+    "height": 800,
+    "bytes": 28619
+  },
+  {
+    "file": "public/images/photographer-1200.webp",
+    "width": 1200,
+    "height": 800,
+    "bytes": 53260
+  }
+]
