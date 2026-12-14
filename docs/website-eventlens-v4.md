@@ -89,6 +89,6 @@ Not done: Safari/Firefox, screen readers, real phones, Lighthouse, production he
   `docs/THIRD_PARTY_NOTICES.md`.
 - **Look and photos need your acceptance** (D7 in `OPEN_DECISIONS.md`): the blue/logo are provisional,
   and the library is three scenes. Replace with a rights-cleared set before any public launch.
-- Tailwind is no longer used by the website (plain CSS); the dependency and Vite plugin can be dropped.
+- Tailwind was dropped from the website on 2026-12-14 (plain CSS only): `tailwindcss` and `@tailwindcss/vite` removed from `package.json` and `astro.config.mjs`; the build output is byte-identical. The portal still uses Tailwind.
 - The previous (editorial) design is preserved on branch `website/editorial-redesign-snapshot`, along
   with its research notes in `docs/website-research/`.

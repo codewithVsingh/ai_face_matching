@@ -1,6 +1,5 @@
 // @ts-check
 import sitemap from '@astrojs/sitemap'
-import tailwindcss from '@tailwindcss/vite'
 import { defineConfig } from 'astro/config'
 
 // Astro does not read .env inside this file, so load it by hand (Node >= 21.7). Real environment variables win.
@@ -20,7 +19,6 @@ export default defineConfig({
   site,
   integrations: indexingEnabled ? [sitemap()] : [],
   vite: {
-    plugins: [tailwindcss()],
     define: { __SITE_INDEXING_ENABLED__: JSON.stringify(indexingEnabled) },
   },
   // every page is /name/ (a folder with index.html) in dev and in the build, so canonical URLs never disagree

@@ -126,7 +126,7 @@ The marketing site and the product are different audiences, so they are now sepa
 | | `website/` | `portal/` |
 |---|---|---|
 | For | people deciding whether to use the product | photographers (sign-in, dashboard) and guests (links, gallery) |
-| Built with | Astro, static HTML (at the split: Tailwind, no JavaScript; see "Website redesign" below) | React + Vite (the old `frontend/`) |
+| Built with | Astro, static HTML (at the split: Tailwind, no JavaScript; now plain CSS and ~12 KB of own JS, see "Website redesign" below) | React + Vite (the old `frontend/`) |
 | Pages | Home, How it works, Privacy and trust, FAQ, Contact, 404 | `/login`, `/register`, `/app/*`, `/g/:token`, `/guest/*` |
 | Talks to the API | never (no `/api` call, no cookies, no CORS) | yes, through the same-origin `/api` proxy |
 | Indexed by search engines | yes (sitemap, canonical links) | no (`noindex`) |
