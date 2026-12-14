@@ -6,16 +6,18 @@
 
 Concept C is implemented across all nine approved pages. The working site is **http://127.0.0.1:4322/**. Photography is synthetic; product captures show the current portal with synthetic sample data. The default build remains noindex. No push, deployment or public indexing has occurred.
 
+> **Evidence is not in the repository.** The screenshots, Lighthouse reports/traces and competitor reference captures this research produced (`evidence/`, `WEBSITE_VISUAL_REVIEW.html`) were deliberately left out of the published history: they are large, and some are captures of other companies' sites. They stay on the author's disk (git-ignored) and in the local branch `website/editorial-redesign-snapshot`. Links to `evidence/` inside the notes below will not resolve on GitHub.
+
 ## Start the review here
 
 | Deliverable | Contents |
 |---|---|
-| [Actual visual review](WEBSITE_VISUAL_REVIEW.html) | Before/after comparisons of the six original pages; three new pages; desktop/tablet/mobile captures; local page links |
+| Actual visual review (`WEBSITE_VISUAL_REVIEW.html`, **not in the repo**) | Before/after comparisons of the six original pages; three new pages; desktop/tablet/mobile captures |
 | [Implementation report](WEBSITE_IMPLEMENTATION_REPORT.md) | Page-by-page work, components/tokens, deliberate refinement, content corrections and scope |
 | [Performance and QA report](WEBSITE_PERFORMANCE_AND_QA_REPORT.md) | Baseline investigation, all final measurements/medians, responsive/accessibility/configuration/regression evidence, failures and limits |
 | [Release readiness](WEBSITE_RELEASE_READINESS_REPORT.md) | Gate 2, remaining owner inputs and unchanged product/legal/security decisions |
 | [Updated asset register](WEBSITE_ASSET_AND_LICENCE_REGISTER.md) | Generation/capture provenance, briefs, paths, hashes, crops, metadata removal and approval status |
-| [Implementation evidence index](evidence/implementation/README.md) | Raw reports, traces, screenshots and reproduction tools |
+| Implementation evidence index (`evidence/`, **not in the repo**) | Raw reports, traces, screenshots and reproduction tools |
 
 The organiser page passed the conditional content gate with a distinct coordination plan, attendee wording and question-routing guidance. No P1 industry, demo, pricing or resources page was added. The existing name and logo remain a working identity.
 

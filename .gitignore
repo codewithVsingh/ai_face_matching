@@ -45,3 +45,7 @@ Thumbs.db
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+# Old website research captures (screenshots, Lighthouse traces, competitor reference captures): kept on disk only, never committed
+docs/website-research/evidence/
+docs/website-research/WEBSITE_VISUAL_REVIEW.html
