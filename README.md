@@ -2,7 +2,7 @@
 
 Event photo platform where a guest opens an event link/QR, takes a selfie and gets back **their** photos from the event. Photographers upload and manage events, albums and access.
 
-Status: **Phases 0-5 complete** (scaffold, face engine + CLI, backend core, guest access + selfie search API, website, full-feature layer: watermark, original/ZIP downloads, people tools, retention + tombstones, activity log). Next: Phase 6 (storage adapters). Research and decisions live in `../Event_Photo_Research/` (start with `FINAL_TECHNOLOGY_RECOMMENDATION.md`). Decisions that are still open are tracked in [`docs/OPEN_DECISIONS.md`](docs/OPEN_DECISIONS.md).
+Status: **Phases 0-5 complete** (scaffold, face engine + CLI, backend core, guest access + selfie search API, portal, full-feature layer: watermark, original/ZIP downloads, people tools, retention + tombstones, activity log). Next: Phase 6 (storage adapters). Research and decisions live in `../Event_Photo_Research/` (start with `FINAL_TECHNOLOGY_RECOMMENDATION.md`). Decisions that are still open are tracked in [`docs/OPEN_DECISIONS.md`](docs/OPEN_DECISIONS.md).
 
 ## Principles (from the research)
 
@@ -16,7 +16,8 @@ Status: **Phases 0-5 complete** (scaffold, face engine + CLI, backend core, gues
 
 ```text
 backend/    FastAPI API + worker (Python 3.12)
-frontend/   React + TypeScript + Vite
+portal/     The product: photographer app + guest gallery (React + TypeScript + Vite)
+website/    Marketing site only (Astro, static, no API, no login)
 scripts/    clone_reference_repos.ps1, db-init/, (later) download_models.py, eval_faces.py
 models/     gitignored model files (see models/MODELS.md)
 docs/       PROGRESS.md (what is done), REFERENCE_INDEX.md, THIRD_PARTY_NOTICES.md, OPEN_DECISIONS.md
@@ -39,14 +40,18 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\uvicorn app.main:app --reload     # API: http://127.0.0.1:8000/docs
 .\.venv\Scripts\python -m app.worker              # worker (separate terminal); add --once to drain and exit
 
-cd ..\frontend
+cd ..\portal
 pnpm install
 pnpm dev                                      # http://localhost:5173  (open it as localhost, not 127.0.0.1)
+
+cd ..\website                                 # optional: the marketing site, a separate project
+pnpm install
+pnpm dev                                      # http://localhost:4321
 ```
 
-The dev server proxies `/api` to the API on `127.0.0.1:8000` (override with `AFM_API_URL`), so the browser only ever talks to one origin and the session cookies stay same-site. Vite listens on IPv6 `localhost`, which is why `http://127.0.0.1:5173` does not answer.
+The portal's dev server proxies `/api` to the API on `127.0.0.1:8000` (override with `AFM_API_URL`), so the browser only ever talks to one origin and the session cookies stay same-site. Vite listens on IPv6 `localhost`, which is why `http://127.0.0.1:5173` does not answer.
 
-Tests: `cd backend; .\.venv\Scripts\python -m pytest` (needs the database container; real-model tests also need `afm models download`). Frontend: `cd frontend; pnpm lint; pnpm exec vitest run; pnpm build`. Reference repos (one-time): `powershell -ExecutionPolicy Bypass -File scripts\clone_reference_repos.ps1`.
+Tests: `cd backend; .\.venv\Scripts\python -m pytest` (needs the database container; real-model tests also need `afm models download`). Portal: `cd portal; pnpm lint; pnpm exec vitest run; pnpm build`. Website: `cd website; pnpm build` (runs `astro check` first). Reference repos (one-time): `powershell -ExecutionPolicy Bypass -File scripts\clone_reference_repos.ps1`.
 
 Port note: the DB uses host port **54329** because 5432/5433 are commonly taken by local PostgreSQL installs.
 
@@ -112,11 +117,11 @@ How it works:
 - **Worker** now also builds ZIPs and, every 30 s, retries file deletions and expires old ZIPs (the 10-minute guest-data sweep is unchanged). In-flight indexing jobs re-check, under row locks, that the event is active and the photo is not opted out before writing anything.
 - **Guest freshness.** The session carries `face_search.photos_pending` (photos still being processed or scanned) and the Find page says so, so a search that ran before the last uploads finished is not mistaken for a final answer.
 
-**Website (Phase 4)** - React 19 + TypeScript + Vite, Tailwind v4, React Router, TanStack Query, a window-virtualised photo grid.
+**Portal (Phase 4)** - React 19 + TypeScript + Vite, Tailwind v4, React Router, TanStack Query, a window-virtualised photo grid. It is the product only; the marketing pages live in `website/` (below).
 
 | Route | What it is |
 |---|---|
-| `/` , `/login`, `/register` | Landing page and photographer sign-in / sign-up |
+| `/`, `/login`, `/register` | `/` goes to `/app` (signed-out visitors end up on `/login`); photographer sign-in / sign-up with a plain "Back to website" link |
 | `/app` | Events list and creation |
 | `/app/events/:id` | **Photos** (upload with progress, per-file retry, select / hide / move / delete, lightbox, **download ZIP**, **don't match faces** per photo), **Albums** (nested folders), **People** (Phase 5), **Sharing** (create invite or password links, download quality, show-once link + QR, revoke, anonymous activity counts), **Settings** (details, **watermark**, face-matching switch for owners, archive, **delete event**) |
 | `/app/activity` | Owners only: the activity log (filter by event and kind) and the deletion records |
@@ -130,9 +135,18 @@ Design decisions worth knowing:
 - **Share links are shown once.** The server keeps only a hash, so the dialog says so plainly, offers copy and a QR download, and a new link always starts from the safest defaults (invite, whole event, downloads off).
 - **The UI never overstates what face matching did.** A group shot where the faces were too small shows "0 of 4 faces" instead of "0 faces", and guests are told matching "can miss photos".
 - **Accessibility basics are built in:** native `<dialog>` for modals and the lightbox (focus trap, Esc, focus restore), labelled controls, status announcements for bulk actions, visible focus rings, reduced-motion support, a skip link, and no horizontal overflow at phone width (checked at 390 px).
-- **Brand.** "EventLens" is a placeholder name (`src/lib/brand.ts`).
+- **Brand.** "EventLens" is a placeholder name (`portal/src/lib/brand.ts`, `website/src/lib/site.ts`, `portal/index.html`).
+- **Not indexed.** The portal and every guest page carry `noindex, nofollow`; guest links contain a secret.
 
 Known limits (planned): uploads are plain multi-file requests with progress, concurrency 3 and retry (resumable tus uploads are deferred - see D5 in `docs/OPEN_DECISIONS.md`), HEIC/RAW not accepted yet, rate limiters are in-memory (single API process), guest sessions are not resumable after expiry (favourites are lost), the face engine runs serialised inside the API process (fine for one box; scale-out later).
+
+**Marketing website (`website/`)** - Astro, static HTML, Tailwind v4 with the same design tokens as the portal (`website/src/styles/global.css`, kept in step by hand). Pages: Home, How it works, Privacy and trust, FAQ, Contact, 404, plus `sitemap-index.xml` and `robots.txt`.
+
+- **No API, no cookies, no JavaScript, nothing from other companies.** A build check: `dist/` has no `.js` files and no `/api` string. Because it never learns who is signed in, there is no "Open dashboard" button; every Sign in / Get started button links to the portal through `portalUrl()` in `website/src/lib/site.ts`.
+- **Configuration** is three optional values in `website/.env` (see `website/.env.example`): `PUBLIC_SITE_URL` (this site), `PUBLIC_PORTAL_URL` (the portal) and `PUBLIC_CONTACT_EMAIL` (empty = the Contact page says "coming soon"). The portal learns the site address from `VITE_SITE_URL`, and guest links use `AFM_PUBLIC_URL` (the portal).
+- **Copy rule.** The text says only what the product does today: no accuracy figures (D1 is open), no "GDPR/DPDP compliant" claims (D3 is open), no prices, testimonials or customer counts.
+- **Production shape** (not deployed here): the website on one host (for example `eventlens.example`); the portal on another (`app.eventlens.example`) that serves the built portal and reverse-proxies `/api` to FastAPI, so the session cookies stay first-party and no CORS is needed.
+- `website` pins TypeScript 6 because `astro check` does not support TypeScript 7 yet; the portal uses 7.
 
 **Open privacy items (need a decision, not just code)**
 

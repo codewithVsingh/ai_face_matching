@@ -17,6 +17,7 @@ uploads and access. Learning/portfolio first, commercial later.
 | 3 | Guest access links and the event-scoped selfie search API | `34666f1` |
 | 4 | The website: landing, photographer app, guest gallery, "Find my photos" | `e26585d` |
 | 5 | Full-feature layer: watermark, downloads, ZIPs, people tools, retention, activity log | `f865647` |
+| - | Website / portal split: `frontend/` became `portal/`; marketing moved to a new Astro `website/` | `cc50ec5` + the commit after it |
 
 Tests when Phase 5 was committed: **304 backend tests** (plus the real-model face tests in
 `backend/tests/faces`) and **84 frontend tests**, all passing. Lint, type-check, build and the
@@ -24,7 +25,8 @@ database-migration check were clean.
 
 ## Phase 0 - Setup
 
-- Monorepo: `backend/` (FastAPI), `frontend/` (React), `scripts/`, `docs/`, `models/` (gitignored).
+- Monorepo: `backend/` (FastAPI), `portal/` (React; called `frontend/` until the website/portal split), `website/`
+  (Astro, added by the split), `scripts/`, `docs/`, `models/` (gitignored).
 - `docker-compose.yml` runs PostgreSQL 17 with the pgvector extension.
 - `scripts/clone_reference_repos.ps1` cloned 11 reference repos into `../reference_repos/` (outside
   this repo) and pinned their commits in `REFERENCE_PINS.txt`.
@@ -73,7 +75,9 @@ database-migration check were clean.
   being used to ask "is this person in the event?".
 - Favourites, anonymous activity counts for the photographer.
 
-## Phase 4 - Website
+## Phase 4 - Website (now the portal)
+
+Built as one app; the marketing page was split out afterwards (see "Website / portal split" below).
 
 - React 19 + TypeScript + Vite, Tailwind, TanStack Query, a virtualised photo grid.
 - Photographer app: events, upload with progress and per-file retry, select/hide/move/delete,
@@ -115,6 +119,35 @@ database-migration check were clean.
   person's face data, per-photo opt-out, photographer ZIP (byte-identical), archive, typed-name
   delete, activity page. The test data was removed afterwards.
 
+## Website / portal split
+
+The marketing site and the product are different audiences, so they are now separate projects:
+
+| | `website/` | `portal/` |
+|---|---|---|
+| For | people deciding whether to use the product | photographers (sign-in, dashboard) and guests (links, gallery) |
+| Built with | Astro, static HTML, Tailwind, no JavaScript | React + Vite (the old `frontend/`) |
+| Pages | Home, How it works, Privacy and trust, FAQ, Contact, 404 | `/login`, `/register`, `/app/*`, `/g/:token`, `/guest/*` |
+| Talks to the API | never (no `/api` call, no cookies, no CORS) | yes, through the same-origin `/api` proxy |
+| Indexed by search engines | yes (sitemap, canonical links) | no (`noindex`) |
+| Dev address | `http://localhost:4321` | `http://localhost:5173` |
+
+- Every "Sign in" / "Get started" button on the website goes through one helper (`portalUrl()` in
+  `website/src/lib/site.ts`); the portal links back with "Back to website" (`VITE_SITE_URL`).
+- The portal's bare address `/` goes to `/app`, and signed-out visitors are sent on to `/login`.
+  Signing out lands on `/login`. The website cannot show "Open dashboard" to a signed-in visitor any
+  more, because it never learns who is signed in; that is the point of the split.
+- Guest links (`AFM_PUBLIC_URL`) point at the portal, where the guest routes live.
+- Website copy says only what the product does today: no accuracy figures (D1 is open), no legal
+  "compliant" claims (D3 is open), no prices, testimonials or customer counts. The Contact page reads
+  its address from `PUBLIC_CONTACT_EMAIL` and says "coming soon" while that is empty.
+- Production shape (not deployed yet): the website on one host, the portal on another that also
+  proxies `/api` to the API, so session cookies stay first-party.
+- Checked: 91 portal tests (84 old + 7 routing) plus lint and build; website `astro check` and build
+  (6 pages, no JavaScript, no `/api` anywhere in the output, unique titles and canonical links,
+  sitemap and robots); a real-browser walk-through (website -> register -> dashboard -> event -> guest
+  link in a separate browser context -> sign out) and phone-width checks of every page.
+
 ## Decisions made so far
 
 - **D2 bystanders**: photographer-mediated removal (no self-service opt-out).
@@ -132,6 +165,8 @@ See [`OPEN_DECISIONS.md`](OPEN_DECISIONS.md) for the reasoning on each. In short
   NAS connector design, Google Drive only if allowed) and resumable uploads (D5).
 - **Phase 7** - hardening and shipping: automated end-to-end suite, load tests, CI, dependency and
   secret scanning, backup/restore drill, deployment.
+- **Before launching the website** - a real contact address (`PUBLIC_CONTACT_EMAIL`), a domain, and a
+  decision on pricing (the site says it is undecided).
 - **Open decisions** - D1 accuracy test on consented photos (also tunes thresholds), D3 legal review
   of the consent text, D6 selfie camera on a real phone.
 - **Before any commercial use** - model provenance audit, India DPDP review, penetration test,

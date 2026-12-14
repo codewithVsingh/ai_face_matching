@@ -1,0 +1,12 @@
+---
+import Base from '../layouts/Base.astro'
+import { btn } from '../lib/buttons'
+---
+
+<Base noindex title="Page not found" description="That address doesn’t exist.">
+  <section class="mx-auto max-w-md px-4 py-24 text-center">
+    <h1 class="font-display text-3xl font-semibold">Page not found</h1>
+    <p class="mt-2 text-muted">That address doesn’t exist.</p>
+    <a href="/" class={`${btn('secondary', 'md')} mt-6`}>Back to the home page</a>
+  </section>
+</Base>

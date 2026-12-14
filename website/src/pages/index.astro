@@ -1,0 +1,60 @@
+---
+import CtaBand from '../components/CtaBand.astro'
+import HeroVisual from '../components/HeroVisual.astro'
+import PromiseGrid from '../components/PromiseGrid.astro'
+import Base from '../layouts/Base.astro'
+import { btn } from '../lib/buttons'
+import { steps } from '../lib/content'
+import { SITE_NAME, portalUrl } from '../lib/site'
+---
+
+<Base
+  fullTitle
+  title={`${SITE_NAME}: event photos, found by selfie`}
+  description="Upload an event once. Guests open a private link, take a selfie and see their own photos, matched inside that single event and nowhere else."
+>
+  <section class="mx-auto grid max-w-6xl items-center gap-12 px-4 py-14 md:grid-cols-[1.15fr_1fr] md:py-24">
+    <div>
+      <p class="mb-4 inline-block rounded-full bg-ember-50 px-3 py-1 text-sm font-medium text-ember-700">Event photos, found by selfie</p>
+      <h1 class="font-display text-4xl font-semibold leading-[1.08] tracking-tight sm:text-6xl">Every guest finds their own photos with one selfie.</h1>
+      <p class="mt-5 max-w-xl text-lg text-muted">
+        Upload an event once. Guests open a private link, take a selfie, and see their own photos — matched inside that single event and nowhere else.
+      </p>
+      <div class="mt-8 flex flex-wrap gap-3">
+        <a href={portalUrl('/register')} class={btn('primary', 'lg')}>Start an event</a>
+        <a href="#how" class={btn('secondary', 'lg')}>See how it works</a>
+      </div>
+      <p class="mt-4 text-sm text-muted">Are you a guest? Open the link or scan the QR code your photographer gave you.</p>
+    </div>
+    <HeroVisual />
+  </section>
+
+  <section id="how" class="border-y border-line bg-surface py-16">
+    <div class="mx-auto max-w-6xl px-4">
+      <h2 class="font-display text-3xl font-semibold tracking-tight">How {SITE_NAME} works</h2>
+      <ol class="mt-8 grid gap-6 md:grid-cols-3">
+        {
+          steps.map((s) => (
+            <li class="rounded-2xl border border-line bg-paper p-6">
+              <span class="grid size-9 place-items-center rounded-full bg-ember-600 font-display font-semibold text-white">{s.n}</span>
+              <h3 class="mt-4 font-display text-xl font-semibold">{s.title}</h3>
+              <p class="mt-2 text-[15px] text-muted">{s.body}</p>
+            </li>
+          ))
+        }
+      </ol>
+      <p class="mt-8"><a href="/how-it-works/" class="font-medium text-ember-700 underline underline-offset-2">The full walk-through, for photographers and for guests</a></p>
+    </div>
+  </section>
+
+  <section id="privacy" class="py-16">
+    <div class="mx-auto max-w-6xl px-4">
+      <h2 class="font-display text-3xl font-semibold tracking-tight">Private by design</h2>
+      <p class="mt-2 max-w-2xl text-muted">Faces are sensitive. These rules are built into how the product works, not added later.</p>
+      <PromiseGrid />
+      <p class="mt-8"><a href="/privacy/" class="font-medium text-ember-700 underline underline-offset-2">What is stored, what is deleted, and what face matching cannot do</a></p>
+    </div>
+  </section>
+
+  <CtaBand />
+</Base>

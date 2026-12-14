@@ -1,0 +1,75 @@
+---
+import CtaBand from '../components/CtaBand.astro'
+import Base from '../layouts/Base.astro'
+import { SITE_NAME } from '../lib/site'
+
+const photographer = [
+  ['Create an event', 'Give it a name and a date. Face matching starts switched off; you turn it on only if you want it.'],
+  ['Upload the photos', 'JPEG, PNG and WebP. We make web-sized previews with location data removed and keep your originals untouched. Uploads show progress and failed files can be retried.'],
+  ['Organise them', 'Sort photos into albums and folders, hide the ones guests should not see, and add an optional watermark to what guests see.'],
+  ['Share a private link', 'Make an invite link or a password-protected link. Limit it to one album, set an expiry date, and choose whether guests can download, at web size or as the original. Print the QR code. Revoke the link any time.'],
+  ['Stay in control', 'See anonymous visit counts, remove a person’s face data on request, opt single photos out of face matching, then archive or delete the event when it is over.'],
+] as const
+
+const guest = [
+  ['Open the link or scan the QR code', 'No account, no app. If the photographer added a password, you enter it once.'],
+  ['Browse the gallery', 'See everything the photographer shared with you, and mark favourites.'],
+  ['Find my photos', 'If the photographer switched face matching on: read the short notice and agree, take a selfie or upload one, and your photos are listed first. You can withdraw your consent at any time.'],
+  ['Download, if allowed', 'Single photos or a ZIP, depending on what the photographer allowed for that link.'],
+  ['Leave whenever you like', 'The gallery closes after a while or when you leave, and anything saved for you (matches, favourites) is cleared.'],
+] as const
+---
+
+<Base
+  title="How it works"
+  description={`How ${SITE_NAME} works for photographers and organisers, and for the guests who open their link: upload, share one private link, find your photos with a selfie.`}
+>
+  <section class="mx-auto max-w-6xl px-4 py-14 md:py-20">
+    <h1 class="font-display text-4xl font-semibold tracking-tight sm:text-5xl">How {SITE_NAME} works</h1>
+    <p class="mt-4 max-w-2xl text-lg text-muted">
+      Two sides: the photographer or organiser who runs the event, and the guests, who only need to open a link.
+    </p>
+
+    <div class="mt-12 grid gap-12 lg:grid-cols-2">
+      <div>
+        <h2 class="font-display text-2xl font-semibold">If you run the event</h2>
+        <ol class="mt-6 space-y-5">
+          {
+            photographer.map(([title, body], i) => (
+              <li class="flex gap-4">
+                <span class="grid size-9 shrink-0 place-items-center rounded-full bg-ember-600 font-display font-semibold text-white">{i + 1}</span>
+                <div>
+                  <h3 class="font-semibold">{title}</h3>
+                  <p class="mt-1 text-[15px] text-muted">{body}</p>
+                </div>
+              </li>
+            ))
+          }
+        </ol>
+      </div>
+
+      <div>
+        <h2 class="font-display text-2xl font-semibold">If you are a guest</h2>
+        <ol class="mt-6 space-y-5">
+          {
+            guest.map(([title, body], i) => (
+              <li class="flex gap-4">
+                <span class="grid size-9 shrink-0 place-items-center rounded-full border border-line-strong bg-surface font-display font-semibold">{i + 1}</span>
+                <div>
+                  <h3 class="font-semibold">{title}</h3>
+                  <p class="mt-1 text-[15px] text-muted">{body}</p>
+                </div>
+              </li>
+            ))
+          }
+        </ol>
+      </div>
+    </div>
+
+    <p class="mt-12 rounded-2xl border border-line bg-surface p-5 text-[15px] text-muted">
+      Face matching only <strong class="text-ink">sorts photos a guest could already see</strong>. It never opens anything the link does not already allow.
+      <a href="/privacy/" class="font-medium text-ember-700 underline underline-offset-2">Read the privacy details</a>.
+    </p>
+  </section>
+  <CtaBand />
+</Base>

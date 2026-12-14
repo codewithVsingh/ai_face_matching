@@ -1,0 +1,81 @@
+---
+import CtaBand from '../components/CtaBand.astro'
+import PromiseGrid from '../components/PromiseGrid.astro'
+import Base from '../layouts/Base.astro'
+import { SITE_NAME } from '../lib/site'
+
+const sections = [
+  {
+    id: 'selfie',
+    title: 'What happens to a guest’s selfie',
+    items: [
+      'It is read into memory, never saved to disk, to storage or to logs.',
+      'It is turned into a short list of numbers, compared with the faces found in this one event’s photos, and thrown away.',
+      'Only the list of photos that matched is remembered, so the guest can come back to it. It is deleted when the guest leaves, withdraws consent, the link is revoked or the visit expires.',
+      'A record that consent was given (which notice, and when, with no name or other identifier) is kept as evidence.',
+    ],
+  },
+  {
+    id: 'stored',
+    title: 'What is stored when face matching is on',
+    items: [
+      'A numeric template for each face found in the event’s photos. It belongs to that event only. There is no name, no identity and no index across events.',
+      'Switching face matching off deletes the event’s face data. Archiving the event deletes it too.',
+      'Deleting an event removes the photos themselves, and file removal is retried until the files are really gone.',
+    ],
+  },
+  {
+    id: 'bystanders',
+    title: 'People who are in the photos but never took a selfie',
+    items: [
+      'When face matching is on, every face in the event’s photos gets a template, including people who are only in the background.',
+      'The photographer can remove a person’s face data on request, hide their photos from guests, or opt any single photo out of face matching. If you are in a photo and want that, ask the photographer who shared it.',
+    ],
+  },
+  {
+    id: 'limits',
+    title: 'What face matching cannot do',
+    items: [
+      'It does not unlock anything. It only puts photos a guest could already see in a useful order; hidden photos and other albums stay out of reach.',
+      'It is a convenience, not proof of who someone is. It can miss photos and can occasionally list a photo of someone else, so guests are told to browse the full gallery as well.',
+    ],
+  },
+  {
+    id: 'site',
+    title: 'On this website',
+    items: ['This website sets no cookies, runs no analytics and loads nothing from other companies. The product itself uses a sign-in cookie for photographers and a separate one for a guest’s visit.'],
+  },
+] as const
+---
+
+<Base
+  title="Privacy and trust"
+  description={`How ${SITE_NAME} treats faces: event-only matching, selfies that are never kept, consent first, and what is stored, deleted or out of scope.`}
+>
+  <section class="mx-auto max-w-6xl px-4 py-14 md:py-20">
+    <h1 class="font-display text-4xl font-semibold tracking-tight sm:text-5xl">Privacy and trust</h1>
+    <p class="mt-4 max-w-2xl text-lg text-muted">
+      Faces are sensitive. These rules are part of how {SITE_NAME} is built, not a layer added on top.
+    </p>
+    <PromiseGrid />
+
+    <div class="mt-14 max-w-3xl space-y-12">
+      {
+        sections.map((s) => (
+          <section id={s.id}>
+            <h2 class="font-display text-2xl font-semibold">{s.title}</h2>
+            <ul class="mt-4 list-disc space-y-2.5 pl-5 text-[15px] text-muted marker:text-ember-600">
+              {s.items.map((t) => <li>{t}</li>)}
+            </ul>
+          </section>
+        ))
+      }
+    </div>
+
+    <p class="mt-14 max-w-3xl rounded-2xl border border-amber-800/25 bg-amber-50 p-5 text-[15px] text-amber-800">
+      This page describes how the product works today. It is not a formal privacy policy or legal notice, and the consent wording guests see has not
+      yet had a legal review.
+    </p>
+  </section>
+  <CtaBand heading="See it with your own event." />
+</Base>
