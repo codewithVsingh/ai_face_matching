@@ -1,9 +1,0 @@
----
-interface Props { label:string }
-const {label}=Astro.props
----
-<nav class="wrap breadcrumb" aria-label="Breadcrumb" itemscope itemtype="https://schema.org/BreadcrumbList">
- <span itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem"><a href="/" itemprop="item"><span itemprop="name">Home</span></a><meta itemprop="position" content="1" /></span>
- <span aria-hidden="true">/</span>
- <span itemprop="itemListElement" itemscope itemtype="https://schema.org/ListItem"><span aria-current="page" itemprop="name">{label}</span><meta itemprop="position" content="2" /></span>
-</nav>

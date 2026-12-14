@@ -17,7 +17,7 @@ Status: **Phases 0-5 complete** (scaffold, face engine + CLI, backend core, gues
 ```text
 backend/    FastAPI API + worker (Python 3.12)
 portal/     The product: photographer app + guest gallery (React + TypeScript + Vite)
-website/    Marketing site only (Astro, static, no API, no login)
+website/    Marketing site only (Astro, static, no API, no login; EventLens V4 design)
 scripts/    clone_reference_repos.ps1, db-init/, (later) download_models.py, eval_faces.py
 models/     gitignored model files (see models/MODELS.md)
 docs/       PROGRESS.md (what is done), REFERENCE_INDEX.md, THIRD_PARTY_NOTICES.md, OPEN_DECISIONS.md
@@ -140,9 +140,9 @@ Design decisions worth knowing:
 
 Known limits (planned): uploads are plain multi-file requests with progress, concurrency 3 and retry (resumable tus uploads are deferred - see D5 in `docs/OPEN_DECISIONS.md`), HEIC/RAW not accepted yet, rate limiters are in-memory (single API process), guest sessions are not resumable after expiry (favourites are lost), the face engine runs serialised inside the API process (fine for one box; scale-out later).
 
-**Marketing website (`website/`)** - Astro, static HTML, Tailwind v4 with the same design tokens as the portal (`website/src/styles/global.css`, kept in step by hand). Pages: Home, How it works, Privacy and trust, FAQ, Contact, 404, plus `sitemap-index.xml` and `robots.txt`.
+**Marketing website (`website/`)** - Astro, static HTML with plain CSS: the EventLens V4 design (see `docs/website-eventlens-v4.md`). Pages: Home, Features, Photo discovery, How it works, Interactive demo, Sample galleries, For photographers, For event organisers, Solutions, Weddings, Corporate events, Privacy and trust, FAQ, Contact, 404, plus `sitemap-index.xml` and `robots.txt` (only when indexing is switched on). The portal uses the same blue, logo and type, set through its Tailwind tokens (`portal/src/index.css`).
 
-- **No API, no cookies, no JavaScript, nothing from other companies.** A build check: `dist/` has no `.js` files and no `/api` string. Because it never learns who is signed in, there is no "Open dashboard" button; every Sign in / Get started button links to the portal through `portalUrl()` in `website/src/lib/site.ts`.
+- **No API, no cookies, no tracking, nothing from other companies.** It does ship about 12 KB of its own JavaScript, used only for the local sample demos (menus, a scripted sample gallery, tabs); that script makes no network calls, and a build check can confirm `dist/` has no `/api` string. Because it never learns who is signed in, there is no "Open dashboard" button; every Sign in / Get started button links to the portal through `portalUrl()` in `website/src/lib/site.ts`.
 - **Configuration** is three optional values in `website/.env` (see `website/.env.example`): `PUBLIC_SITE_URL` (this site), `PUBLIC_PORTAL_URL` (the portal) and `PUBLIC_CONTACT_EMAIL` (empty = the Contact page says "coming soon"). The portal learns the site address from `VITE_SITE_URL`, and guest links use `AFM_PUBLIC_URL` (the portal).
 - **Copy rule.** The text says only what the product does today: no accuracy figures (D1 is open), no "GDPR/DPDP compliant" claims (D3 is open), no prices, testimonials or customer counts.
 - **Production shape** (not deployed here): the website on one host (for example `eventlens.example`); the portal on another (`app.eventlens.example`) that serves the built portal and reverse-proxies `/api` to FastAPI, so the session cookies stay first-party and no CORS is needed.

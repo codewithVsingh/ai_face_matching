@@ -1,18 +1,115 @@
 ---
-import Marketing from '../layouts/Marketing.astro'
-import Breadcrumbs from '../components/Breadcrumbs.astro'
-import Icon from '../components/Icon.astro'
+import Site from '../layouts/Site.astro'
 ---
-<Marketing title="Privacy and trust" description="Understand event-photo indexing, optional selfie consent, access permissions, retained consent evidence, withdrawal and photographer-mediated removal requests.">
- <Breadcrumbs label="Privacy & trust" /><div class="wrap page-intro"><p class="eyebrow">Trust begins with a clear explanation</p><h1 class="display">Personal photographs.<br /><em>Clear boundaries.</em></h1><p class="lead">Here is how the product handles access, selfies and event face data today, including the limits that matter.</p><p class="note reading" style="margin-top:26px">This is a product explanation, not a formal privacy policy or approved legal notice. Guest consent wording is still awaiting legal review.</p></div>
- <div class="wrap privacy-layout" style="padding-bottom:90px"><nav class="privacy-nav" aria-label="Privacy sections"><a href="#access">Access and matching</a><a href="#consent">Two separate processing steps</a><a href="#data">What is kept</a><a href="#requests">Withdraw or request removal</a><a href="#retention">Archive and deletion</a><a href="#website">This website</a><a href="#limits">Current limits</a></nav><article class="privacy-article">
-  <section id="access"><h2 class="display">Your link sets the boundary.</h2><p>A guest’s event link determines the photographs they may see. It can be limited to one album, protected with a shared password, set to expire or revoked by the photographer. Hidden photographs are excluded from guest access.</p><p>Face matching only helps find likely matches among those permitted photographs. It never grants additional access, searches other events or proves a person’s identity. Anyone holding an invitation link—and a password, if required—may be able to use it. A selfie is not identity verification.</p></section>
-  <section id="consent"><h2 class="display">Two steps. Two different decisions.</h2><h3>1. The owner enables event-photo indexing.</h3><p>Face matching starts switched off for a new event. When enabled, qualifying detected faces in uploaded event photographs are turned into numeric face templates. This can include bystanders and people who never visit the gallery or submit a selfie. Detection and quality gates mean not every face is indexed.</p><h3>2. A guest chooses to submit a selfie.</h3><p>Before their selfie is used for matching, the guest must agree to the current notice. The product processes that submitted image and its search template in memory rather than persisting them. Guests can browse their permitted gallery without taking this step.</p><p>Choosing not to submit a selfie does not mean the person’s face was never indexed in the event photographs. Photographers and organisers need appropriate information and permissions for the event-photo processing separately.</p></section>
-  <section id="data"><h2 class="display">What the product keeps.</h2><dl class="data-lifecycle"><div><dt>Event photographs</dt><dd>Original uploads and prepared thumbnails/previews. Guest previews have location metadata removed; permitted original-quality downloads are served with metadata stripped.</dd></div><div><dt>Event face templates</dt><dd>Numeric representations from qualifying faces when matching is enabled. They are scoped to that event and model version. There is no cross-event identity index.</dd></div><div><dt>Guest match list</dt><dd>Ordered photograph IDs so the guest can return to their results during the visit. The submitted selfie image and its search template are not stored with that list.</dd></div><div><dt>Guest favourites</dt><dd>A shortlist for the current session. It ends with the visit or loss of access; it is not a permanent collection.</dd></div><div><dt>Consent evidence</dt><dd>The purpose, notice version, grant/withdrawal times, event and organisation identifiers, and a temporary guest-session reference. This is not an identifier-free or anonymous record. Ended session rows currently have a seven-day cleanup grace period; consent evidence remains until the event is deleted.</dd></div></dl></section>
-  <section id="requests"><h2 class="display">Withdrawing is not the same as event removal.</h2><p><strong>Withdrawing selfie-search consent</strong> clears the guest’s saved matches and records that consent has ended. It does not delete photographs or the face templates already derived from event photographs.</p><p><strong>For a photograph or event-face request, contact the photographer who shared the gallery.</strong> The photographer can hide photographs, opt a photograph out of face matching or review the People tool and remove selected face data.</p><p>Those tools have limits. Grouping thresholds have not been validated on a representative consented evaluation set. A removed face is remembered as a region on that photograph, not as a verified person-wide opt-out; another photograph or a changed re-upload may still be indexed. There is no verified self-service event-wide face removal.</p></section>
-  <section id="retention"><h2 class="display">Events close through owner actions.</h2><p>The owner can manually archive an event, closing guest access and removing its event face vectors and ZIPs. The owner can then delete the archived event. Stored-file removal is queued and retried if it fails; it is not a promise of immediate physical erasure.</p><p>There is no scheduled event auto-delete or approved general retention policy. Guest sessions and links expire according to their settings. ZIPs expire after their preparation window or sooner when access ends; cleanup depends on the worker running. Operational deletion records do not contain the deleted photographs or biometric vectors.</p></section>
-  <section id="website"><h2 class="display">The website and the product are separate.</h2><p>This marketing website sets no cookies, runs no analytics and loads its page assets locally. It does not accept selfies or call the product API. The product portal uses separate photographer and guest sessions for its own operation.</p><p>Sign in and Get started are ordinary links to the portal. Guest event access begins through the link the photographer supplies, not a search form on this website.</p></section>
-  <section id="limits"><h2 class="display">A useful feature, with real limits.</h2><p>Matching can miss photographs and can return a photograph of another person. Accuracy thresholds and photographer grouping need further evaluation on consented photographs. Real-phone camera testing remains outstanding.</p><p>Legal wording, model training-data provenance, an independent security review and remaining retention decisions are still open. This site does not claim GDPR/DPDP compliance, guaranteed recognition accuracy, perfect security or a verified process for minors.</p><p>For access, removal or event-specific concerns, start with the photographer or organiser who shared your link. <a href="/contact/">Contact guidance</a> explains the available routes.</p></section>
- </article></div>
- <section class="surface-section"><div class="wrap cta-content"><div><h2 class="display">See where each choice fits.</h2><p style="color:#625b52">Follow the photographer and guest journeys, step by step.</p></div><a class="button button-primary" href="/how-it-works/">Explore the workflow <Icon /></a></div></section>
-</Marketing>
+<Site title="Privacy & trust · EventLens" description="Product data and access explanation, not an approved privacy policy." pageClass="page-privacy">
+ <section class="inner-hero center">
+  <div class="wrap">
+   <div class="kicker">Privacy & trust</div>
+   <h1>
+    Personal photographs.<br>Clear boundaries.
+   </h1>
+   <p class="lead">Understand the difference between event-photo indexing, optional selfie search and gallery access permissions.</p>
+  </div>
+ </section>
+ <section class="section tone compact">
+  <div class="wrap">
+   <div class="trust-band">
+    <div class="trust-item">
+     <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3"/></svg></span>
+     <h3 aria-level="2">
+      Access first
+     </h3>
+     <p>
+      The event link controls what guests can see and download.
+     </p>
+    </div>
+    <div class="trust-item">
+     <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m13-5v3a2 2 0 0 1-2 2h-3"/><circle cx="12" cy="12" r="4"/></svg></span>
+     <h3 aria-level="2">
+      Discovery is optional
+     </h3>
+     <p>
+      A guest agrees before their selfie is used; ordinary browsing remains available.
+     </p>
+    </div>
+    <div class="trust-item">
+     <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 9 4v6c0 5-5 8-9 10-4-2-9-5-9-10V6Z"/><path d="m8 12 3 3 5-6"/></svg></span>
+     <h3 aria-level="2">
+      Clear data boundaries
+     </h3>
+     <p>
+      Event-photo indexing is separate from guest selfie consent. Matching does not verify identity.
+     </p>
+    </div>
+   </div>
+  </div>
+ </section>
+ <section class="section ">
+  <div class="wrap">
+   <div class="legal-grid">
+    <nav class="legal-nav" aria-label="Privacy contents"><a href="#access">Access controls</a><a href="#indexing">Two separate processing decisions</a><a href="#selfie">Selfie and match results</a><a href="#consent">Consent evidence</a><a href="#withdraw">Withdrawal and removal</a><a href="#retention">Archive and deletion</a><a href="#website">This website</a></nav>
+    <div class="legal-content">
+     <div class="legal-note">A product explanation, not an approved legal notice or privacy policy. Accuracy, consent wording, bystander removal and real-device testing are still open decisions.</div>
+     <div style="height:30px">
+     </div>
+     <section id="access">
+      <h2>
+       Access controls
+      </h2>
+      <p>
+       The photographer’s link determines which photographs a guest can see and download. It may include a password, album scope, expiry or revocation. Link holders may share credentials. Matching does not unlock extra photos.
+      </p>
+     </section>
+     <section id="indexing">
+      <h2>
+       Two separate processing decisions
+      </h2>
+      <p>
+       Matching starts off for a new event. If the photographer enables it, qualifying faces in uploaded event photos may be indexed, including people who never use selfie search. The guest separately agrees to the notice before their submitted selfie is used.
+      </p>
+     </section>
+     <section id="selfie">
+      <h2>
+       Selfie and match results
+      </h2>
+      <p>
+       The current implementation processes the submitted selfie in memory and does not persist the raw selfie image. Event-photo face templates, match lists, session favourites and consent evidence have different lifecycles. Matching can miss photos or include incorrect results; it is not identity verification.
+      </p>
+     </section>
+     <section id="consent">
+      <h2>
+       Consent evidence
+      </h2>
+      <p>
+       The current implementation records notice version, purpose, timestamps, event/organisation identifiers and a temporary guest-session reference. It is not an anonymous record.
+      </p>
+     </section>
+     <section id="withdraw">
+      <h2>
+       Withdrawal and removal
+      </h2>
+      <p>
+       Withdrawing selfie-search consent clears saved matches for that guest. It does not automatically remove event photographs or indexed faces. Contact the photographer for removal requests; current removal/grouping/re-upload limits remain.
+      </p>
+     </section>
+     <section id="retention">
+      <h2>
+       Archive and deletion
+      </h2>
+      <p>
+       The photographer can manually archive or delete events. Cleanup can be retried. There is no approved universal retention or auto-deletion schedule.
+      </p>
+     </section>
+     <section id="website">
+      <h2>
+       This website
+      </h2>
+      <p>
+       This website uses only its own CSS, JavaScript and images. It collects no visitor selfies, sets no cookies, uses no tracking or backend API, and keeps demo selections in memory for the page visit only. It is not a formal privacy policy.
+      </p>
+     </section>
+    </div>
+   </div>
+  </div>
+ </section>
+</Site>

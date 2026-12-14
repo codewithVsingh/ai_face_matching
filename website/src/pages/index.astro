@@ -1,29 +1,524 @@
 ---
-import Marketing from '../layouts/Marketing.astro'
-import Photo from '../components/Photo.astro'
-import Icon from '../components/Icon.astro'
-import Workflow from '../components/Workflow.astro'
-import FaqList from '../components/FaqList.astro'
-import CtaSection from '../components/CtaSection.astro'
-import { portalUrl } from '../lib/site'
-const faqs=[
- ['Do guests need an app or an account?','Neither. Guests open the event link or QR code supplied by their photographer in a browser. Some links also require a password.'],
- ['How does selfie search work?','When the owner enables it, a guest can agree to the notice and submit a selfie. The product finds likely matches inside the photos their event link permits. Matching can miss photos or include an incorrect result.'],
- ['Who chooses what guests can download?','The photographer sets permissions for each link: no downloads, web-size copies or original-quality files with metadata removed. Guests can save permitted single photos or request a ZIP.'],
- ['What does it cost?','Pricing has not been decided. EventLens is a product in development; commercial availability will be confirmed separately.'],
-] as const
+import Site from '../layouts/Site.astro'
 ---
-<Marketing fullTitle title="EventLens · Event galleries, thoughtfully delivered" description="Organise event photography, share galleries with access controls, and help guests discover photos with optional event-specific selfie search.">
- <section class="wrap home-hero" aria-labelledby="home-title">
-  <div class="hero-copy"><p class="eyebrow">Event photography, thoughtfully delivered</p><h1 id="home-title" class="display">Great moments.<br />A better way to <em>share them.</em></h1><p class="lead">From your first upload to their favourite photo. Organise your event, share a gallery, and help guests find their moments with optional selfie search.</p><div class="actions"><a class="button button-primary" href={portalUrl('/register')}>Get started <Icon /></a><a class="text-link" href="/how-it-works/">Explore the workflow <Icon /></a></div><p class="guest-note">Here for your photos? <a href="/faq/#guest-access">Use the event link your photographer shared.</a></p></div>
-  <div class="hero-art"><span class="hero-side-note" aria-hidden="true">THE MOMENT IS ONLY THE BEGINNING</span><Photo name="celebration" class="main-photo" alt="Friends sharing a laugh at an outdoor celebration; synthetic demonstration photograph" priority sizes="(max-width: 559px) 88vw, (max-width: 819px) 480px, (max-width: 1099px) 390px, 520px" /><Photo name="conference" class="secondary-photo" alt="Adults in conversation at a conference reception; synthetic demonstration photograph" sizes="180px" /><svg class="hero-curve" viewBox="0 0 180 130" fill="none" aria-hidden="true"><path d="M4 12C66 124 148 20 132 71c-12 38-72 30-62 4 8-20 69 9 100 41m-13-4 13 4-1-13" stroke="currentColor" stroke-width="1" /></svg><figure class="gallery-peek"><img src="/images/portal-guest.webp" alt="Current guest gallery showing synthetic sample photographs, with no face matching performed" width="390" height="620" loading="eager" decoding="async" /><figcaption>Current gallery · sample data</figcaption></figure><p class="asset-note">Synthetic moments. A real product workflow.</p></div>
+<Site title="Event photography, connected · EventLens" description="Event photo delivery and optional selfie discovery for photographers and guests." pageClass="page-index">
+ <section class="hero">
+  <div class="wrap center">
+   <div class="kicker">Event photography, connected</div>
+   <h1 class="hero-title">Every event has a story.<br>Help guests <em>find theirs.</em></h1>
+   <p class="lead">Upload, organise and share event photos. Give guests an optional selfie search to discover likely matches inside their gallery.</p>
+   <div class="actions"><a class="btn " href="/demo/">Try the photo discovery demo<span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></span></a><a class="btn secondary" href="/features/">Explore features<span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></span></a></div>
+   <div class="hero-tools"><span><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/></svg></span> Browser-based guest access</span><span class="dot"></span><span><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3"/></svg></span> Photographer-controlled sharing</span></div>
+   <div class="hero-stage" data-sequence>
+    <div class="hero-stage-copy">
+     <span class="mini-label">A product walkthrough</span>
+     <h2 data-stage-title>Start with a selfie.</h2>
+     <p data-stage-copy>When enabled for an event, guests can choose to submit a selfie after reviewing the notice.</p>
+     <div class="step-indicators" role="group" aria-label="Walkthrough stages"><button type="button" class="active" data-stage-button="1" aria-label="Selfie" aria-pressed="true"></button><button type="button" data-stage-button="2" aria-label="Gallery" aria-pressed="false"></button><button type="button" data-stage-button="3" aria-label="Download" aria-pressed="false"></button></div>
+     <div class="micro-control"><span class="small muted" data-stage-counter>01 / 03</span><button type="button" class="icon-btn " aria-label="Pause walkthrough" data-pause-sequence><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5v14m6-14v14"/></svg></span></button></div>
+    </div>
+    <div class="visual-composition" data-stage="1">
+     <div class="photo-fan" aria-hidden="true">
+      <div class="print"><img src="/media/conference-1.webp" alt=""></div>
+      <div class="print"><img src="/media/conference-4.webp" alt=""></div>
+      <div class="print"><img src="/media/photographer-2.webp" alt=""></div>
+      <div class="print"><img src="/media/conference-3.webp" alt=""></div>
+     </div>
+     <div class="phone" aria-label="Illustrative mobile guest gallery">
+      <div class="phone-notch">
+      </div>
+      <div class="phone-screen">
+       <div class="phone-pane phone-scan active" data-phone-pane="1">
+        <div class="phone-top"><span>Find my photos</span><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 6h3l2-3h4l2 3h3a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="4"/></svg></span></div>
+        <div class="face-photo"><img src="/media/conference-3.webp" alt="Illustrative synthetic portrait"><span class="scan-guide" aria-hidden="true"></span></div>
+        <div class="scan-caption">Illustrative selfie framing</div>
+        <div class="phone-button">Use sample portrait</div>
+       </div>
+       <div class="phone-pane phone-gallery" data-phone-pane="2">
+        <div class="phone-top"><span>Event gallery</span><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 4.7a5.5 5.5 0 0 0-7.8 0L12 5.8l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.5a5.5 5.5 0 0 0 0-7.8Z"/></svg></span></div>
+        <div class="phone-intro"><strong>Sample selection</strong><small>Illustrative result view</small></div>
+        <div class="phone-grid"><img src="/media/conference-1.webp" alt="Synthetic sample"><img src="/media/conference-3.webp" alt="Synthetic sample"><img src="/media/conference-5.webp" alt="Synthetic sample"><img src="/media/conference-2.webp" alt="Synthetic sample"><img src="/media/conference-4.webp" alt="Synthetic sample"><img src="/media/photographer-1.webp" alt="Synthetic sample"></div>
+        <div class="phone-result"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4 4L19 6"/></svg></span> Saved</div>
+       </div>
+       <div class="phone-pane phone-ready" data-phone-pane="3">
+        <div class="success"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v13m-5-5 5 5 5-5M3 17v3a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1v-3"/></svg></span></div>
+        <strong>Your photos, to keep.</strong>
+        <p>
+         Downloads depend on the photographer’s link settings.
+        </p>
+        <div class="phone-button">Sample download ready</div>
+       </div>
+      </div>
+     </div>
+     <div class="hero-tag tag-one"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m13-5v3a2 2 0 0 1-2 2h-3"/><circle cx="12" cy="12" r="4"/></svg></span> Optional selfie search</div>
+     <div class="hero-tag tag-two"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3"/></svg></span> Event-scoped access</div>
+    </div>
+    <div class="hero-caption"><span>Product walkthrough · illustrative, not a real match</span><a class="link" href="/demo/">Try the interactive demo<span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></span></a></div>
+   </div>
+   <div class="proof-strip">
+    <div class="proof-item"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V3m-5 5 5-5 5 5M3 16v4a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1v-4"/></svg></span>Bulk photo upload</div>
+    <div class="proof-item"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg></span>Albums & folders</div>
+    <div class="proof-item"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="6" height="6"/><rect x="15" y="3" width="6" height="6"/><rect x="3" y="15" width="6" height="6"/><path d="M12 3v6m0 3h3v3h3v-3h3m-9 6h3v3m3-3h3v3"/></svg></span>QR & link sharing</div>
+    <div class="proof-item"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m13-5v3a2 2 0 0 1-2 2h-3"/><circle cx="12" cy="12" r="4"/></svg></span>Optional selfie discovery</div>
+   </div>
+  </div>
  </section>
- <div class="wrap capability-line"><span>Built for <strong>photographers &amp; event teams</strong></span><span>Event organisation &nbsp; / &nbsp; Controlled sharing &nbsp; / &nbsp; Optional discovery</span></div>
- <section class="wrap section" aria-labelledby="workflow-title"><div class="section-heading"><div><p class="eyebrow">One connected journey</p><h2 id="workflow-title" class="display">You capture the story.<br />Give it a way to travel.</h2></div><p class="prose">The care you put into the photographs should carry through to the way people receive them.</p></div><Workflow /><p class="workflow-foot"><a class="text-link" href="/how-it-works/">Meet both sides of the experience <Icon /></a></p></section>
- <section class="surface-section section" aria-labelledby="organise-title"><div class="wrap editorial"><div class="editorial-visual"><figure class="product-frame"><img src="/images/portal-gallery.webp" alt="Current photographer interface showing an event, albums, upload controls and a gallery of synthetic sample photos" width="1000" height="733" loading="lazy" decoding="async" /><figcaption>Current photographer portal · synthetic sample data</figcaption></figure></div><div><p class="eyebrow">A little order. A lot of possibility.</p><h2 id="organise-title" class="display">A whole event.<br /><em>Beautifully organised.</em></h2><p class="prose">The big gathering. The quiet in-between. Keep each part of an event together with albums and nested folders, while deciding which photographs guests can see.</p><ul class="detail-list"><li>Multiple-photo uploads with progress and retry</li><li>Identical-file detection within an event</li><li>Albums, folders and photograph visibility controls</li></ul><a class="text-link" href="/features/">Explore the tools behind the gallery <Icon /></a></div></div></section>
- <section class="wrap section" aria-labelledby="delivery-title"><div class="section-heading"><div><p class="eyebrow">Considered details</p><h2 id="delivery-title" class="display">Your photographs.<br />Your delivery choices.</h2></div><p class="prose">Choose the audience, the access and the way your work can be saved. Thoughtful controls, right where you need them.</p></div><div class="bento"><article class="bento-sharing"><div><p class="eyebrow">01 / Share with intention</p><h3 class="display">One link.<br />The right boundaries.</h3><p>Share by link or QR code. Add a password, set an expiry or share just one album.</p><a class="text-link" href="/features/#sharing">See sharing controls <Icon /></a><p class="image-credit">Current portal · unsaved sample settings</p></div><figure class="control-capture"><img src="/images/portal-sharing.webp" alt="Actual share-link dialog with password, album, expiry and download options; unsaved demonstration settings" width="513" height="680" loading="lazy" decoding="async" /></figure></article><article class="bento-watermark"><p class="eyebrow">02 / Keep your signature</p><h3 class="display">Let the work carry your name.</h3><p>Add a text watermark to guest previews and web-size downloads. Originals stay unwatermarked.</p><span class="watermark-type" aria-hidden="true">YOUR STUDIO</span></article><article class="bento-download"><div><p class="eyebrow">03 / Ready to keep</p><h3 class="display">From a favourite<br />to a folder of memories.</h3><p>Guests can mark favourites for their visit, save permitted photos or request a ZIP prepared in the background.</p></div><div class="file-stack" aria-hidden="true">.ZIP</div></article></div></section>
- <section class="wrap section" style="padding-top:0" aria-labelledby="audiences-title"><div class="section-heading"><div><p class="eyebrow">Made for the people behind the moments</p><h2 id="audiences-title" class="display">Different roles.<br />One well-shared event.</h2></div></div><div class="audience-grid"><article class="audience-card"><Photo name="photographer" class="photo" alt="An event photographer observing a reception with her camera; synthetic demonstration photograph" /><h3 class="display">For the ones who capture.</h3><p>Prepare your event, organise your work and choose how it reaches your audience.</p><a class="text-link" href="/for-photographers/">For photographers <Icon /></a></article><article class="audience-card"><Photo name="conference" class="photo" alt="Conference attendees enjoying a conversation; synthetic demonstration photograph" /><h3 class="display">For the ones who bring people together.</h3><p>Coordinate the photo handoff and give attendees clear, useful instructions for finding the gallery.</p><a class="text-link" href="/for-event-organisers/">For event organisers <Icon /></a></article></div></section>
- <section class="trust-section" aria-labelledby="trust-title"><div class="wrap trust-grid"><div><p class="eyebrow">Clarity is part of the experience</p><h2 id="trust-title" class="display">Personal moments.<br /><em>Considered boundaries.</em></h2><a class="text-link" href="/privacy/">Understand privacy &amp; trust <Icon /></a></div><div><p class="prose">Selfie search is optional. Access comes from the event link and its permissions; matching never unlocks additional photographs.</p><div class="trust-items"><div><Icon name="frame" /><p>Search stays inside one event and the photos your link permits.</p></div><div><Icon name="check" /><p>A guest agrees to the notice before their selfie is used. Event-photo indexing is separate.</p></div><div><Icon name="lock" /><p>The submitted selfie is processed in memory rather than saved. Event face data has its own lifecycle.</p></div></div></div></div></section>
- <section class="wrap section faq-layout" aria-labelledby="faq-title"><div><p class="eyebrow">Good questions</p><h2 id="faq-title" class="display">A little clarity<br />before you begin.</h2><a class="text-link" href="/faq/">All questions &amp; answers <Icon /></a></div><FaqList items={faqs} /></section>
- <CtaSection />
-</Marketing>
+ <section class="section ">
+  <div class="wrap">
+   <div class="section-head center">
+    <div class="kicker">The photographer’s workflow</div>
+    <h2>
+     From your camera to their gallery.
+    </h2>
+    <p class="lead">Keep the event organised, control access and make the next step clear for every guest.</p>
+   </div>
+   <div class="scene-grid">
+    <article class="scene">
+     <div class="scene-visual blue" data-scene="upload">
+      <span class="scene-label">01 / Prepare</span>
+      <div class="ui-box">
+       <div class="ui-head"><span>Photo upload</span><span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span></div>
+       <div class="ui-body">
+        <div class="ui-title">Upload event photos</div>
+        <div class="ui-sub">Sample files · simulated progress</div>
+        <div class="ui-list">
+         <div class="ui-row">
+          <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-6-6L3 21"/></svg></span><span>event_001.jpg<br><small>Sample photo</small></span>
+          <div class="progress"><i style="--progress:100%;--delay:0.0s"></i></div>
+          <span class="upload-check"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4 4L19 6"/></svg></span></span>
+         </div>
+         <div class="ui-row">
+          <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-6-6L3 21"/></svg></span><span>event_002.jpg<br><small>Sample photo</small></span>
+          <div class="progress"><i style="--progress:100%;--delay:0.26s"></i></div>
+          <span class="upload-check"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4 4L19 6"/></svg></span></span>
+         </div>
+         <div class="ui-row">
+          <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-6-6L3 21"/></svg></span><span>event_003.jpg<br><small>Sample photo</small></span>
+          <div class="progress"><i style="--progress:100%;--delay:0.52s"></i></div>
+          <span class="upload-check"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4 4L19 6"/></svg></span></span>
+         </div>
+        </div>
+        <div class="ui-actions"><span class="ui-sub">Progress and retry</span><button class="ui-button" type="button" data-replay-scene>Replay upload</button></div>
+       </div>
+      </div>
+     </div>
+     <div class="scene-copy">
+      <h3>
+       Prepare your collection
+      </h3>
+      <p>
+       Upload multiple supported images, follow progress and retry failed files.
+      </p>
+      <a class="link" href="/features/#uploads">Explore feature<span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></span></a>
+     </div>
+    </article>
+    <article class="scene">
+     <div class="scene-visual sand" data-scene="albums">
+      <span class="scene-label">02 / Organise</span>
+      <div class="ui-box">
+       <div class="ui-head"><span>Event albums</span><span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span></div>
+       <div class="ui-body">
+        <div class="ui-title">Organise an event</div>
+        <div class="ui-sub">Choose an illustrative album</div>
+        <div class="album-grid"><button type="button" data-album="0" aria-pressed="true"><img src="/media/celebration-1.webp" alt=""><span>Celebration</span></button><button type="button" data-album="1" aria-pressed="false"><img src="/media/conference-1.webp" alt=""><span>Reception</span></button><button type="button" data-album="2" aria-pressed="false"><img src="/media/photographer-1.webp" alt=""><span>Behind the scenes</span></button></div>
+        <div class="ui-grid" data-album-photos><img src="/media/celebration-1.webp" alt=""><img src="/media/conference-2.webp" alt=""><img src="/media/conference-4.webp" alt=""></div>
+        <div class="select-status" data-album-status>Celebration · illustrative layout</div>
+       </div>
+      </div>
+     </div>
+     <div class="scene-copy">
+      <h3>
+       Albums that tell the whole story
+      </h3>
+      <p>
+       Keep functions, sessions or audiences in separate folders and albums.
+      </p>
+      <a class="link" href="/features/#organise">Explore feature<span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></span></a>
+     </div>
+    </article>
+    <article class="scene">
+     <div class="scene-visual sage" data-scene="share">
+      <span class="scene-label">03 / Share</span>
+      <div class="ui-box">
+       <div class="ui-head"><span>Gallery access</span><span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span></div>
+       <div class="ui-body">
+        <div class="ui-title">Create a gallery link</div>
+        <div class="ui-sub">Try sample settings. Nothing is saved.</div>
+        <div class="ui-list">
+         <div class="ui-row"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3"/></svg></span><span>Password required</span><button type="button" role="switch" aria-label="Password required" aria-checked="true" class="ui-switch tail" data-switch></button></div>
+         <div class="ui-row"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v13m-5-5 5 5 5-5M3 17v3a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1v-3"/></svg></span><span>Allow downloads</span><button type="button" role="switch" aria-label="Allow downloads" aria-checked="false" class="ui-switch tail" data-switch></button></div>
+         <div class="ui-row"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m13-5v3a2 2 0 0 1-2 2h-3"/><circle cx="12" cy="12" r="4"/></svg></span><span>Enable optional discovery</span><button type="button" role="switch" aria-label="Enable optional discovery" aria-checked="false" class="ui-switch tail" data-switch></button></div>
+         <div class="ui-row"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg></span><span>Set link expiry</span><button type="button" role="switch" aria-label="Set link expiry" aria-checked="true" class="ui-switch tail" data-switch></button></div>
+        </div>
+        <div class="ui-actions"><span class="ui-sub" data-share-status>Sample settings only</span><button type="button" class="ui-button" data-preview-link>Preview settings</button></div>
+       </div>
+      </div>
+     </div>
+     <div class="scene-copy">
+      <h3>
+       Share on your terms
+      </h3>
+      <p>
+       Choose access, password, expiry and download settings for each link.
+      </p>
+      <a class="link" href="/features/#share">Explore feature<span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></span></a>
+     </div>
+    </article>
+    <article class="scene">
+     <div class="scene-visual peach" data-scene="faces">
+      <span class="scene-label">04 / Discover</span>
+      <div class="ui-box">
+       <div class="ui-head"><span>Sample portrait selection</span><span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span></div>
+       <div class="ui-body">
+        <div class="ui-title center">Find yourself in the gallery</div>
+        <div class="ui-sub center">Choose a sample portrait</div>
+        <div class="demo-avatars face-samples" role="group" aria-label="Choose an illustrative profile"><button class="avatar-button" type="button" data-profile="a" aria-label="Choose Sample A" aria-pressed="true"><img src="/media/portrait-a.webp" alt="Sample A"></button><button class="avatar-button" type="button" data-profile="b" aria-label="Choose Sample B" aria-pressed="false"><img src="/media/portrait-b.webp" alt="Sample B"></button><button class="avatar-button" type="button" data-profile="c" aria-label="Choose Sample C" aria-pressed="false"><img src="/media/portrait-c.webp" alt="Sample C"></button></div>
+        <div class="mini-results" data-mini-results><img src="/media/conference-1.webp" alt="Illustrative sample crop"><img src="/media/conference-2.webp" alt="Illustrative sample crop"><img src="/media/conference-5.webp" alt="Illustrative sample crop"><img src="/media/conference-1.webp" alt="Illustrative sample crop"></div>
+        <div class="ui-actions"><span class="ui-sub" data-mini-status>Illustrative selection A</span><a class="ui-button" href="/demo/">Try full demo</a></div>
+       </div>
+      </div>
+     </div>
+     <div class="scene-copy">
+      <h3>
+       Photo discovery, illustrated
+      </h3>
+      <p>
+       Explore a sample selection to understand optional selfie search.
+      </p>
+      <a class="link" href="/photo-discovery/">Explore feature<span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></span></a>
+     </div>
+    </article>
+   </div>
+  </div>
+ </section>
+ <section class="section tone2">
+  <div class="wrap">
+   <div class="split">
+    <div class="copy">
+     <div class="kicker">See the handoff</div>
+     <h2>
+      One event.<br>Many moments to deliver.
+     </h2>
+     <div class="steps">
+      <div class="step">
+       <span class="step-num">1</span>
+       <div>
+        <strong>Upload the originals</strong>
+        <p>
+         Bring supported event photos into one workspace.
+        </p>
+       </div>
+      </div>
+      <div class="step">
+       <span class="step-num">2</span>
+       <div>
+        <strong>Prepare the gallery</strong>
+        <p>
+         Organise albums, and index qualifying faces only when enabled.
+        </p>
+       </div>
+      </div>
+      <div class="step">
+       <span class="step-num">3</span>
+       <div>
+        <strong>Share the official link</strong>
+        <p>
+         Guests open the gallery and can optionally search, then download if allowed.
+        </p>
+       </div>
+      </div>
+     </div>
+     <a class="link" href="/how-it-works/">See how it works<span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></span></a>
+    </div>
+    <div>
+     <div class="mosaic-box" data-mosaic="1" data-mosaic-component>
+      <div class="mosaic" aria-hidden="true"><img loading="lazy" decoding="async" src="/media/celebration-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/photographer-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/photographer-2.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-5.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-2.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-3.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-5.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-4.webp" alt=""><img loading="lazy" decoding="async" src="/media/photographer-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/photographer-3.webp" alt=""><img loading="lazy" decoding="async" src="/media/celebration-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/photographer-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/photographer-2.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-5.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-2.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-3.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-5.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-4.webp" alt=""><img loading="lazy" decoding="async" src="/media/photographer-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/photographer-3.webp" alt=""><img loading="lazy" decoding="async" src="/media/celebration-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/photographer-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/photographer-2.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-5.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-2.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-3.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-5.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-4.webp" alt=""><img loading="lazy" decoding="async" src="/media/photographer-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/photographer-3.webp" alt=""><img loading="lazy" decoding="async" src="/media/celebration-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/photographer-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/photographer-2.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-5.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-2.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-3.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-5.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-4.webp" alt=""><img loading="lazy" decoding="async" src="/media/photographer-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/photographer-3.webp" alt=""><img loading="lazy" decoding="async" src="/media/celebration-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/photographer-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/photographer-2.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-5.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-2.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-3.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-5.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-4.webp" alt=""><img loading="lazy" decoding="async" src="/media/photographer-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/photographer-3.webp" alt=""><img loading="lazy" decoding="async" src="/media/celebration-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/photographer-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/photographer-2.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-5.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-2.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-3.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-5.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-4.webp" alt=""><img loading="lazy" decoding="async" src="/media/photographer-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/photographer-3.webp" alt=""><img loading="lazy" decoding="async" src="/media/celebration-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/photographer-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/photographer-2.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-5.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-2.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-3.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-5.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-4.webp" alt=""><img loading="lazy" decoding="async" src="/media/photographer-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/photographer-3.webp" alt=""><img loading="lazy" decoding="async" src="/media/celebration-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/photographer-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/photographer-2.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-5.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-2.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-3.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-5.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-4.webp" alt=""><img loading="lazy" decoding="async" src="/media/photographer-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/photographer-3.webp" alt=""><img loading="lazy" decoding="async" src="/media/celebration-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/photographer-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/photographer-2.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-5.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-2.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-3.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-5.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-4.webp" alt=""><img loading="lazy" decoding="async" src="/media/photographer-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/photographer-3.webp" alt=""><img loading="lazy" decoding="async" src="/media/celebration-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/photographer-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/photographer-2.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-5.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-2.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-3.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-5.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-4.webp" alt=""><img loading="lazy" decoding="async" src="/media/photographer-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/photographer-3.webp" alt=""></div>
+      <div class="mosaic-overlay group">
+       <div class="ui-box">
+        <div class="ui-head">Illustrative processing view</div>
+        <div class="ui-body">
+         <div class="ui-title">Preparing previews</div>
+         <div class="ui-grid"><img loading="lazy" decoding="async" src="/media/conference-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/photographer-1.webp" alt=""><img loading="lazy" decoding="async" src="/media/celebration-1.webp" alt=""></div>
+         <div class="ui-row"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4 4L19 6"/></svg></span> Organise and index if enabled</div>
+         <div class="progress"><i style="--progress:100%"></i></div>
+        </div>
+       </div>
+      </div>
+      <div class="mosaic-overlay result">
+       <div class="ui-box">
+        <div class="ui-head">Guest gallery · sample</div>
+        <div class="ui-body">
+         <div class="ui-title">A gallery, ready to explore.</div>
+         <div class="ui-grid"><img loading="lazy" decoding="async" src="/media/conference-2.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-3.webp" alt=""><img loading="lazy" decoding="async" src="/media/conference-4.webp" alt=""></div>
+         <div class="ui-row"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3"/></svg></span> Shared with link permissions</div>
+        </div>
+       </div>
+      </div>
+      <div class="mosaic-bottom"><span data-mosaic-label>01 / Upload collection</span><button type="button" class="icon-btn " aria-label="Play workflow animation" data-mosaic-play><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m8 5 12 7-12 7Z"/></svg></span></button></div>
+     </div>
+     <p class="note">Animated volume illustration using repeated sample thumbnails, not a count of distinct photos or a live processing result.</p>
+    </div>
+   </div>
+  </div>
+ </section>
+ <section class="section dark-section">
+  <div class="wrap">
+   <div class="section-head center">
+    <div class="kicker">Try the experience</div>
+    <h2>
+     From an event album to a personal selection.
+    </h2>
+    <p class="lead">Choose a sample portrait and see how a discovery interface can organise an illustrative gallery.</p>
+   </div>
+   <div class="demo-shell" data-demo data-profile-key="a">
+    <div class="demo-toolbar">
+     <div class="demo-person">
+      <img loading="lazy" decoding="async" src="/media/portrait-a.webp" alt="Selected sample profile" data-profile-img>
+      <div>
+       <strong data-profile-name>Sample A</strong><small>Illustrative album · 12 tiles from 3 scenes</small>
+      </div>
+     </div>
+     <div class="demo-avatars " role="group" aria-label="Choose an illustrative profile"><button class="avatar-button" type="button" data-profile="a" aria-label="Choose Sample A" aria-pressed="true"><img loading="lazy" decoding="async" src="/media/portrait-a.webp" alt="Sample A"></button><button class="avatar-button" type="button" data-profile="b" aria-label="Choose Sample B" aria-pressed="false"><img loading="lazy" decoding="async" src="/media/portrait-b.webp" alt="Sample B"></button><button class="avatar-button" type="button" data-profile="c" aria-label="Choose Sample C" aria-pressed="false"><img loading="lazy" decoding="async" src="/media/portrait-c.webp" alt="Sample C"></button></div>
+     <div class="demo-controls"><button class="btn secondary" type="button" data-show-all>All photos</button><button class="btn secondary" type="button" data-show-saved>Saved <span data-saved-count>0</span></button><button class="btn" type="button" data-find><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m13-5v3a2 2 0 0 1-2 2h-3"/><circle cx="12" cy="12" r="4"/></svg></span> Find sample photos</button></div>
+    </div>
+    <div class="demo-grid">
+     <div class="tile" data-tags="a b c" data-file="conference-1" style="--i:0" ><button class="photo-open" type="button" aria-label="Preview sample tile 1" data-open-photo="/media/conference-1.webp"><img loading="lazy" decoding="async" src="/media/conference-1.webp" alt="Synthetic photo crop"></button><button type="button" class="tile-heart" aria-label="Save sample tile 1" aria-pressed="false" data-favourite><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 4.7a5.5 5.5 0 0 0-7.8 0L12 5.8l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.5a5.5 5.5 0 0 0 0-7.8Z"/></svg></span></button><span class="match-mark" aria-hidden="true"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4 4L19 6"/></svg></span></span></div>
+     <div class="tile" data-tags="" data-file="photographer-1" style="--i:1" ><button class="photo-open" type="button" aria-label="Preview sample tile 2" data-open-photo="/media/photographer-1.webp"><img loading="lazy" decoding="async" src="/media/photographer-1.webp" alt="Synthetic photo crop"></button><button type="button" class="tile-heart" aria-label="Save sample tile 2" aria-pressed="false" data-favourite><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 4.7a5.5 5.5 0 0 0-7.8 0L12 5.8l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.5a5.5 5.5 0 0 0 0-7.8Z"/></svg></span></button><span class="match-mark" aria-hidden="true"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4 4L19 6"/></svg></span></span></div>
+     <div class="tile" data-tags="a" data-file="conference-2" style="--i:2" ><button class="photo-open" type="button" aria-label="Preview sample tile 3" data-open-photo="/media/conference-2.webp"><img loading="lazy" decoding="async" src="/media/conference-2.webp" alt="Synthetic photo crop"></button><button type="button" class="tile-heart" aria-label="Save sample tile 3" aria-pressed="false" data-favourite><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 4.7a5.5 5.5 0 0 0-7.8 0L12 5.8l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.5a5.5 5.5 0 0 0 0-7.8Z"/></svg></span></button><span class="match-mark" aria-hidden="true"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4 4L19 6"/></svg></span></span></div>
+     <div class="tile" data-tags="" data-file="celebration-1" style="--i:3" ><button class="photo-open" type="button" aria-label="Preview sample tile 4" data-open-photo="/media/celebration-1.webp"><img loading="lazy" decoding="async" src="/media/celebration-1.webp" alt="Synthetic photo crop"></button><button type="button" class="tile-heart" aria-label="Save sample tile 4" aria-pressed="false" data-favourite><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 4.7a5.5 5.5 0 0 0-7.8 0L12 5.8l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.5a5.5 5.5 0 0 0 0-7.8Z"/></svg></span></button><span class="match-mark" aria-hidden="true"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4 4L19 6"/></svg></span></span></div>
+     <div class="tile" data-tags="b" data-file="conference-3" style="--i:4" ><button class="photo-open" type="button" aria-label="Preview sample tile 5" data-open-photo="/media/conference-3.webp"><img loading="lazy" decoding="async" src="/media/conference-3.webp" alt="Synthetic photo crop"></button><button type="button" class="tile-heart" aria-label="Save sample tile 5" aria-pressed="false" data-favourite><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 4.7a5.5 5.5 0 0 0-7.8 0L12 5.8l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.5a5.5 5.5 0 0 0 0-7.8Z"/></svg></span></button><span class="match-mark" aria-hidden="true"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4 4L19 6"/></svg></span></span></div>
+     <div class="tile" data-tags="" data-file="photographer-2" style="--i:5" ><button class="photo-open" type="button" aria-label="Preview sample tile 6" data-open-photo="/media/photographer-2.webp"><img loading="lazy" decoding="async" src="/media/photographer-2.webp" alt="Synthetic photo crop"></button><button type="button" class="tile-heart" aria-label="Save sample tile 6" aria-pressed="false" data-favourite><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 4.7a5.5 5.5 0 0 0-7.8 0L12 5.8l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.5a5.5 5.5 0 0 0 0-7.8Z"/></svg></span></button><span class="match-mark" aria-hidden="true"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4 4L19 6"/></svg></span></span></div>
+     <div class="tile" data-tags="c" data-file="conference-4" style="--i:6" ><button class="photo-open" type="button" aria-label="Preview sample tile 7" data-open-photo="/media/conference-4.webp"><img loading="lazy" decoding="async" src="/media/conference-4.webp" alt="Synthetic photo crop"></button><button type="button" class="tile-heart" aria-label="Save sample tile 7" aria-pressed="false" data-favourite><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 4.7a5.5 5.5 0 0 0-7.8 0L12 5.8l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.5a5.5 5.5 0 0 0 0-7.8Z"/></svg></span></button><span class="match-mark" aria-hidden="true"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4 4L19 6"/></svg></span></span></div>
+     <div class="tile" data-tags="a b c" data-file="conference-5" style="--i:7" ><button class="photo-open" type="button" aria-label="Preview sample tile 8" data-open-photo="/media/conference-5.webp"><img loading="lazy" decoding="async" src="/media/conference-5.webp" alt="Synthetic photo crop"></button><button type="button" class="tile-heart" aria-label="Save sample tile 8" aria-pressed="false" data-favourite><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 4.7a5.5 5.5 0 0 0-7.8 0L12 5.8l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.5a5.5 5.5 0 0 0 0-7.8Z"/></svg></span></button><span class="match-mark" aria-hidden="true"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4 4L19 6"/></svg></span></span></div>
+     <div class="tile" data-tags="" data-file="photographer-3" style="--i:8" ><button class="photo-open" type="button" aria-label="Preview sample tile 9" data-open-photo="/media/photographer-3.webp"><img loading="lazy" decoding="async" src="/media/photographer-3.webp" alt="Synthetic photo crop"></button><button type="button" class="tile-heart" aria-label="Save sample tile 9" aria-pressed="false" data-favourite><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 4.7a5.5 5.5 0 0 0-7.8 0L12 5.8l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.5a5.5 5.5 0 0 0 0-7.8Z"/></svg></span></button><span class="match-mark" aria-hidden="true"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4 4L19 6"/></svg></span></span></div>
+     <div class="tile" data-tags="a b c" data-file="conference-1" style="--i:9" ><button class="photo-open" type="button" aria-label="Preview sample tile 10" data-open-photo="/media/conference-1.webp"><img loading="lazy" decoding="async" src="/media/conference-1.webp" alt="Synthetic photo crop"></button><button type="button" class="tile-heart" aria-label="Save sample tile 10" aria-pressed="false" data-favourite><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 4.7a5.5 5.5 0 0 0-7.8 0L12 5.8l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.5a5.5 5.5 0 0 0 0-7.8Z"/></svg></span></button><span class="match-mark" aria-hidden="true"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4 4L19 6"/></svg></span></span></div>
+     <div class="tile" data-tags="" data-file="photographer-1" style="--i:10" ><button class="photo-open" type="button" aria-label="Preview sample tile 11" data-open-photo="/media/photographer-1.webp"><img loading="lazy" decoding="async" src="/media/photographer-1.webp" alt="Synthetic photo crop"></button><button type="button" class="tile-heart" aria-label="Save sample tile 11" aria-pressed="false" data-favourite><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 4.7a5.5 5.5 0 0 0-7.8 0L12 5.8l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.5a5.5 5.5 0 0 0 0-7.8Z"/></svg></span></button><span class="match-mark" aria-hidden="true"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4 4L19 6"/></svg></span></span></div>
+     <div class="tile" data-tags="a b c" data-file="conference-5" style="--i:11" ><button class="photo-open" type="button" aria-label="Preview sample tile 12" data-open-photo="/media/conference-5.webp"><img loading="lazy" decoding="async" src="/media/conference-5.webp" alt="Synthetic photo crop"></button><button type="button" class="tile-heart" aria-label="Save sample tile 12" aria-pressed="false" data-favourite><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 4.7a5.5 5.5 0 0 0-7.8 0L12 5.8l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.5a5.5 5.5 0 0 0 0-7.8Z"/></svg></span></button><span class="match-mark" aria-hidden="true"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4 4L19 6"/></svg></span></span></div>
+    </div>
+    <div class="demo-status"><span role="status" aria-live="polite" data-demo-status>Ready to explore the sample album.</span><span data-visible-count>12 tiles</span></div>
+   </div>
+   <p class="demo-note">Interactive sample. The photographs are synthetic and the profile choices are scripted: no camera, face analysis, image upload or recognition model is involved.</p>
+   <div class="demo-instructions">
+    <div>
+     <h3>
+      1. An event album
+     </h3>
+     <p>
+      Photos are delivered through an event link with the photographer’s access settings.
+     </p>
+    </div>
+    <div>
+     <h3>
+      2. An optional selfie
+     </h3>
+     <p>
+      In the product, a guest can choose to submit a selfie after reading the notice.
+     </p>
+    </div>
+    <div>
+     <h3>
+      3. Their selection
+     </h3>
+     <p>
+      Likely results stay within the permitted gallery. Guests can browse normally if search is disabled or misses.
+     </p>
+    </div>
+   </div>
+  </div>
+ </section>
+ <section class="section ">
+  <div class="wrap">
+   <div class="section-head center">
+    <div class="kicker">Made for event professionals</div>
+    <h2>
+     Different events. A shared goal.
+    </h2>
+    <p class="lead">A thoughtful delivery experience starts with the way you organise and share your photographs.</p>
+   </div>
+   <div class="audience-grid">
+    <a class="audience-card" href="/for-photographers/"><img src="/media/photographer-1.webp" alt="Synthetic event photograph" loading="lazy">
+    <div class="audience-content">
+     <span class="mini-label">01 / Behind the camera</span>
+     <h3>
+      For photographers
+     </h3>
+     <p>
+      Manage albums, uploads and permissions before sharing the event.
+     </p>
+     <span class="link">Explore <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></span></span>
+    </div>
+    </a><a class="audience-card" href="/for-event-organisers/"><img src="/media/conference-1.webp" alt="Synthetic event photograph" loading="lazy">
+    <div class="audience-content">
+     <span class="mini-label">02 / At the venue</span>
+     <h3>
+      For event organisers
+     </h3>
+     <p>
+      Give attendees a clear route to the photographer’s gallery.
+     </p>
+     <span class="link">Explore <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></span></span>
+    </div>
+    </a>
+   </div>
+  </div>
+ </section>
+ <section class="section tone">
+  <div class="wrap">
+   <div class="section-head center">
+    <div class="kicker">Make the gallery useful</div>
+    <h2>
+     Find, select and keep the moments.
+    </h2>
+    <p class="lead">A photo gallery should be easy to explore, not a long list of file names.</p>
+   </div>
+   <div class="scene-grid">
+    <article class="scene">
+     <div class="scene-visual sand" data-scene="selection">
+      <span class="scene-label">05 / Select & keep</span>
+      <div class="selection-demo">
+       <button type="button" class="select-photo" aria-label="Select sample tile 1" aria-pressed="true"><img loading="lazy" decoding="async" src="/media/conference-1.webp" alt=""></button><button type="button" class="select-photo" aria-label="Select sample tile 2" aria-pressed="true"><img loading="lazy" decoding="async" src="/media/photographer-1.webp" alt=""></button><button type="button" class="select-photo" aria-label="Select sample tile 3" aria-pressed="false"><img loading="lazy" decoding="async" src="/media/conference-4.webp" alt=""></button><button type="button" class="select-photo" aria-label="Select sample tile 4" aria-pressed="false"><img loading="lazy" decoding="async" src="/media/celebration-1.webp" alt=""></button><button type="button" class="select-photo" aria-label="Select sample tile 5" aria-pressed="false"><img loading="lazy" decoding="async" src="/media/conference-3.webp" alt=""></button><button type="button" class="select-photo" aria-label="Select sample tile 6" aria-pressed="false"><img loading="lazy" decoding="async" src="/media/photographer-2.webp" alt=""></button>
+       <div class="selection-bar"><span><span data-selection-count>2</span> selected</span><button type="button" data-selection-view>View selected</button><button type="button" data-selection-clear>Clear</button></div>
+      </div>
+     </div>
+     <div class="scene-copy">
+      <h3>
+       Choose what to keep
+      </h3>
+      <p>
+       Save favourites for the visit, then explore the photographer’s download settings.
+      </p>
+      <a class="link" href="/sample-galleries/">Explore feature<span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></span></a>
+     </div>
+    </article>
+    <article class="scene">
+     <div class="scene-visual sage" data-scene="download">
+      <span class="scene-label">Download</span>
+      <div class="ui-box">
+       <div class="ui-head"><span>Delivery controls</span><span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span></div>
+       <div class="ui-body">
+        <div class="ui-title">Download options</div>
+        <div class="ui-sub">Illustrative link settings</div>
+        <div class="ui-row"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v13m-5-5 5 5 5-5M3 17v3a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1v-3"/></svg></span><span>Web-size preview</span><span class="ui-pill tail">Allowed</span></div>
+        <div class="ui-row"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3"/></svg></span><span>Original quality</span><span class="ui-pill tail">Link dependent</span></div>
+        <div class="ui-row"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg></span><span>ZIP preparation</span><span class="ui-pill tail">If allowed</span></div>
+        <div class="ui-actions"><span class="ui-sub">Local sample only</span><a class="ui-button" href="/media/conference-1.webp" download>Save sample</a></div>
+       </div>
+      </div>
+     </div>
+     <div class="scene-copy">
+      <h3>
+       Deliver the permitted quality
+      </h3>
+      <p>
+       The photographer chooses web-size or original-quality delivery for the link.
+      </p>
+      <a class="link" href="/features/#download">Explore feature<span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></span></a>
+     </div>
+    </article>
+   </div>
+  </div>
+ </section>
+ <section class="section ">
+  <div class="wrap">
+   <div class="section-head ">
+    <div class="kicker">Privacy & trust</div>
+    <h2>
+     Clarity is part of the experience.
+    </h2>
+    <p class="lead">Understand the distinction between sharing permissions and optional photo discovery.</p>
+   </div>
+   <div class="trust-band">
+    <div class="trust-item">
+     <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3"/></svg></span>
+     <h3>
+      Access first
+     </h3>
+     <p>
+      The event link controls what guests can see and download.
+     </p>
+    </div>
+    <div class="trust-item">
+     <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m13-5v3a2 2 0 0 1-2 2h-3"/><circle cx="12" cy="12" r="4"/></svg></span>
+     <h3>
+      Discovery is optional
+     </h3>
+     <p>
+      A guest agrees before their selfie is used; ordinary browsing remains available.
+     </p>
+    </div>
+    <div class="trust-item">
+     <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 9 4v6c0 5-5 8-9 10-4-2-9-5-9-10V6Z"/><path d="m8 12 3 3 5-6"/></svg></span>
+     <h3>
+      Clear data boundaries
+     </h3>
+     <p>
+      Event-photo indexing is separate from guest selfie consent. Matching does not verify identity.
+     </p>
+    </div>
+   </div>
+   <div class="actions"><a class="btn secondary" href="/privacy/">Explore privacy &amp; trust<span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></span></a></div>
+  </div>
+ </section>
+ <section class="section tone">
+  <div class="wrap">
+   <div class="section-head ">
+    <div class="kicker">Common questions</div>
+    <h2>
+     Before your next event.
+    </h2>
+   </div>
+   <div class="faq-wrap">
+    <div class="faq-list">
+     <details>
+      <summary>
+       Do guests need to install an app?
+      </summary>
+      <p>
+       No guest account or app installation is required. Guests open the event link in a browser.
+      </p>
+     </details>
+     <details>
+      <summary>
+       Does a selfie unlock additional photos?
+      </summary>
+      <p>
+       No. Matching only helps discover likely matches within photos the event link already permits.
+      </p>
+     </details>
+     <details>
+      <summary>
+       Can guests download photos?
+      </summary>
+      <p>
+       Only if the photographer enables downloads for the link. Quality and ZIP options depend on those settings.
+      </p>
+     </details>
+     <details>
+      <summary>
+       Is the service available commercially?
+      </summary>
+      <p>
+       Pricing and commercial availability have not been decided.
+      </p>
+     </details>
+    </div>
+    <div class="actions"><a class="btn secondary" href="/faq/">View all questions<span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></span></a></div>
+   </div>
+  </div>
+ </section>
+ <section class="section cta-band compact">
+  <div class="wrap">
+   <div class="cta-inner">
+    <div>
+     <h2>
+      Make photo delivery part of the experience.
+     </h2>
+     <p>
+      Explore the sample gallery or see the photographer workflow before choosing your next step.
+     </p>
+    </div>
+    <div class="actions"><a class="btn light" href="/demo/">Explore demo<span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></span></a></div>
+   </div>
+  </div>
+ </section>
+</Site>

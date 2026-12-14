@@ -126,7 +126,7 @@ The marketing site and the product are different audiences, so they are now sepa
 | | `website/` | `portal/` |
 |---|---|---|
 | For | people deciding whether to use the product | photographers (sign-in, dashboard) and guests (links, gallery) |
-| Built with | Astro, static HTML, Tailwind, no JavaScript | React + Vite (the old `frontend/`) |
+| Built with | Astro, static HTML (at the split: Tailwind, no JavaScript; see "Website redesign" below) | React + Vite (the old `frontend/`) |
 | Pages | Home, How it works, Privacy and trust, FAQ, Contact, 404 | `/login`, `/register`, `/app/*`, `/g/:token`, `/guest/*` |
 | Talks to the API | never (no `/api` call, no cookies, no CORS) | yes, through the same-origin `/api` proxy |
 | Indexed by search engines | yes (sitemap, canonical links) | no (`noindex`) |
@@ -147,6 +147,18 @@ The marketing site and the product are different audiences, so they are now sepa
   (6 pages, no JavaScript, no `/api` anywhere in the output, unique titles and canonical links,
   sitemap and robots); a real-browser walk-through (website -> register -> dashboard -> event -> guest
   link in a separate browser context -> sign out) and phone-width checks of every page.
+
+## Website redesign (EventLens V4)
+
+The owner supplied a 17-page design folder (`EventLens_V4`). It was ported into `website/` as 15 Astro
+pages (the design-lab concept page and the prototype portal-handoff page were left out on purpose),
+the blurry photos were rebuilt from our full-resolution originals, and about a dozen UI defects were
+fixed (clipped buttons in the mock cards, missing current-page/scroll indicators, lightbox scroll lock,
+accessibility findings, tap targets). The portal was re-themed to the same blue, type and logo through
+its colour tokens, and its phone header (which overflowed) was fixed. The website now ships a small
+script of its own for the demos, so the earlier "no JavaScript" statement no longer holds; it still has
+no API calls, cookies or tracking. Details, checks and open items: `docs/website-eventlens-v4.md`.
+The previous editorial design is kept on branch `website/editorial-redesign-snapshot`.
 
 ## Decisions made so far
 

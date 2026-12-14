@@ -1,5 +1,0 @@
----
-interface Props { items:ReadonlyArray<readonly [string,string]> }
-const {items}=Astro.props
----
-<div class="faq-list">{items.map(([q,a])=><details class="faq-item"><summary>{q}</summary><div class="faq-answer"><p>{a}</p></div></details>)}</div>

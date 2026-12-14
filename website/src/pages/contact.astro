@@ -1,10 +1,58 @@
 ---
-import Marketing from '../layouts/Marketing.astro'
-import Breadcrumbs from '../components/Breadcrumbs.astro'
-import Icon from '../components/Icon.astro'
-import {CONTACT_EMAIL} from '../lib/site'
+import Site from '../layouts/Site.astro'
+import { CONTACT_EMAIL } from '../lib/site'
 ---
-<Marketing title="Contact" description="Find the right route for EventLens product enquiries, guest event access, and photograph or face-data removal questions.">
- <Breadcrumbs label="Contact" /><div class="wrap page-intro"><p class="eyebrow">Start in the right place</p><h1 class="display">Let’s make<br /><em>the next step clear.</em></h1><p class="lead">A question about the product, or looking for your event photographs? Here is how to reach the right person.</p></div>
- <div class="wrap contact-grid"><section class="contact-primary"><p class="eyebrow" style="margin-bottom:22px">Photographers &amp; event teams</p><h2 class="display">Talk about your event.</h2>{CONTACT_EMAIL?<><p class="prose">Tell us about the kind of event you photograph or organise, the approximate collection size and what you need from the delivery experience.</p><a class="button button-primary" href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL} <Icon /></a><p class="small">Please start with a description. Do not send selfies, guest photographs, private event links or sensitive files.</p></>:<><p class="prose">Contact details will be added here before launch. A demo or sales enquiry channel is not available yet.</p><p class="prose" style="margin-top:18px">You can still explore the current workflow and its limits while commercial availability and pricing are being decided.</p><a class="text-link" href="/how-it-works/">Explore how it works <Icon /></a></>}</section><div class="contact-aside"><section><h2 class="display">“Where are my photos?”</h2><p class="prose">Ask the photographer or organiser for the event link or QR code. Only they can supply the invitation and any shared password. This website cannot retrieve private event links.</p><a class="text-link" href="/faq/#guest-access">Guest access questions <Icon /></a></section><section><h2 class="display">Photo or face-data requests.</h2><p class="prose">Contact the photographer who shared the event. Withdrawing selfie-search consent clears saved matches; requesting removal from event photographs is a separate process.</p><a class="text-link" href="/privacy/#requests">Understand removal requests <Icon /></a></section></div></div>
-</Marketing>
+<Site title="Contact · EventLens" description="Product enquiry and guest access guidance." pageClass="page-contact">
+ <section class="inner-hero center">
+  <div class="wrap">
+   <div class="kicker">Contact</div>
+   <h1>
+    Talk about your<br>next event.
+   </h1>
+   <p class="lead">For product enquiries or guest access, choose the appropriate route.</p>
+  </div>
+ </section>
+ <section class="section compact">
+  <div class="wrap">
+   <div class="contact-grid">
+    <div class="contact-panel primary">
+     <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg></span>
+     <h3 aria-level="2">
+      Photographers & event teams
+     </h3>
+     {CONTACT_EMAIL ?
+     <p>
+      Tell us about your event and what you need from the gallery. Please do not include guest selfies or sensitive files.
+     </p>
+     :
+     <p>
+      Contact details will be added before launch. This website has no enquiry form.
+     </p>
+     }{CONTACT_EMAIL && <a class="btn" href={`mailto:${CONTACT_EMAIL}`}>Email us</a>}<a class="link" href="/how-it-works/">Explore the workflow<span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></span></a>
+    </div>
+    <div>
+     <div class="contact-panel">
+      <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a4 4 0 0 0 6 .5l4-4a4 4 0 0 0-6-5.5l-2 2m2 5a4 4 0 0 0-6-.5l-4 4a4 4 0 0 0 6 5.5l2-2"/></svg></span>
+      <h3 aria-level="2">
+       Looking for your photos?
+      </h3>
+      <p>
+       Ask your photographer or organiser for the official gallery link and password.
+      </p>
+      <a class="link" href="/faq/">Guest access questions<span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></span></a>
+     </div>
+     <div class="contact-panel" style="margin-top:16px">
+      <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 9 4v6c0 5-5 8-9 10-4-2-9-5-9-10V6Z"/><path d="m8 12 3 3 5-6"/></svg></span>
+      <h3 aria-level="2">
+       Photo or face-data requests
+      </h3>
+      <p>
+       Contact the photographer who shared the event. Withdrawing selfie consent and removal from event photos are separate.
+      </p>
+      <a class="link" href="/privacy/#withdraw">Understand removal requests<span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></span></a>
+     </div>
+    </div>
+   </div>
+  </div>
+ </section>
+</Site>

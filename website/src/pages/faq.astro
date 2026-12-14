@@ -1,40 +1,162 @@
 ---
-import Marketing from '../layouts/Marketing.astro'
-import Breadcrumbs from '../components/Breadcrumbs.astro'
-import FaqList from '../components/FaqList.astro'
-import CtaSection from '../components/CtaSection.astro'
-const groups=[
- {id:'guest-access',label:'Finding your way in',items:[
-  ['Where are my event photographs?','Open the link or scan the QR code supplied by your photographer or organiser. If you do not have it, ask them. This marketing website cannot look up events, recover private links or search for a person.'],
-  ['Do guests need an app or account?','No guest app or account is required. Open the event link in a browser, and enter the shared password if that link needs one.'],
-  ['Can I browse without submitting a selfie?','Yes. You can browse the photographs your link permits. Selfie search is optional, but qualifying faces may already have been indexed from event photos if the owner enabled matching.'],
-  ['What happens when my visit ends?','The guest session expires or ends when you leave or lose access. Saved matches and favourites are cleared; they are not permanent collections. Opening another event link in the same browser ends the previous guest session.'],
- ]},
- {id:'photographer-tools',label:'Preparing and sharing',items:[
-  ['Which file formats are accepted?','JPEG, PNG and WebP. HEIC, RAW and video uploads are not currently accepted.'],
-  ['Do interrupted uploads resume?','Uploads show progress and support retry, but each file is sent as a whole request. Partway-through resumable uploads are deferred.'],
-  ['What does duplicate detection mean?','Identical file bytes uploaded within the same event are detected. It does not compare visually similar images or automatically pick the best photograph from a burst.'],
-  ['Can I share one album instead of the whole event?','Yes. A link can be scoped to one album. You can also set a password, an expiry and download permissions, or revoke the link. A shared link and password can be forwarded.'],
-  ['What can guests download?','The photographer chooses whether downloads are allowed, and whether a link delivers web-size or original-quality files with metadata removed. Guests can save permitted single photos or request a ZIP, which is prepared in the background and expires.'],
-  ['Can I brand the gallery or sell photographs?','Text watermarks are available on guest previews and web-size copies. Custom gallery branding, white labelling, custom domains, proofing and photo sales are not currently implemented.'],
- ]},
- {id:'matching-privacy',label:'Matching, consent and privacy',items:[
-  ['How does selfie search work?','If event matching is enabled, the guest agrees to the current notice and submits a selfie. The product compares it with indexed faces in that event and returns likely matches among the photographs the link already permits.'],
-  ['Does a match prove identity or unlock photographs?','No. Access comes from the link and its settings. A selfie is a discovery aid inside that access scope, not identity verification.'],
-  ['What if a photo is missed or a result looks wrong?','Matching can miss photographs and can include a photograph of someone else. Browse your permitted gallery and contact the photographer for help. Recognition accuracy has not been validated on a representative consented evaluation set.'],
-  ['Is the submitted selfie saved?','The product processes the submitted selfie and search template in memory rather than persisting them. Event-photo face templates, saved match IDs and consent evidence have separate lifecycles.'],
-  ['What does withdrawing consent remove?','It clears the guest’s saved matches and ends that selfie-search consent. It does not remove photographs or face data indexed from event photos. Ask the photographer about those separate requests.'],
-  ['How long are event photographs kept?','Owners manually archive and delete events. Links and guest sessions have their own expiry settings. There is no scheduled event auto-delete or approved general retention policy. Physical file deletion is retried by the worker.'],
- ]},
- {id:'availability',label:'Devices and availability',items:[
-  ['Does the camera work on every phone?','Camera capture depends on browser support, a secure origin and camera permission. Real-phone validation is still outstanding. A selfie-upload path is available in the product; this marketing website never collects selfies.'],
-  ['How much does it cost?','Pricing has not been decided. No free trial, subscription tier, storage allowance or discount is promised.'],
-  ['Is EventLens ready for commercial events?','EventLens is a working name for a product in development. Commercial availability, legal consent wording, accuracy evaluation, real-phone checks and other launch decisions require separate approval.'],
-  ['Does this marketing website track visitors?','No cookies, analytics or third-party runtime assets are used on this website. The separate product portal uses its own sign-in and guest-session cookies.'],
- ]},
-] as const
+import Site from '../layouts/Site.astro'
 ---
-<Marketing title="Event gallery and selfie-search questions" description="Practical answers for guests and photographers about event links, uploads, downloads, optional selfie search, privacy, device support and undecided pricing.">
- <Breadcrumbs label="Questions & answers" /><div class="wrap page-intro"><p class="eyebrow">A little clarity goes a long way</p><h1 class="display">Good questions.<br /><em>Straightforward answers.</em></h1><p class="lead">For the person delivering the photographs, and the person looking forward to seeing them.</p></div><nav class="wrap anchor-nav" aria-label="Question topics">{groups.map(g=><a href={`#${g.id}`}>{g.label}</a>)}</nav>
- <div class="wrap section faq-page">{groups.map(g=><section id={g.id} class="faq-group"><h2 class="display">{g.label}</h2><FaqList items={g.items} /></section>)}<p class="note">For the full explanation of event-photo indexing, consent evidence and removal requests, read <a href="/privacy/">Privacy &amp; trust</a>. For event access, your photographer is the starting point.</p></div><CtaSection heading="Ready to explore the photographer’s side?" />
-</Marketing>
+<Site title="FAQ · EventLens" description="Searchable event gallery and photo discovery questions." pageClass="page-faq">
+ <section class="inner-hero center">
+  <div class="wrap">
+   <div class="kicker">Frequently asked questions</div>
+   <h1>
+    Find the answer<br>you are looking for.
+   </h1>
+   <p class="lead">Guest access, photographer workflow, photo discovery and product availability.</p>
+  </div>
+ </section>
+ <section class="section compact">
+  <div class="wrap">
+   <div class="faq-wrap" data-faq>
+    <div class="faq-search"><span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg></span><input type="search" aria-label="Search questions" placeholder="Search questions…" data-faq-search></div>
+    <p class="note" data-faq-status role="status">All questions</p>
+    <div data-faq-group>
+     <h2 class="faq-group">Guest access</h2>
+     <div class="faq-list">
+      <details>
+       <summary>
+        How do I find my event photos?
+       </summary>
+       <p>
+        Use the link or QR supplied by your photographer. The marketing website cannot recover private event links.
+       </p>
+      </details>
+      <details>
+       <summary>
+        Do I need to install an app?
+       </summary>
+       <p>
+        No guest installation or account is required. Open the event link in a browser.
+       </p>
+      </details>
+      <details>
+       <summary>
+        What if my photo is missing or a match is wrong?
+       </summary>
+       <p>
+        Browse the permitted gallery or ask the photographer. Matching may miss photos or include an incorrect result.
+       </p>
+      </details>
+      <details>
+       <summary>
+        Can I download all photos?
+       </summary>
+       <p>
+        Only what the link allows. Web-size, original-quality and background ZIP options depend on the photographer’s settings.
+       </p>
+      </details>
+     </div>
+    </div>
+    <div data-faq-group>
+     <h2 class="faq-group">Photographer workflow</h2>
+     <div class="faq-list">
+      <details>
+       <summary>
+        Which image formats are supported?
+       </summary>
+       <p>
+        JPEG, PNG and WebP. RAW, HEIC and video delivery are not current capabilities.
+       </p>
+      </details>
+      <details>
+       <summary>
+        Can I resume an interrupted upload?
+       </summary>
+       <p>
+        Current retry starts the whole-file request again. Resumable uploads remain planned.
+       </p>
+      </details>
+      <details>
+       <summary>
+        Can I organise and share separate albums?
+       </summary>
+       <p>
+        Yes, current controls support events, albums, nested folders, visibility and album-scoped links.
+       </p>
+      </details>
+      <details>
+       <summary>
+        Can I customise gallery branding?
+       </summary>
+       <p>
+        Text watermarks on guest derivatives are supported within current limits; full white labelling is not a current capability.
+       </p>
+      </details>
+     </div>
+    </div>
+    <div data-faq-group>
+     <h2 class="faq-group">Discovery and privacy</h2>
+     <div class="faq-list">
+      <details>
+       <summary>
+        Does matching identify me or unlock more photos?
+       </summary>
+       <p>
+        No. It is a discovery aid within the gallery your link already permits, not identity verification.
+       </p>
+      </details>
+      <details>
+       <summary>
+        Is a selfie stored?
+       </summary>
+       <p>
+        The current implementation does not persist the submitted selfie image. Event-photo face data and consent records have separate lifecycles.
+       </p>
+      </details>
+      <details>
+       <summary>
+        What happens if I withdraw selfie consent?
+       </summary>
+       <p>
+        The guest match list is cleared. Event-photo face removal is a separate request to the photographer.
+       </p>
+      </details>
+      <details>
+       <summary>
+        What if I do not want to use selfie search?
+       </summary>
+       <p>
+        Ordinary browsing is available within the link permissions. The event may have been indexed separately if matching was enabled.
+       </p>
+      </details>
+     </div>
+    </div>
+    <div data-faq-group>
+     <h2 class="faq-group">Availability and devices</h2>
+     <div class="faq-list">
+      <details>
+       <summary>
+        Does selfie capture work on every phone?
+       </summary>
+       <p>
+        Real-device validation remains open. Browser camera permission and a secure origin matter; a selfie-upload path exists.
+       </p>
+      </details>
+      <details>
+       <summary>
+        What does this service cost?
+       </summary>
+       <p>
+        Pricing and commercial availability have not been decided.
+       </p>
+      </details>
+      <details>
+       <summary>
+        Does this website run real face recognition?
+       </summary>
+       <p>
+        No. The demos on this website use synthetic illustrative images and scripted interface states only.
+       </p>
+      </details>
+     </div>
+    </div>
+   </div>
+  </div>
+ </section>
+</Site>

@@ -1,7 +1,0 @@
----
-import Icon from './Icon.astro'
-import { CONTACT_EMAIL, portalUrl } from '../lib/site'
-interface Props { heading?:string; body?:string }
-const {heading='Good photographs deserve a thoughtful delivery.',body='Bring your event photos together. Give guests a clear way to explore them.'}=Astro.props
----
-<section class="cta-section"><div class="cta-line" aria-hidden="true"></div><div class="wrap cta-content"><div><h2 class="display">{heading}</h2><p>{body}</p></div><div class="actions"><a class="button button-light" href={portalUrl('/register')}>Get started <Icon /></a>{CONTACT_EMAIL&&<a class="text-link" href="/contact/">Talk about your event <Icon /></a>}</div></div></section>

@@ -14,6 +14,15 @@ Every snippet, algorithm port or asset copied from another project is logged her
 | 2026-12-13 | `backend/app/faces/detector.py` | opencv/opencv_zoo | `models/face_detection_yunet/yunet.py` | 48b10fa | MIT (YuNet dir) | `FaceDetectorYN.create(...)` parameters adapted; multi-scale pyramid, NMS merge and coordinate mapping are our own |
 | 2026-12-13 | `backend/app/faces/embedder.py` | opencv/opencv_zoo | `models/face_recognition_sface/sface.py` | 48b10fa | Apache-2.0 (SFace dir) | `alignCrop` + `feature` flow adapted; L2 normalisation is our own. Cosine threshold 0.363 is the zoo's documented default (must be re-tuned) |
 
+## Website design assets
+
+| Date | What | Origin | Notes |
+|---|---|---|---|
+| 2026-12-14 | `website/` pages, `src/styles/eventlens.css`, `src/scripts/site.js`, inline SVG icons, `public/favicon.svg` | EventLens V4 design folder supplied by the project owner | Original HTML/CSS/JS/SVG per its README (no competitor code, images or logos); the brand and blue are provisional. No third-party code copied. |
+| 2026-12-14 | `website/public/media/*.webp` | Crops of our three synthetic scenes in `website/assets/source/` | Register: `docs/website-research/WEBSITE_ASSET_AND_LICENCE_REGISTER.md`. Rebuilt by `website/scripts/prepare-media.mjs`. |
+
+No font files are bundled (the CSS names Inter, then system fonts).
+
 ## Models
 
 Downloaded by `afm models download` from opencv_zoo commit `48b10fa505aeb51fbd127fc60a5c660040e823b7`, verified against these SHA-256 values (also in `backend/app/faces/registry.py`). Model files are not committed.

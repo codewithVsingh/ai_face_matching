@@ -1,5 +1,7 @@
 # Website research, implementation and review
 
+> **Superseded 2026-12-14.** The website now uses the EventLens V4 design (see `../website-eventlens-v4.md`). This folder documents the earlier "Concept C" editorial design, which is preserved on branch `website/editorial-redesign-snapshot`. The research (competitors, SEO, testing strategy) is still useful; the page-by-page plans and screenshots describe the old design.
+
 14 December 2026 · **Gate 1 approved; P0 local implementation complete for Gate 2 review**
 
 Concept C is implemented across all nine approved pages. The working site is **http://127.0.0.1:4322/**. Photography is synthetic; product captures show the current portal with synthetic sample data. The default build remains noindex. No push, deployment or public indexing has occurred.
