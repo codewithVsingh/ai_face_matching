@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { guestExports } from '../../api/guest'
 import type { GuestExportScope } from '../../api/types'
-import { Alert, Button } from '../../components/ui'
+import { Alert, Button, useToast } from '../../components/ui'
 import { useGuestSession } from '../../lib/session'
 import { isBusy } from '../../lib/exports'
 import { ExportList } from './ExportList'
@@ -11,9 +11,10 @@ import { ExportList } from './ExportList'
  * Only shown when the link allows downloads. The same bar sits above All photos, Favourites and
  * My photos; `scope` says which of those this one packs.
  */
-export function GuestDownloads({ scope, albumId, count, label }: { scope: GuestExportScope; albumId?: string; count: number; label: string }) {
+export function GuestDownloads({ scope, albumId, count, label, list: showList = true }: { scope: GuestExportScope; albumId?: string; count: number; label: string; list?: boolean }) {
   const session = useGuestSession().data
   const qc = useQueryClient()
+  const toast = useToast()
   const list = useQuery({
     queryKey: ['guest', 'exports'],
     queryFn: guestExports.list,
@@ -22,7 +23,10 @@ export function GuestDownloads({ scope, albumId, count, label }: { scope: GuestE
   })
   const create = useMutation({
     mutationFn: () => guestExports.create(scope, albumId),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['guest', 'exports'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['guest', 'exports'] })
+      if (!showList) toast.show('Your ZIP is being prepared. You’ll find it under Downloads.', 'success')
+    },
   })
   const remove = useMutation({
     mutationFn: (id: string) => guestExports.remove(id),
@@ -36,18 +40,22 @@ export function GuestDownloads({ scope, albumId, count, label }: { scope: GuestE
         <Button variant="secondary" size="sm" loading={create.isPending} disabled={count === 0} onClick={() => create.mutate()}>
           {label}
         </Button>
-        <p className="text-sm text-muted">
-          {quality === 'original' ? 'Full-size photos, with location and camera details removed.' : 'Web-size photos, ready to share.'}
-        </p>
+        {showList && (
+          <p className="text-sm text-muted">
+            {quality === 'original' ? 'Full-size photos, with location and camera details removed.' : 'Web-size photos, ready to share.'}
+          </p>
+        )}
       </div>
       {create.error && <Alert className="mt-3">{create.error.message}</Alert>}
       {remove.error && <Alert className="mt-3">{remove.error.message}</Alert>}
-      <ExportList
-        heading="Your downloads"
-        items={list.data ?? []}
-        removingId={remove.isPending ? remove.variables : null}
-        onRemove={(id) => remove.mutate(id)}
-      />
+      {showList && (
+        <ExportList
+          heading="Your downloads"
+          items={list.data ?? []}
+          removingId={remove.isPending ? remove.variables : null}
+          onRemove={(id) => remove.mutate(id)}
+        />
+      )}
     </div>
   )
 }

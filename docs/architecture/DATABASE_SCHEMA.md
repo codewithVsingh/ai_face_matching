@@ -124,3 +124,10 @@ Downgrade drops the three additions (Phase 9 data is lost; photos, albums and li
 
 No existing row changes: every photo keeps its album, folder, status and key. Downgrade drops the three additions (favourites, tags, custom covers and heartbeats are lost; photos, albums and folders are untouched). Tested: `tests/test_migration_0004.py::test_0008_*` (with data, plus the models-vs-migrations drift check).
 Album and folder names are unique per event (albums) and per parent folder (folders), case-insensitively, enforced in the API under an advisory lock (not a database index; backlog P10-3).
+
+## Phase 11 changes (migration `0009`, additive; applied to `afm` on 2026-12-15 after a verified backup)
+
+* New table `event_highlight` (id, org_id, event_id, asset_id, position, created_by, created_at): the photographer's chosen, ordered highlights. Composite foreign keys to `event(id, org_id)` and `media_asset(id, event_id)` (cascade), unique `(event_id, asset_id)`, index on `(event_id, position)`. Whether a highlight is shown to a guest is decided at read time by the normal guest visibility rule; the row is never changed by hiding or trashing the photo.
+* `access_grant.preview` (boolean, default false) and `access_grant.preview_of_kind`: a photographer's temporary preview session. Preview grants have a random discarded token hash, expire in two hours, and are excluded from the link list, the "published" state and guest activity.
+* `export_job` scope check now allows `selected` (a guest's chosen photos).
+* Downgrade deletes `selected` export rows, restores the check and drops the columns and table. Tested in `tests/test_migration_0004.py::test_0009_*`.

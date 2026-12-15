@@ -220,7 +220,11 @@ describe('event settings', () => {
 
 // ---- guest downloads --------------------------------------------------------------------------
 const gSession = (over: object = {}, faces: object = {}) => ({
-  event: { id: 'e1', name: 'Wedding', event_date: null },
+  event: { id: 'e1', name: 'Wedding', event_date: null, location: null, description: null, cover_url: null },
+  studio: { name: 'Test Studio', logo_url: null, website: null, social_links: {}, brand_color: null },
+  access: { kind: 'link', album_scoped: false, preview: false },
+  albums_count: 1,
+  highlights_count: 0,
   album_id: null,
   can_download: true,
   download_quality: 'web',

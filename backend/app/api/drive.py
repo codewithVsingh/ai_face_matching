@@ -24,7 +24,7 @@ from app.deps import (
     event_role,
     load_event,
 )
-from app.models import Album, Folder, MediaAsset
+from app.models import Album, EventHighlight, Folder, MediaAsset
 
 router = APIRouter(prefix="/api/events/{event_id}", tags=["drive"])
 
@@ -81,6 +81,7 @@ class Summary(BaseModel):
     quarantined: int
     hidden: int
     favorites: int
+    highlights: int = 0
     recent: int
     unfiled: int
     trash: int | None  # only for roles that may see the trash
@@ -112,6 +113,10 @@ def drive_summary(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> Summ
         ).where(MediaAsset.event_id == event.id)
     ).one()
     writer = event_role(db, user, event) in WRITE_ROLES
+    highlights = (
+        db.scalar(select(func.count()).select_from(EventHighlight).where(EventHighlight.event_id == event.id))
+        or 0
+    )
     formats = [
         {"name": r.image_format, "count": r.n}
         for r in db.execute(
@@ -147,6 +152,7 @@ def drive_summary(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> Summ
         quarantined=row.quarantined,
         hidden=row.hidden,
         favorites=row.favorites,
+        highlights=highlights,
         recent=row.recent,
         unfiled=row.unfiled,
         trash=row.trash if writer else None,
@@ -236,7 +242,11 @@ def bulk_assets(
     event_id: uuid.UUID, body: BulkIn, user: CurrentUser, db: DbSession, storage: Storage
 ) -> BulkOut:
     """Run one action over many photos of one event; report what happened to each one."""
-    if body.action in _ORGANISE:
+    if body.action == "unhide":
+        # Showing a hidden photo to guests is a publication decision: workspace writers only. A
+        # scoped collaborator may still hide a photo (the safe direction) but cannot publish one.
+        event = load_event(db, user, event_id)  # no `need`: closed to scoped roles
+    elif body.action in _ORGANISE:
         event = load_event(db, user, event_id, need="assets.write")
     elif body.action == "purge":
         event = load_event(db, user, event_id, OWNER_ONLY)  # destroying originals: owners only

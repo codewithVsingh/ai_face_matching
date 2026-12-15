@@ -34,8 +34,9 @@ _ORDER = (MediaAsset.captured_at.asc().nulls_last(), MediaAsset.created_at, Medi
 
 
 class ExportRequest(BaseModel):
-    scope: Literal["all", "matches", "favorites"]
+    scope: Literal["all", "matches", "favorites", "selected"]
     album_id: uuid.UUID | None = None  # only with scope "all": just that album
+    asset_ids: list[uuid.UUID] | None = None  # only with scope "selected": the photos ticked
 
 
 def _bad(code: str, message: str, http: int = status.HTTP_422_UNPROCESSABLE_CONTENT):
@@ -79,8 +80,16 @@ def request_export(body: ExportRequest, ctx: Guest, db: DbSession) -> ExportOut:
             status.HTTP_429_TOO_MANY_REQUESTS,
         )
 
+    if body.scope == "selected":
+        if not body.asset_ids:
+            raise _bad("no_photos", "Choose at least one photo to download.")
+    elif body.asset_ids is not None:
+        raise _bad("bad_request", "asset_ids can only be used with scope 'selected'.")
     q = select(MediaAsset.id).where(*visible_asset_filter(ctx))
-    if body.scope == "matches":
+    if body.scope == "selected":
+        # anything the guest cannot see (hidden, trashed, other event/album) simply drops out
+        q = q.where(MediaAsset.id.in_(set(body.asset_ids or [])))
+    elif body.scope == "matches":
         q = q.join(
             GuestMatch,
             (GuestMatch.asset_id == MediaAsset.id)

@@ -18,6 +18,8 @@ const ITEMS: Item[] = [
   { to: 'people', label: 'AI Delivery', icon: 'user', needs: 'people.manage' },
   { to: 'albums', label: 'Albums', icon: 'folder', needs: 'assets.read' },
   { to: 'sharing', label: 'Sharing', icon: 'qr', needs: 'sharing.manage' },
+  { to: 'highlights', label: 'Highlights', icon: 'star', needs: 'settings.manage' },
+  { to: 'preview', label: 'Guest preview', icon: 'eye', needs: 'sharing.manage' },
   { to: 'team', label: 'Team & Clients', icon: 'users', needs: 'event.view' },
   { to: 'activity', label: 'Activity', icon: 'clock', needs: 'activity.view' },
   { to: 'trash', label: 'Trash', icon: 'trash', needs: 'settings.manage' },

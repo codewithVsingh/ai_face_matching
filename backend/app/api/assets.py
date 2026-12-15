@@ -45,6 +45,7 @@ from app.media import sniff_image_type
 from app.models import (
     Album,
     Event,
+    EventHighlight,
     FaceEmbedding,
     Folder,
     GuestMatch,
@@ -105,6 +106,7 @@ class AssetOut(BaseModel):
     deleted_at: datetime | None = None
     album_title: str | None = None  # filled by the list; where a trashed photo came from
     folder_name: str | None = None
+    highlighted: bool = False  # Phase 11: chosen for the guest Highlights (filled by the list)
 
 
 class AssetPage(BaseModel):
@@ -456,9 +458,22 @@ def list_assets(
         if fids
         else {}
     )
+    marked = (
+        set(
+            db.scalars(
+                select(EventHighlight.asset_id).where(
+                    EventHighlight.event_id == event.id,
+                    EventHighlight.asset_id.in_([a.id for a in rows]),
+                )
+            )
+        )
+        if rows
+        else set()
+    )
     items = []
     for a in rows:
         o = _out(a)
+        o.highlighted = a.id in marked
         o.album_title = albums.get(a.album_id) if a.album_id else None
         o.folder_name = folders.get(a.folder_id) if a.folder_id else None
         items.append(o)
@@ -508,6 +523,9 @@ def patch_asset(
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Your role does not allow this.")
     if "hidden" in sent and body.hidden is None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "hidden must be true or false")
+    if "hidden" in sent and body.hidden is False and event_role(db, user, asset) not in WRITE_ROLES:
+        # showing a hidden photo to guests is a publication decision, like the bulk "unhide"
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Your role does not allow publishing photos.")
     if "faces_excluded" in sent and body.faces_excluded is None:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "faces_excluded must be true or false"

@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import type { DragEvent } from 'react'
 import { useOutletContext, useSearchParams } from 'react-router'
-import { albums as albumsApi, assets as assetsApi, drive as driveApi } from '../../api/photographer'
+import { albums as albumsApi, assets as assetsApi, drive as driveApi, highlights as highlightsApi } from '../../api/photographer'
 import type { AssetFilter } from '../../api/photographer'
 import type { Asset, BulkAction, BulkResult, EventItem } from '../../api/types'
 import { Alert, Button, ConfirmDialog, EmptyState, ErrorState, Icon, PageSpinner, PromptDialog, useToast } from '../../components/ui'
@@ -185,6 +185,28 @@ function DriveInner({ event }: { event: EventItem }) {
     },
   })
 
+  // highlights: workspace writers choose what guests see first; the server re-checks that each photo is ready and visible
+  const addHighlights = useMutation({
+    mutationFn: (ids: string[]) => highlightsApi.add(event.id, ids),
+    onSuccess: (res) => {
+      refresh()
+      qc.invalidateQueries({ queryKey: ['highlights', event.id] })
+      clearSel()
+      const skipped = res.skipped.length
+      toast.show(`Added ${res.added} to highlights${skipped ? `; ${skipped} skipped (${[...new Set(res.skipped.map((s) => s.reason))].join(', ').toLowerCase()})` : ''}.`, skipped ? 'error' : 'success')
+    },
+    onError: (e) => toast.show(e.message, 'error'),
+  })
+  const removeHighlight = useMutation({
+    mutationFn: (ids: string[]) => highlightsApi.remove(event.id, ids),
+    onSuccess: () => {
+      refresh()
+      qc.invalidateQueries({ queryKey: ['highlights', event.id] })
+      toast.show('Removed from highlights.', 'success')
+    },
+    onError: (e) => toast.show(e.message, 'error'),
+  })
+
   // ---- collections ----
   const [prompt, setPrompt] = useState<Prompt | null>(null)
   const [deleting, setDeleting] = useState<Collection | null>(null)
@@ -287,7 +309,8 @@ function DriveInner({ event }: { event: EventItem }) {
     return [
       ...base,
       { label: a.favorite ? 'Remove from favorites' : 'Add to favorites', onSelect: () => run(a.favorite ? 'unfavorite' : 'favorite', ids) },
-      { label: a.hidden ? 'Show to guests' : 'Hide from guests', onSelect: () => run(a.hidden ? 'unhide' : 'hide', ids) },
+      ...(a.hidden && !writer ? [] : [{ label: a.hidden ? 'Show to guests' : 'Hide from guests', onSelect: () => run(a.hidden ? 'unhide' : 'hide', ids) }]),
+      ...(writer && a.status === 'ready' ? [{ label: a.highlighted ? 'Remove from highlights' : many ? `Add ${ids.length} photos to highlights` : 'Add to highlights', onSelect: () => (a.highlighted ? removeHighlight.mutate(ids) : addHighlights.mutate(ids)) }] : []),
       { label: many ? `Move ${ids.length} photos…` : 'Move…', onSelect: () => setPending({ kind: 'move', ids }) },
       { label: 'Tags…', onSelect: () => setPending({ kind: 'tags', ids }) },
       ...(canCover && a.status === 'ready' ? [{ label: coverLabel, onSelect: () => setCover(a) }] : []),
@@ -441,9 +464,16 @@ function DriveInner({ event }: { event: EventItem }) {
                     <Button size="sm" variant="secondary" onClick={() => run('hide')}>
                       Hide from guests
                     </Button>
-                    <Button size="sm" variant="secondary" onClick={() => run('unhide')}>
-                      Show to guests
-                    </Button>
+                    {writer && (
+                      <>
+                        <Button size="sm" variant="secondary" onClick={() => run('unhide')}>
+                          Show to guests
+                        </Button>
+                        <Button size="sm" variant="secondary" loading={addHighlights.isPending} onClick={() => addHighlights.mutate(allMatching ? [] : [...picked])} disabled={allMatching}>
+                          Add to highlights
+                        </Button>
+                      </>
+                    )}
                     <Button size="sm" variant="secondary" onClick={() => setPending({ kind: 'move' })}>
                       Move…
                     </Button>
@@ -557,7 +587,7 @@ function DriveInner({ event }: { event: EventItem }) {
         canEdit={canEdit}
         actions={{
           onFavorite: (a) => run(a.favorite ? 'unfavorite' : 'favorite', [a.id]),
-          onHide: (a) => run(a.hidden ? 'unhide' : 'hide', [a.id]),
+          onHide: (a) => (a.hidden && !writer ? toast.show('Only the photographer can show a hidden photo to guests.', 'error') : run(a.hidden ? 'unhide' : 'hide', [a.id])),
           onMove: (a) => setPending({ kind: 'move', ids: [a.id] }),
           onTags: (a) => setPending({ kind: 'tags', ids: [a.id] }),
           onTrash: writer ? (a) => setPending({ kind: 'trash', ids: [a.id] }) : undefined,
@@ -658,7 +688,7 @@ function DriveInner({ event }: { event: EventItem }) {
 
 function emptyTitle(lib: Library, inCollection: boolean) {
   if (inCollection) return 'Nothing here yet'
-  return { all: 'No photos yet', recent: 'No recent uploads', favorites: 'No favorites yet', processing: 'Nothing is being processed', failed: 'No failed uploads', hidden: 'No hidden photos', unfiled: 'Every photo is in an album' }[lib]
+  return { all: 'No photos yet', recent: 'No recent uploads', favorites: 'No favorites yet', processing: 'Nothing is being processed', failed: 'No failed uploads', hidden: 'No hidden photos', unfiled: 'Every photo is in an album', highlights: 'No highlights yet' }[lib]
 }
 function emptyText(lib: Library, inCollection: boolean, canEdit: boolean) {
   if (inCollection) return canEdit ? 'Upload into this collection, drag photos onto it, or move photos here.' : 'Nothing has been added here.'
@@ -671,6 +701,8 @@ function emptyText(lib: Library, inCollection: boolean, canEdit: boolean) {
       return 'Photos that cannot be prepared appear here with the reason, so you can retry them.'
     case 'hidden':
       return 'Photos you hide from guests appear here.'
+    case 'highlights':
+      return 'Select photos and choose Add to highlights to feature them on the guest event page.'
     default:
       return 'Nothing matches this part of the library.'
   }

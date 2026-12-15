@@ -2,7 +2,7 @@ import type { AssetFilter, AssetSort } from '../../api/photographer'
 import type { Asset, DriveTree, Folder } from '../../api/types'
 
 /** Where in the drive a person is. All of it lives in the address bar, so a view can be bookmarked and survives a reload. */
-export type Library = 'all' | 'recent' | 'favorites' | 'processing' | 'failed' | 'hidden' | 'unfiled'
+export type Library = 'all' | 'recent' | 'favorites' | 'processing' | 'failed' | 'hidden' | 'unfiled' | 'highlights'
 export type Layout = 'grid' | 'list' | 'masonry'
 export type Density = 's' | 'm' | 'l'
 
@@ -42,7 +42,7 @@ export const DEFAULT_STATE: DriveState = {
   size: 'm',
 }
 
-const LIBRARIES: Library[] = ['all', 'recent', 'favorites', 'processing', 'failed', 'hidden', 'unfiled']
+const LIBRARIES: Library[] = ['all', 'recent', 'favorites', 'processing', 'failed', 'hidden', 'unfiled', 'highlights']
 const SORTS = ['default', 'name', 'captured', 'size', 'uploaded']
 
 export function parseState(sp: URLSearchParams): DriveState {
@@ -97,6 +97,7 @@ export function stateToFilter(s: DriveState): AssetFilter {
   if (s.library === 'failed') f.status = 'failed,quarantined'
   if (s.library === 'hidden') f.hidden = true
   if (s.library === 'unfiled') f.unfiled = true
+  if (s.library === 'highlights') f.highlight = true
   if (s.album) f.album_id = s.album
   if (s.folder) {
     f.folder_id = s.folder
@@ -145,6 +146,7 @@ export function breadcrumbs(s: DriveState, tree: DriveTree | undefined): Crumb[]
     failed: 'Failed uploads',
     hidden: 'Hidden',
     unfiled: 'Not in an album',
+    highlights: 'Highlights',
   }
   const out: Crumb[] = [{ label: s.album || s.folder ? 'All photos' : names[s.library], library: s.album || s.folder ? 'all' : s.library }]
   if (!tree) return out

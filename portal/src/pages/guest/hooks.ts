@@ -4,14 +4,17 @@ import { guest } from '../../api/guest'
 import type { GuestAsset } from '../../api/types'
 
 export const useGuestAlbums = () => useQuery({ queryKey: ['guest', 'albums'], queryFn: guest.albums })
+export const useGuestTree = () => useQuery({ queryKey: ['guest', 'tree'], queryFn: guest.tree })
+export const useGuestHighlights = () => useQuery({ queryKey: ['guest', 'highlights'], queryFn: guest.highlights })
 export const useGuestFavorites = () => useQuery({ queryKey: ['guest', 'favorites'], queryFn: guest.favorites })
 export const useGuestMatches = () => useQuery({ queryKey: ['guest', 'matches'], queryFn: guest.matches })
 
-export function useGuestAssets(albumId?: string) {
+export function useGuestAssets(albumId?: string, folderId?: string, enabled = true) {
   return useInfiniteQuery({
-    queryKey: ['guest', 'assets', albumId ?? 'all'],
+    queryKey: ['guest', 'assets', albumId ?? 'all', folderId ?? 'any'],
+    enabled,
     initialPageParam: 0,
-    queryFn: ({ pageParam }) => guest.assets(pageParam, albumId),
+    queryFn: ({ pageParam }) => guest.assets(pageParam, albumId, 60, folderId),
     getNextPageParam: (last, all) => {
       const loaded = all.reduce((n, p) => n + p.items.length, 0)
       return loaded < last.total ? loaded : undefined
@@ -27,6 +30,7 @@ function patchCaches(qc: QueryClient, id: string, on: boolean) {
     d && { ...d, pages: d.pages.map((p) => ({ ...p, items: withFlag(p.items, id, on) })) },
   )
   qc.setQueryData<{ matches: GuestAsset[] } | undefined>(['guest', 'matches'], (d) => d && { ...d, matches: withFlag(d.matches, id, on) })
+  qc.setQueryData<{ items: GuestAsset[] } | undefined>(['guest', 'highlights'], (d) => d && { ...d, items: withFlag(d.items, id, on) })
 }
 
 export function useToggleFavorite() {

@@ -19,6 +19,8 @@ function errorText(e: unknown): string {
     if (e.code === 'face_search_disabled') return 'Face matching has been switched off for this event. You can still browse every photo.'
     if (e.code === 'notice_changed') return 'The consent notice was updated. Please read it and agree again.'
     if (e.code === 'selfie_rejected') return selfieAdvice(e.reason, e.message)
+    if (e.code === 'preview_only') return 'Face matching is switched off in preview, so nothing is recorded as a guest.'
+    if (e.status === 503) return 'Face matching is temporarily unavailable. Please try again in a few minutes, or browse the albums.'
     if (e.status === 413) return 'That photo is too large. Try a smaller one.'
     return e.message
   }
@@ -105,10 +107,10 @@ export default function GuestFind() {
   })
 
   if (!session) return null
-  if (!session.face_search.available)
+  if (!session.face_search.available || session.access.preview)
     return (
-      <EmptyState title="Face matching isn’t available for this event" action={<Link to="/guest" className="text-brand-700 underline">Browse all photos</Link>}>
-        The photographer hasn’t turned it on. You can still look through every photo in the gallery.
+      <EmptyState title="Face matching isn’t available for this event" action={<Link to="/guest/albums" className="text-brand-700 underline">Browse albums</Link>}>
+        The photographer hasn’t turned it on. You can still look through every photo in the albums.
       </EmptyState>
     )
   if (matches.isPending || notice.isPending) return <PageSpinner />
@@ -119,11 +121,11 @@ export default function GuestFind() {
   if (effective === 'results') {
     const list = matches.data?.matches ?? []
     return (
-      <div>
+      <div className="guest-page">
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="font-display text-2xl font-semibold">{count > 0 ? `We found ${count} photo${count === 1 ? '' : 's'} of you` : 'No matches this time'}</h2>
-            <p className="mt-1 text-sm text-muted">Matching can miss photos (side views, sunglasses, far away) and is not perfect - browse “All photos” too.</p>
+            <p className="mt-1 text-sm text-muted">Matching can miss photos (side views, sunglasses, far away) and is not perfect - browse the albums too.</p>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" onClick={() => setView('search')} disabled={remaining === 0}>
@@ -138,7 +140,7 @@ export default function GuestFind() {
         {count > 0 && <GuestDownloads scope="matches" count={count} label={`Download my ${count} photo${count === 1 ? '' : 's'} as ZIP`} />}
         {count === 0 ? (
           <EmptyState title="We didn’t find you yet">
-            You may not be in this event’s photos, or the photographer is still adding more. Try a different selfie, or browse the full gallery.
+            You may not be in this event’s photos, or the photographer is still adding more. Try a different selfie, or browse the albums.
           </EmptyState>
         ) : (
           <GuestPhotos items={list} label="Photos of you" />
@@ -153,7 +155,7 @@ export default function GuestFind() {
           onClose={() => setConfirmWithdraw(false)}
           onConfirm={() => withdraw.mutate()}
         >
-          <p>Your list of matched photos is deleted and face matching stops for you. You can still browse the whole gallery, and you can agree again later.</p>
+          <p>Your list of matched photos is deleted and face matching stops for you. You can still browse the albums, and you can agree again later.</p>
         </ConfirmDialog>
       </div>
     )
@@ -163,7 +165,7 @@ export default function GuestFind() {
   const needsConsent = !consented
   const canSearch = !!selfie && (consented || agree) && remaining > 0 && !search.isPending
   return (
-    <div className="mx-auto max-w-2xl space-y-5">
+    <div className="guest-page mx-auto max-w-2xl space-y-5">
       <div>
         <h2 className="font-display text-2xl font-semibold">Find my photos</h2>
         <p className="mt-1 text-[15px] text-muted">Take a selfie and we’ll show the photos from this event that match your face. Nothing leaves this event.</p>

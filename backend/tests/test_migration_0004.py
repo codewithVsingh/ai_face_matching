@@ -218,8 +218,8 @@ def test_phase5_data_survives_upgrade_downgrade_and_reupgrade(mig):
 def _at_revision(cfg, engine, rev: str) -> None:
     """The module-scoped database may have been left at any revision by an earlier test."""
     now = _current(engine) if "alembic_version" in _tables(engine) else None
-    if now in ("0005", "0006", "0007", "0008") and rev == "0004":
-        command.downgrade(cfg, "0004")  # 0005-0008 only add tables and columns
+    if now in ("0005", "0006", "0007", "0008", "0009") and rev == "0004":
+        command.downgrade(cfg, "0004")  # 0005-0009 only add tables and columns
     else:
         command.upgrade(cfg, rev)
 
@@ -446,12 +446,49 @@ def test_0008_is_additive_keeps_photos_and_albums_and_downgrades_cleanly(mig):
     with engine.connect() as c:
         assert c.execute(text("SELECT count(*) FROM album WHERE title='Haldi'")).scalar_one() == 1
         assert c.execute(text("SELECT cover_asset_id FROM album WHERE title='Haldi'")).scalar_one() is None
-    command.check(cfg)  # models and migrations agree
     command.downgrade(cfg, "0007")
     assert _current(engine) == "0007"
     assert "worker_heartbeat" not in _tables(engine)
     assert not ({"favorite", "tags"} & _columns(engine, "media_asset"))
     with engine.connect() as c:
         assert c.execute(text("SELECT count(*) FROM album WHERE title='Haldi'")).scalar_one() == 1
+    command.upgrade(cfg, "head")
+    command.check(cfg)
+
+
+def test_0009_is_additive_keeps_links_and_downloads_and_downgrades_cleanly(mig):
+    """Phase 11 migration: highlights, preview grants, the 'selected' download scope."""
+    cfg, engine = mig
+    _at_revision(cfg, engine, "0004")
+    command.upgrade(cfg, "0008")
+    with engine.begin() as c:
+        c.execute(text("DELETE FROM organization WHERE name = 'Legacy11'"))
+        org = c.execute(
+            text("INSERT INTO organization (id, name) VALUES (gen_random_uuid(), 'Legacy11') RETURNING id")
+        ).scalar_one()
+        ev = c.execute(
+            text("INSERT INTO event (org_id, name) VALUES (:o, 'Old Event') RETURNING id"), {"o": org}
+        ).scalar_one()
+        c.execute(
+            text(
+                "INSERT INTO access_grant (org_id, event_id, kind, token_hash, can_download, download_quality) "
+                "VALUES (:o, :e, 'invite', 'h-legacy11', true, 'web')"
+            ),
+            {"o": org, "e": ev},
+        )
+    before = _tables(engine)
+    command.upgrade(cfg, "0009")
+    assert _tables(engine) - before == {"event_highlight"}
+    assert {"preview", "preview_of_kind"} <= _columns(engine, "access_grant")
+    with engine.connect() as c:
+        row = c.execute(text("SELECT preview, preview_of_kind, can_download FROM access_grant WHERE token_hash='h-legacy11'")).one()
+        assert row == (False, None, True)  # an existing link stays an ordinary link
+    command.check(cfg)  # models and migrations agree
+    command.downgrade(cfg, "0008")
+    assert _current(engine) == "0008"
+    assert "event_highlight" not in _tables(engine)
+    assert not ({"preview"} & _columns(engine, "access_grant"))
+    with engine.connect() as c:
+        assert c.execute(text("SELECT count(*) FROM access_grant WHERE token_hash='h-legacy11'")).scalar_one() == 1
     command.upgrade(cfg, "head")
     command.check(cfg)

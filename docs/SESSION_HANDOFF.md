@@ -1,4 +1,4 @@
-# Session handoff (updated 2026-12-15, end of Phase 10; committed locally as 2628f7c, NOT pushed)
+# Session handoff (updated 2026-12-15, end of Phase 11; Phase 11 NOT committed; origin/main = 624f62b = Phase 10)
 
 Read this first if you are a new assistant session (or person) picking the project up. It is the shortest accurate picture of where the work stands. Details live in the files it links to.
 
@@ -18,8 +18,8 @@ Learning/portfolio first, commercial later. Repo `D:\qa_learning\Event_Photo_Pla
 
 Phases 0-6.5 done earlier. **Phase 07** (security foundation, deletion/revocation register D8, PostgreSQL rate limits, malware-scan plumbing) and **Phase 08** (portal shell, accounts, workspaces, roles, team, invitations, onboarding, notifications, settings) are **committed and pushed**: `51ee93f` (Phase 7), `a71631f` (Phase 8).
 **Phase 09** (dashboard, event wizard/management, event control center, per-event assignment, optional Groq AI) is **committed and pushed** (`cf2e9a9`).
-**Phase 10** (Smart Photo Drive: library views, albums/folders with covers, advanced upload center, favourites/tags/filters/bulk actions, viewer, processing center with worker heartbeat, richer trash, Groq budget corrections) is **committed locally as `2628f7c` and not pushed** (push only when the owner says so); read `docs/phases/PHASE_10_COMPLETION_REPORT.md` first. Local dev database `afm` is at migration **0008** (head), applied on 2026-12-15 after a verified backup (`backups/afm_20261215-171527_rev0007.dump`). Reports: `docs/phases/PHASE_07_COMPLETION_REPORT.md`, `PHASE_08_...`, `PHASE_09_...`. Central backlog: `docs/roadmap/MASTER_PENDING_ITEMS.md` (update it every phase; do not create new pending-item documents). Open owner decisions: `docs/OPEN_DECISIONS.md`.
-**The owner's last instruction was: STOP AFTER PHASE 10. Wait for the owner's next prompt; do not start Phase 11.** Owner decisions blocking things: HEIC licence (P6-B03) and confirming the Groq Free plan (P9-2, the key is parked in `.env.local`).
+**Phase 10** (Smart Photo Drive) is **committed and pushed** (`2628f7c`, docs `624f62b`). **Phase 11** (premium guest portal: event home, shell, albums/folders, highlights, viewer, selected-photo downloads, help/privacy, photographer guest preview, optional PWA; unhide-bypass fix) is **built, tested and running locally but NOT committed** (the owner has not yet authorised a commit; commit locally when they say so, push only on instruction); read `docs/phases/PHASE_11_COMPLETION_REPORT.md` first. Local dev database `afm` is at migration **0009** (head), applied on 2026-12-15 after a verified backup (`backups/afm_20261215-180059_rev0008_pre0009.dump`). Reports: `docs/phases/PHASE_07_COMPLETION_REPORT.md`, `PHASE_08_...`, `PHASE_09_...`. Central backlog: `docs/roadmap/MASTER_PENDING_ITEMS.md` (update it every phase; do not create new pending-item documents). Open owner decisions: `docs/OPEN_DECISIONS.md`.
+**The owner's last instruction was: STOP AFTER PHASE 11. Wait for the owner's next prompt; do not start Phase 12.** Owner decisions recorded: HEIC/RAW deferred to Phase 20; multi-album per photo to Phase 15; no full regression until after Phase 14. Still waiting on the owner: confirming the Groq Free plan (P9-2, the key is parked in `.env.local`).
 
 Roadmap (owner's revised plan): Milestone A = 08 accounts/shell, 09 dashboard/events (includes **event assignment for collaborators/organisers**, which Phase 08 deliberately lacks), 10 Smart Photo Drive; B = 11 guest portal, 12 AI delivery (+D1 accuracy test), 13 QR Studio, 14 guest accounts/notifications (e-mail/WhatsApp); C = 15 premium galleries, 16 proofing, 17 invitations/RSVP, 18 analytics; D = 19 CRM, 20 desktop uploader/culling, 21 portfolio, 22 billing/admin; E = 23 full certification and production; 24 marketing website last. Full text: `docs/roadmap/MASTER_IMPLEMENTATION_ROADMAP.md`.
 
@@ -55,6 +55,7 @@ cd portal ; pnpm dev            # http://localhost:5173 (proxies /api to 8000)
 cd backend ; .venv\Scripts\python.exe -m alembic upgrade head
 ```
 Tests: backend `cd backend ; .venv\Scripts\python.exe -m pytest <files> -q` (uses databases `afm_test` and `afm_test_mig`, never `afm`); portal `cd portal ; pnpm exec vitest run <files>`, then `pnpm exec tsc -b` and `pnpm build`; lint `pnpm lint` (warnings only today), `ruff check app`.
+Guest portal code: `portal/src/pages/guest/`, `portal/src/features/guest/` (viewer, PWA, theme), `portal/src/guest.css`, `portal/public/{sw.js,manifest.webmanifest,icons}`; backend `app/guest_view.py`, `app/api/{guest,guest_exports,guest_preview,highlights}.py`.
 Baselines (last full runs): 622 backend tests after Phase 7 (full run) and 141 portal tests; Phase 8 added 28 backend and 22 portal tests (focused runs only: 121 backend, 65 portal passed).
 Operator CLI: `python -m app.cli ...` (`register status|backfill|reconcile|verify`, `storage ...`). The existing demo account is `demo@eventlens.dev`; its password is in the owner's local config, not in the repo.
 The API and worker that were running at the end of the session were started by the previous assistant session; they may no longer be running.
@@ -71,5 +72,5 @@ The API and worker that were running at the end of the session were started by t
 ## 7. Suggested first moves for a new session
 
 1. Read this file, `docs/phases/PHASE_10_COMPLETION_REPORT.md` and `docs/roadmap/MASTER_PENDING_ITEMS.md`.
-2. `git status` and `git log --oneline -5` (expect HEAD `2628f7c` or a later docs commit, clean tree; origin/main is at `cf2e9a9` until the owner authorises a push).
-3. Do **not** start Phase 11 until the owner gives the Phase 11 prompt; when they do, apply section 3. Ask whether to push Phase 10. Photo Drive code: `portal/src/features/drive/`, `portal/src/features/upload/`, `backend/app/drive.py`, `backend/app/api/drive.py`.
+2. `git status` and `git log --oneline -5` (expect HEAD `624f62b` with the Phase 11 work uncommitted until the owner authorises a commit; origin/main = `624f62b`).
+3. Do **not** start Phase 12 until the owner gives the prompt; when they do, apply section 3. Ask whether to commit Phase 11. Photo Drive code: `portal/src/features/drive/`, `portal/src/features/upload/`, `backend/app/drive.py`, `backend/app/api/drive.py`.

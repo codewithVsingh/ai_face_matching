@@ -245,9 +245,9 @@ def test_whole_event_link_lists_albums_with_visible_counts(client, owner, make_c
     process()
     client.patch(f"/api/assets/{hidden}", json={"hidden": True})
     g = _guest(make_client, create_grant(client, ev["id"]))
-    assert g.get("/api/guest/albums").json() == [
-        {"id": ceremony, "title": "Ceremony", "photo_count": 1}
-    ]
+    albums = g.get("/api/guest/albums").json()
+    assert [(a["id"], a["title"], a["photo_count"]) for a in albums] == [(ceremony, "Ceremony", 1)]
+    assert albums[0]["cover_url"].startswith("/api/guest/assets/")  # a visible photo, never the hidden one
 
 
 def test_hidden_photos_disappear_everywhere_for_guests(client, owner, make_client, process):

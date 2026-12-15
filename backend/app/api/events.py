@@ -217,6 +217,7 @@ def _live_grant_clause():
     now = func.now()
     return and_(
         AccessGrant.revoked_at.is_(None),
+        AccessGrant.preview.is_(False),  # a photographer's preview never "publishes" an event
         or_(AccessGrant.expires_at.is_(None), AccessGrant.expires_at > now),
     )
 

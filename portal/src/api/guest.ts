@@ -1,5 +1,5 @@
 import { api } from './http'
-import type { ConsentNotice, ExportItem, GuestAlbum, GuestAssetPage, GuestExportScope, GuestSession, SearchResult } from './types'
+import type { ConsentNotice, ExportItem, GuestAlbum, GuestAssetPage, GuestExportScope, GuestSession, GuestTree, SearchResult } from './types'
 
 export const guest = {
   notice: () => api<ConsentNotice>('/api/guest/consent-notice'),
@@ -8,9 +8,12 @@ export const guest = {
   session: () => api<GuestSession>('/api/guest/session'),
   exit: () => api('/api/guest/exit', { method: 'POST' }),
   albums: () => api<GuestAlbum[]>('/api/guest/albums'),
-  assets: (offset: number, albumId?: string, limit = 60) => {
+  tree: () => api<GuestTree>('/api/guest/tree'),
+  highlights: () => api<GuestAssetPage>('/api/guest/highlights'),
+  assets: (offset: number, albumId?: string, limit = 60, folderId?: string) => {
     const q = new URLSearchParams({ limit: String(limit), offset: String(offset) })
     if (albumId) q.set('album_id', albumId)
+    if (folderId) q.set('folder_id', folderId)
     return api<GuestAssetPage>(`/api/guest/assets?${q}`)
   },
   favorites: () => api<GuestAssetPage>('/api/guest/favorites'),
@@ -29,7 +32,7 @@ export const guest = {
 export const guestExports = {
   list: () => api<ExportItem[]>('/api/guest/exports'),
   get: (id: string) => api<ExportItem>(`/api/guest/exports/${id}`),
-  create: (scope: GuestExportScope, albumId?: string) =>
-    api<ExportItem>('/api/guest/exports', { method: 'POST', json: { scope, album_id: albumId } }),
+  create: (scope: GuestExportScope, albumId?: string, assetIds?: string[]) =>
+    api<ExportItem>('/api/guest/exports', { method: 'POST', json: { scope, album_id: albumId, asset_ids: assetIds } }),
   remove: (id: string) => api(`/api/guest/exports/${id}`, { method: 'DELETE' }),
 }

@@ -171,7 +171,7 @@ def list_grants(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> list[G
     )
     grants = db.scalars(
         select(AccessGrant)
-        .where(AccessGrant.event_id == event.id)
+        .where(AccessGrant.event_id == event.id, AccessGrant.preview.is_(False))
         .order_by(AccessGrant.created_at.desc())
     )
     return [_out(g, sessions.get(g.id, 0)) for g in grants]
@@ -232,9 +232,12 @@ def guest_activity(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> dic
     """Anonymous counters for the photographer: how the guest side is being used."""
     event = load_event(db, user, event_id, need="sharing.manage")
     now = datetime.now(UTC)
+    real = GuestSession.grant_id.in_(
+        select(AccessGrant.id).where(AccessGrant.event_id == event.id, AccessGrant.preview.is_(False))
+    )  # a photographer's own preview is not guest engagement
     sessions_total, searches = db.execute(
         select(func.count(), func.coalesce(func.sum(GuestSession.search_count), 0)).where(
-            GuestSession.event_id == event.id
+            GuestSession.event_id == event.id, real
         )
     ).one()
     active_sessions = db.scalar(
@@ -242,6 +245,7 @@ def guest_activity(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> dic
         .select_from(GuestSession)
         .where(
             GuestSession.event_id == event.id,
+            real,
             GuestSession.revoked_at.is_(None),
             GuestSession.expires_at > now,
         )

@@ -8,6 +8,7 @@ const scopeText: Record<string, string> = {
   matches: 'My photos',
   favorites: 'Favourites',
   event: 'Whole event',
+  selected: 'Selected photos',
 }
 
 /** ZIP downloads and what state each is in. The page that shows it polls while any is busy. */

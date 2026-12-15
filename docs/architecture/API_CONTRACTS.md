@@ -169,3 +169,11 @@ AI endpoints need an owner/admin/photographer, return text only, and fall back t
 | `GET /api/events/{id}/processing` | adds `worker {alive, last_seen_at}`, `active_uploads`, `oldest_queued_seconds`, `recent_failures` (10, with plain failure codes) |
 
 Groq budgets (Free-plan limits, all `AFM_AI_*` config): application 8 requests/min and 80/day, 6,000 tokens/min and 150,000 tokens/day; 10 requests/day per workspace; 2/min per user. Token use is estimated before the call (bounded prompt) and reserved atomically in the existing `ai_usage` ledger; over budget or provider trouble falls back to the local template with a notice.
+
+## Phase 11 changes (guest portal)
+
+**Guest (`/api/guest`, cookie session)**: `GET /session` now also returns `event.location/description/cover_url`, `studio {name, logo_url, website, social_links, brand_color}`, `access {kind, album_scoped, preview}`, `albums_count`, `highlights_count`. `GET /albums` lists only non-empty authorised albums with `cover_url`. New `GET /tree` (albums, folders with visible-only counts and covers, `unfiled_count`), `GET /highlights` (visible highlights in the photographer's order), `GET /logo` (session only). `GET /assets` accepts `folder_id` (folder and its subfolders; 404 for an unknown or other event's folder). `POST /exports` accepts `scope: "selected"` with `asset_ids` (filtered through the visibility rule; 422 `no_photos` when none are visible; `asset_ids` with another scope is 422). `POST /search` answers 409 `{"code":"preview_only"}` in a preview session.
+
+**Photographer**: `GET/POST /api/events/{id}/highlights`, `POST .../highlights/remove`, `PUT .../highlights/order` (workspace writers only; list items carry `visible_to_guests` and a reason; max 60). `POST /api/events/{id}/guest-preview` (needs `sharing.manage`, event active; body `grant_id?`, `album_id?`, `can_download`, `download_quality`; sets the guest cookie and returns `{path, expires_at, ...}`, never a secret). `GET /api/events/{id}/assets` accepts `highlight=true`; assets carry `highlighted`; drive summary carries `highlights`.
+
+**Authorisation change**: bulk `unhide` (`POST /api/events/{id}/assets/bulk`) and `PATCH /api/assets/{id}` with `hidden:false` now require a workspace writer (owner, admin, photographer); collaborators can still hide.

@@ -1,0 +1,233 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { PointerEvent as RPointerEvent } from 'react'
+import type { GuestAsset } from '../../api/types'
+import { Icon } from '../../components/ui/Icon'
+import { canShareFiles, DownloadError, fetchPhoto, saveBlob, sharePhoto } from './download'
+
+type Props = {
+  items: GuestAsset[]
+  index: number | null
+  onIndexChange: (i: number) => void
+  onClose: () => void
+  onNearEnd?: () => void
+  onFavorite: (a: GuestAsset) => void
+  /** event name, used as the title when sharing */
+  title: string
+}
+
+const MIN = 1
+const MAX = 5
+
+/**
+ * Full-screen photo viewer for guests: swipe, arrows, pinch / wheel / double-tap zoom, fit,
+ * fullscreen, favourite, download (with progress) and share. It only ever shows what the guest API
+ * returned: no file names, no metadata, and "download" appears only when the link allows it.
+ */
+export function GuestViewer({ items, index, onIndexChange, onClose, onNearEnd, onFavorite, title }: Props) {
+  const ref = useRef<HTMLDialogElement>(null)
+  const open = index !== null && items[index] !== undefined
+  const item = index !== null ? items[index] : undefined
+  const [zoom, setZoom] = useState(1)
+  const [pan, setPan] = useState({ x: 0, y: 0 })
+  const [busy, setBusy] = useState<null | { label: string; fraction: number | null }>(null)
+  const [error, setError] = useState<string | null>(null)
+  const pointers = useRef(new Map<number, { x: number; y: number }>())
+  const gesture = useRef<{ x: number; y: number; zoom: number; dist: number; moved: boolean }>({ x: 0, y: 0, zoom: 1, dist: 0, moved: false })
+
+  useEffect(() => {
+    const d = ref.current
+    if (!d) return
+    if (open && !d.open) d.showModal()
+    if (!open && d.open) d.close()
+  }, [open])
+
+  useEffect(() => {
+    setZoom(1)
+    setPan({ x: 0, y: 0 })
+    setError(null)
+    setBusy(null)
+  }, [item?.id])
+
+  const go = useCallback(
+    (delta: number) => {
+      if (index === null) return
+      const next = index + delta
+      if (next >= 0 && next < items.length) onIndexChange(next)
+    },
+    [index, items.length, onIndexChange],
+  )
+
+  useEffect(() => {
+    if (index !== null && onNearEnd && index >= items.length - 6) onNearEnd()
+  }, [index, items.length, onNearEnd])
+
+  const setZ = useCallback((z: number) => {
+    const c = Math.min(MAX, Math.max(MIN, z))
+    setZoom(c)
+    if (c === 1) setPan({ x: 0, y: 0 })
+  }, [])
+
+  const toggleFullscreen = async () => {
+    const d = ref.current
+    if (!d) return
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen()
+      else await d.requestFullscreen?.()
+    } catch {
+      /* fullscreen is a nicety: ignore refusals */
+    }
+  }
+
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return
+      if (document.querySelectorAll('dialog[open]').length > 1) return
+      if (e.key === 'ArrowRight') go(1)
+      else if (e.key === 'ArrowLeft') go(-1)
+      else if (e.key === '+' || e.key === '=') setZ(zoom * 1.4)
+      else if (e.key === '-') setZ(zoom / 1.4)
+      else if (e.key === '0') setZ(1)
+      else if (e.key.toLowerCase() === 'f') void toggleFullscreen()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open, go, setZ, zoom])
+
+  // warm the neighbours so paging feels instant
+  useEffect(() => {
+    if (index === null) return
+    for (const j of [index - 1, index + 1]) if (items[j]) new Image().src = items[j].preview_url
+  }, [index, items])
+
+  // ---- touch / mouse gestures on the stage ----
+  const dist = () => {
+    const [a, b] = [...pointers.current.values()]
+    return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0
+  }
+  // the arrows sit inside the stage: pointer capture would steal their clicks, so gestures ignore them
+  const onButton = (e: RPointerEvent<HTMLDivElement>) => (e.target as HTMLElement).closest('button') !== null
+  const onPointerDown = (e: RPointerEvent<HTMLDivElement>) => {
+    if (onButton(e)) return
+    e.currentTarget.setPointerCapture?.(e.pointerId)
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    gesture.current = { x: e.clientX, y: e.clientY, zoom, dist: dist(), moved: false }
+  }
+  const onPointerMove = (e: RPointerEvent<HTMLDivElement>) => {
+    const p = pointers.current.get(e.pointerId)
+    if (!p) return
+    const dx = e.clientX - p.x
+    const dy = e.clientY - p.y
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    if (pointers.current.size === 2) {
+      const d = dist()
+      if (gesture.current.dist > 0) setZ(gesture.current.zoom * (d / gesture.current.dist))
+      gesture.current.moved = true
+    } else if (zoom > 1) {
+      setPan((v) => ({ x: v.x + dx, y: v.y + dy }))
+      gesture.current.moved = true
+    }
+  }
+  const onPointerUp = (e: RPointerEvent<HTMLDivElement>) => {
+    if (!pointers.current.has(e.pointerId)) return
+    const start = gesture.current
+    pointers.current.delete(e.pointerId)
+    if (pointers.current.size > 0 || zoom > 1 || start.moved) return
+    const dx = e.clientX - start.x
+    const dy = e.clientY - start.y
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) go(dx < 0 ? 1 : -1)
+  }
+
+  const download = async (share: boolean) => {
+    if (!item?.download_url) return
+    setError(null)
+    setBusy({ label: share ? 'Preparing' : 'Downloading', fraction: 0 })
+    try {
+      const { blob, name } = await fetchPhoto(item.download_url, (f) => setBusy({ label: share ? 'Preparing' : 'Downloading', fraction: f }))
+      if (share) {
+        const r = await sharePhoto(blob, name, title)
+        if (r === 'unsupported') saveBlob(blob, name) // no share sheet here: fall back to a normal download
+      } else saveBlob(blob, name)
+    } catch (e) {
+      setError(e instanceof DownloadError ? e.message : 'The download didn’t work. Try again.')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  return (
+    <dialog ref={ref} aria-label="Photo viewer" data-guest-viewer onClose={onClose} className="guest-viewer">
+      {item && index !== null && (
+        <div className="flex h-full flex-col">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
+            <p className="whitespace-nowrap text-sm text-white/80" aria-live="polite">
+              {index + 1} / {items.length}
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" className="guest-viewer-btn" aria-label="Zoom out" onClick={() => setZ(zoom / 1.4)}>
+                −
+              </button>
+              <button type="button" className="guest-viewer-btn" onClick={() => setZ(1)} aria-label="Fit to screen">
+                Fit
+              </button>
+              <button type="button" className="guest-viewer-btn" aria-label="Zoom in" onClick={() => setZ(zoom * 1.4)}>
+                +
+              </button>
+              <button type="button" className="guest-viewer-btn" aria-label="Full screen" onClick={() => void toggleFullscreen()}>
+                <Icon name="expand" className="size-5" />
+              </button>
+              <button type="button" className="guest-viewer-btn" onClick={onClose} aria-label="Close viewer">
+                <Icon name="close" className="size-5" />
+              </button>
+            </div>
+          </div>
+          <div
+            className="guest-viewer-stage"
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            onPointerCancel={onPointerUp}
+            onDoubleClick={() => setZ(zoom > 1 ? 1 : 2.5)}
+            onWheel={(e) => setZ(zoom * (e.deltaY < 0 ? 1.12 : 1 / 1.12))}
+          >
+            <img
+              key={item.id}
+              src={item.preview_url}
+              alt={`Photo ${index + 1} of ${items.length}`}
+              draggable={false}
+              style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, cursor: zoom > 1 ? 'grab' : 'zoom-in' }}
+            />
+            <button type="button" className="guest-viewer-nav" style={{ left: 8 }} aria-label="Previous photo" disabled={index === 0} onClick={() => go(-1)}>
+              ‹
+            </button>
+            <button type="button" className="guest-viewer-nav" style={{ right: 8 }} aria-label="Next photo" disabled={index === items.length - 1} onClick={() => go(1)}>
+              ›
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2 px-3 py-3" style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
+            <button type="button" className="guest-viewer-btn" aria-pressed={item.favorite} onClick={() => onFavorite(item)}>
+              <span aria-hidden="true">{item.favorite ? '♥' : '♡'}</span> {item.favorite ? 'Favourite' : 'Add to favourites'}
+            </button>
+            {item.download_url && (
+              <button type="button" className="guest-viewer-btn" disabled={!!busy} onClick={() => void download(false)}>
+                <Icon name="download" className="size-5" />
+                {busy && !busy.label.startsWith('Prep') ? `${busy.label}${busy.fraction !== null ? ` ${Math.round(busy.fraction * 100)}%` : '…'}` : 'Download'}
+              </button>
+            )}
+            {item.download_url && canShareFiles() && (
+              <button type="button" className="guest-viewer-btn" disabled={!!busy} onClick={() => void download(true)}>
+                <Icon name="share" className="size-5" />
+                {busy?.label === 'Preparing' ? 'Preparing…' : 'Share'}
+              </button>
+            )}
+          </div>
+          {error && (
+            <p role="alert" className="mx-3 mb-3 rounded-lg bg-white/10 px-3 py-2 text-center text-sm">
+              {error}
+            </p>
+          )}
+        </div>
+      )}
+    </dialog>
+  )
+}

@@ -4,7 +4,7 @@ One backlog for everything that is unfinished, deferred or waiting for a decisio
 reports. **Each item has a future phase.** Update this file at the end of every phase instead of writing a new pending-items document.
 Severity = impact on the roadmap: **High** blocks a claim you will want to make, **Med** should be solved before real users, **Low** polish or measurement.
 
-Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (done), 11-12 guest delivery and accuracy, 14 notifications (e-mail/WhatsApp), 22 billing, 23 final certification and production, 24 website.
+Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (done), 11 guest portal (done), 12 AI delivery and accuracy, 14 notifications (e-mail/WhatsApp), 22 billing, 23 final certification and production, 24 website.
 
 ## A. Waiting for the owner
 
@@ -28,7 +28,6 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | P9-2 | **Live Groq verification**: confirm the account is on the Free plan, then **un-park the key** (in `backend/.env.local` the key line is commented out with a `# PARKED until the Groq Free plan is confirmed` prefix; remove that prefix) and make one small synthetic request. Two unplanned generic requests were already made in Phase 09. Phase 10 set the budgets to the Free-plan limits (8/min, 80/day, 6,000 tokens/min, 150,000 tokens/day, 10/day per workspace, 2/min per user) | Med | owner, now |
 | P9-3 | Activity log category "Team" does not yet include `event.assign/unassign/update` | Low | 14 |
 | P9-4 | No bulk assignment, per-event custom roles, time-limited assignment; assignment notices are in-app only | Low | 14 |
-| P9-5 | "Preview guest experience" is guidance only (a link secret cannot be shown again) | Low | 11 |
 | P8-4 | **Invitation e-mail delivery.** Invitations are links the inviter copies; nothing is sent. Needs an e-mail provider | Med | 14 |
 | P8-5 | In-app notifications only; no e-mail/WhatsApp, no digest, no push. Kinds today: team changes, quarantined/failed uploads | Med | 14 |
 | P8-6 | **Billing and plans.** Subscription page shows real usage and quota only; no plans, prices, invoices or payment | High for commercial | 22 |
@@ -60,14 +59,34 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 
 | ID | Item | Sev | Phase |
 |---|---|---|---|
-| P10-1 | A photo lives in **one** album/folder (move semantics, as before); there is no multi-album membership or "smart album" | Low | 11 |
-| P10-2 | Masonry layout is not virtualised (grid and list are); fine for a few thousand thumbnails, measure before 10,000+ | Low | 23 |
+| P10-1 | A photo lives in **one** album/folder (move semantics, as before); there is no multi-album membership or "smart album" (owner decision: Phase 15) | Low | 15 |
+| P10-2 | Masonry layout is not virtualised (grid and list are); fine for a few thousand thumbnails, measure before 10,000+. The guest grid/masonry (Phase 11) is not virtualised either: it relies on `content-visibility` and 60-photo pages | Low | 23 |
 | P10-3 | Album/folder name uniqueness is enforced by the application (under an advisory lock), not by a database unique index | Low | 23 |
-| P10-4 | The trash list and "Trash" count are for the workspace roles that may trash (owner, admin, photographer); collaborators and organisers get 403 and no count | Low | 11 |
+| P10-4 | The trash list and "Trash" count are for the workspace roles that may trash (owner, admin, photographer); collaborators and organisers get 403 and no count | Low | - |
 | P10-5 | Worker "alive" means a heartbeat within 45 s; there is one heartbeat table, not per-worker health or alerts | Low | 14 |
 | P10-6 | Bulk actions are capped at 2,000 photos per request (the portal says "Narrow the filters"); purge needs the exact count typed back | Low | 23 |
-| P10-7 | Tags are free text (<= 30 characters, 20 per photo) and are not shared with guests; suggestions are local templates, no AI | Low | 11 |
+| P10-7 | Tags are free text (<= 30 characters, 20 per photo) and are not shared with guests; suggestions are local templates, no AI | Low | 15 |
 | P10-8 | Classic (local-disk) uploads keep the folder hierarchy via the new `relative_path` field; older portal builds that omit it upload flat | Low | - |
+
+## B3. New in Phase 11 (known limits)
+
+| ID | Item | Sev | Phase |
+|---|---|---|---|
+| P11-1 | **No guest -> photographer request to remove a photo.** Help tells guests to contact the studio (website/social links); only the photographer can hide or remove. Self-service today = withdraw consent / leave. Build a request form with photographer notification | Med | 14 |
+| P11-2 | Preview cannot show expired, revoked or password-entry states (it imitates a live link); test those with a real link in a private window | Low | 13 |
+| P11-3 | Studio social links and website are all shown on the event page; there is no per-field "show to guests" setting; contact e-mail/phone are never shown | Low | 14 |
+| P11-4 | PWA: icons, name and colours are placeholders; install tested only in desktop Chromium; the worker scope is `/` (it caches only hashed `/assets/` and `/icons/` files, never `/api` or pages) | Low | D6 / 24 |
+| P11-5 | Real-phone test of the guest portal, selfie camera and install is not done (D6) | Med | owner |
+| P11-6 | Highlights are limited to 60, managed by workspace writers only (not collaborators or organisers) | Low | - |
+| P11-7 | Face discovery was not exercised with real faces in the browser walkthrough (synthetic photos have none); backend discovery tests unchanged | Low | 12 |
+| P11-8 | Collaborator uploads become visible to guests as soon as they are processed (existing policy); publishing a *hidden* photo is now writer-only, but there is no "needs approval" queue for new uploads | Low | 16 |
+| P11-9 | Phase 10 follow-ups accepted by the owner: HEIC/RAW support deferred to **Phase 20**; Groq stays optional and parked (P9-2) | - | 20 |
+
+## C-2. Closed in Phase 11
+
+- Guest event home, shell, albums/folders, highlights, viewer, selected-photo and ZIP downloads, help/privacy, private-access page, photographer guest preview (closes **P9-5**), optional PWA.
+- **Publication bypass fixed**: collaborators could unhide (publish) hidden photos through Photo Drive bulk actions and `PATCH /api/assets`; now workspace writers only.
+- Migration **0009** applied to `afm` after a verified backup.
 
 ## C. Closed in Phase 10
 

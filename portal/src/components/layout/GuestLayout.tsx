@@ -1,15 +1,55 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { NavLink, Outlet, useNavigate } from 'react-router'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { guest } from '../../api/guest'
-import { APP_NAME } from '../../lib/brand'
-import { cn, formatDate } from '../../lib/format'
+import { accentVars } from '../../features/guest/theme'
+import { registerGuestShell, useGuestManifest } from '../../features/guest/pwa'
 import { useGuestSession } from '../../lib/session'
-import { Button, Logo } from '../ui'
+import { Icon, type IconName } from '../ui'
+
+type Item = { to: string; label: string; icon: IconName; end?: boolean }
+
+/** What the guest can actually use on this link: nothing is listed unless it works. */
+export function guestNav(s: NonNullable<ReturnType<typeof useGuestSession>['data']>): Item[] {
+  const items: Item[] = [{ to: '/guest', label: 'Event home', icon: 'home', end: true }]
+  if (s.face_search.available && !s.access.preview) items.push({ to: '/guest/find', label: 'My photos', icon: 'user' })
+  items.push({ to: '/guest/albums', label: 'Albums', icon: 'folder' })
+  if (s.highlights_count > 0) items.push({ to: '/guest/highlights', label: 'Highlights', icon: 'star' })
+  items.push({ to: '/guest/favorites', label: 'Favourites', icon: 'eye' })
+  if (s.can_download) items.push({ to: '/guest/downloads', label: 'Downloads', icon: 'download' })
+  if (s.access.kind === 'password' || s.access.album_scoped) items.push({ to: '/guest/access', label: 'Private access', icon: 'lock' })
+  items.push({ to: '/guest/help', label: 'Help & privacy', icon: 'help' })
+  return items
+}
+
+function StudioMark({ name, logo }: { name: string; logo: string | null }) {
+  return (
+    <span className="flex min-w-0 items-center gap-2">
+      {logo ? (
+        <img src={logo} alt="" className="size-8 shrink-0 rounded-full object-cover" />
+      ) : (
+        <span aria-hidden="true" className="guest-serif grid size-8 shrink-0 place-items-center rounded-full bg-brand-50 text-sm font-semibold">
+          {name.slice(0, 1).toUpperCase()}
+        </span>
+      )}
+      <span className="truncate text-sm font-medium">{name}</span>
+    </span>
+  )
+}
 
 export function GuestLayout() {
   const session = useGuestSession()
   const qc = useQueryClient()
   const navigate = useNavigate()
+  const location = useLocation()
+  const [more, setMore] = useState(false)
+  const sheet = useRef<HTMLDialogElement>(null)
+  const s = session.data
+  useGuestManifest()
+  useEffect(() => {
+    registerGuestShell()
+  }, [])
+
   const leave = useMutation({
     mutationFn: guest.exit,
     onSettled: () => {
@@ -17,49 +57,97 @@ export function GuestLayout() {
       navigate('/guest/ended', { replace: true, state: { left: true } })
     },
   })
-  const s = session.data
-  const tab = ({ isActive }: { isActive: boolean }) =>
-    cn('-mb-px whitespace-nowrap border-b-2 px-4 py-2.5 text-[15px]', isActive ? 'border-brand-600 font-semibold' : 'border-transparent text-muted hover:text-ink')
+
+  // the "More" sheet is a native dialog; close it whenever the page changes
+  useEffect(() => {
+    setMore(false)
+  }, [location.pathname])
+  useEffect(() => {
+    const d = sheet.current
+    if (!d) return
+    if (more && !d.open) d.showModal()
+    if (!more && d.open) d.close()
+  }, [more])
+
+  const nav = useMemo(() => (s ? guestNav(s) : []), [s])
+  const style = useMemo(() => (s ? accentVars(s.studio.brand_color) : undefined), [s])
+  if (!s) return null
+  const primary = nav.slice(0, 4)
+  const rest = nav.slice(4)
+  const studioName = s.studio.name
+
   return (
-    <div className="flex min-h-dvh flex-col">
-      <a href="#main" className="sr-only-focusable fixed left-3 top-3 z-50 rounded bg-ink px-3 py-2 text-white">
-        Skip to photos
-      </a>
-      <header className="border-b border-line bg-paper">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3">
-          <div className="min-w-0">
-            <p className="flex items-center gap-1.5 text-xs text-muted">
-              <Logo className="size-4" /> {APP_NAME}
-            </p>
-            <h1 className="truncate font-display text-xl font-semibold leading-tight sm:text-2xl">{s?.event.name}</h1>
-            {s?.event.event_date && <p className="text-sm text-muted">{formatDate(s.event.event_date)}</p>}
-          </div>
-          <Button variant="secondary" size="sm" loading={leave.isPending} onClick={() => leave.mutate()}>
-            Leave
-          </Button>
+    <div className="guest-root" style={style}>
+      {s.access.preview && (
+        <div className="guest-preview-bar" role="status">
+          <span>
+            <strong>Preview.</strong> This is how guests see the event
+            {s.access.album_scoped ? ' through an album link' : ''}. Nothing you do here counts as guest activity.
+          </span>
+          <button type="button" className="underline" onClick={() => leave.mutate()}>
+            Close preview
+          </button>
         </div>
-        <nav aria-label="Gallery sections" className="mx-auto flex max-w-6xl gap-1 overflow-x-auto overflow-y-hidden px-3">
-          <NavLink to="/guest" end className={tab}>
-            All photos
+      )}
+      <a href="#main" className="sr-only-focusable fixed left-3 top-3 z-50 rounded bg-ink px-3 py-2 text-white">
+        Skip to content
+      </a>
+      <div className="guest-shell">
+        <aside className="guest-side" aria-label="Event navigation">
+          <div>
+            <StudioMark name={studioName} logo={s.studio.logo_url} />
+            <p className="guest-serif mt-4 text-xl font-medium leading-snug">{s.event.name}</p>
+          </div>
+          <nav aria-label="Event sections" className="flex flex-col gap-1">
+            {nav.map((i) => (
+              <NavLink key={i.to} to={i.to} end={i.end} className="guest-nav-link">
+                <Icon name={i.icon} className="size-5" /> {i.label}
+              </NavLink>
+            ))}
+          </nav>
+          <button type="button" className="guest-nav-link mt-auto" onClick={() => leave.mutate()} disabled={leave.isPending}>
+            <Icon name="logout" className="size-5" /> Leave this event
+          </button>
+        </aside>
+
+        <div className="min-w-0">
+          <header className="guest-top">
+            <StudioMark name={studioName} logo={s.studio.logo_url} />
+            <span className="truncate text-xs text-muted">{s.event.name}</span>
+          </header>
+          <main id="main" className="guest-main">
+            <Outlet />
+            <footer className="border-t border-line py-5 text-center text-xs text-muted">
+              <p className="mx-auto max-w-xl px-4">
+                Private to people with the link. Face matching, if used, only searches this event and your selfie is never stored.
+              </p>
+            </footer>
+          </main>
+        </div>
+      </div>
+
+      <nav aria-label="Event sections" className="guest-tabs">
+        {primary.map((i) => (
+          <NavLink key={i.to} to={i.to} end={i.end} className="guest-tab">
+            <Icon name={i.icon} className="size-6" />
+            <span>{i.label === 'Event home' ? 'Home' : i.label === 'Help & privacy' ? 'Help' : i.label}</span>
           </NavLink>
-          {s?.face_search.available && (
-            <NavLink to="/guest/find" className={tab}>
-              Find my photos
+        ))}
+        <button type="button" className="guest-tab" aria-haspopup="dialog" onClick={() => setMore(true)}>
+          <Icon name="more" className="size-6" />
+          <span>More</span>
+        </button>
+      </nav>
+      <dialog ref={sheet} className="guest-sheet" aria-label="More" onClose={() => setMore(false)} onClick={(e) => e.target === e.currentTarget && setMore(false)}>
+          {rest.map((i) => (
+            <NavLink key={i.to} to={i.to} end={i.end}>
+              <Icon name={i.icon} className="size-5" /> {i.label}
             </NavLink>
-          )}
-          <NavLink to="/guest/favorites" className={tab}>
-            Favourites
-          </NavLink>
-        </nav>
-      </header>
-      <main id="main" className="mx-auto w-full max-w-6xl flex-1 px-4 py-6">
-        <Outlet />
-      </main>
-      <footer className="border-t border-line py-5 text-center text-xs text-muted">
-        <p className="mx-auto max-w-xl px-4">
-          This gallery is private to people with the link. Face matching, if used, only searches this event and your selfie is never stored.
-        </p>
-      </footer>
+          ))}
+          <button type="button" className="guest-sheet-link" onClick={() => leave.mutate()}>
+            <Icon name="logout" className="size-5" /> Leave this event
+          </button>
+      </dialog>
     </div>
   )
 }

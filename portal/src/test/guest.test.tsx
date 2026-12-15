@@ -12,7 +12,11 @@ vi.mock('../features/selfie/imageUtils', async (orig) => ({ ...(await orig<typeo
 afterEach(() => vi.unstubAllGlobals())
 
 const session = (over: object = {}) => ({
-  event: { id: 'e1', name: 'Wedding', event_date: null },
+  event: { id: 'e1', name: 'Wedding', event_date: null, location: null, description: null, cover_url: null },
+  studio: { name: 'Test Studio', logo_url: null, website: null, social_links: {}, brand_color: null },
+  access: { kind: 'link', album_scoped: false, preview: false },
+  albums_count: 1,
+  highlights_count: 0,
   album_id: null,
   can_download: false,
   download_quality: 'web',

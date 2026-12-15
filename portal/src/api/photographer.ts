@@ -21,6 +21,9 @@ import type {
   Folder,
   Grant,
   GrantCreated,
+  HighlightAdd,
+  HighlightList,
+  PreviewStarted,
   GuestActivity,
   Invitation,
   InvitationCreated,
@@ -127,6 +130,7 @@ export type AssetFilter = {
   status?: string
   q?: string
   favorite?: boolean
+  highlight?: boolean
   hidden?: boolean
   tag?: string
   uploaded_from?: string
@@ -307,4 +311,21 @@ export const drive = {
       confirm_count?: number
     },
   ) => api<BulkResult>(`/api/events/${eventId}/assets/bulk`, { method: 'POST', json: b }),
+}
+
+/** Highlights shown on the guest portal: a deliberate, ordered selection (workspace writers only). */
+export const highlights = {
+  list: (eventId: string) => api<HighlightList>(`/api/events/${eventId}/highlights`),
+  add: (eventId: string, assetIds: string[]) =>
+    api<HighlightAdd>(`/api/events/${eventId}/highlights`, { method: 'POST', json: { asset_ids: assetIds } }),
+  remove: (eventId: string, assetIds: string[]) =>
+    api<HighlightList>(`/api/events/${eventId}/highlights/remove`, { method: 'POST', json: { asset_ids: assetIds } }),
+  order: (eventId: string, assetIds: string[]) =>
+    api<HighlightList>(`/api/events/${eventId}/highlights/order`, { method: 'PUT', json: { asset_ids: assetIds } }),
+}
+
+/** "Preview as a guest": starts a short-lived preview session in this browser (no link secret involved). */
+export const guestPreview = {
+  start: (eventId: string, b: { grant_id?: string | null; album_id?: string | null; can_download?: boolean; download_quality?: DownloadQuality }) =>
+    api<PreviewStarted>(`/api/events/${eventId}/guest-preview`, { method: 'POST', json: b }),
 }

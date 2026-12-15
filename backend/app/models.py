@@ -36,7 +36,7 @@ JOB_STATES = ("queued", "leased", "succeeded", "failed")
 STORAGE_KINDS = ("original", "thumb", "preview")
 DOWNLOAD_QUALITIES = ("web", "original")
 EXPORT_STATES = ("queued", "running", "ready", "failed", "expired")
-EXPORT_SCOPES = ("all", "matches", "favorites", "event")
+EXPORT_SCOPES = ("all", "matches", "favorites", "event", "selected")
 MAX_WATERMARK_CHARS = 60
 MAX_FOLDER_DEPTH = 64
 UPLOAD_STATES = (
@@ -525,6 +525,11 @@ class AccessGrant(Base):
         sa.ForeignKey("app_user.id", ondelete="SET NULL")
     )
     created_at: Mapped[datetime] = created()
+    # Phase 11: a short-lived grant created by the photographer's "preview as a guest". Its secret is
+    # never shown, it is never listed as a link, never makes the event "published" and its sessions
+    # are not guest activity. `preview_of_kind` is the access kind it imitates (e.g. "password").
+    preview: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("false"))
+    preview_of_kind: Mapped[str | None] = mapped_column(sa.Text)
     __table_args__ = (
         ForeignKeyConstraint(
             ["event_id", "org_id"], ["event.id", "event.org_id"], ondelete="CASCADE"
@@ -671,6 +676,34 @@ class GuestMatch(Base):
             ["asset_id", "event_id"], ["media_asset.id", "media_asset.event_id"], ondelete="CASCADE"
         ),
         Index("ix_guest_match_event_id", "event_id"),
+    )
+
+
+class EventHighlight(Base):
+    """A photo the photographer chose to feature on the guest Highlights page (ordered).
+
+    Choosing is deliberate: nothing is added automatically. Guests only ever see a highlight that
+    still passes `visible_asset_filter`, so hiding or trashing the photo removes it from their view."""
+
+    __tablename__ = "event_highlight"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    event_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    asset_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    position: Mapped[int] = mapped_column(sa.Integer)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("app_user.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = created()
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["event_id", "org_id"], ["event.id", "event.org_id"], ondelete="CASCADE"
+        ),
+        ForeignKeyConstraint(
+            ["asset_id", "event_id"], ["media_asset.id", "media_asset.event_id"], ondelete="CASCADE"
+        ),
+        UniqueConstraint("event_id", "asset_id"),
+        Index("ix_event_highlight_event_position", "event_id", "position"),
     )
 
 

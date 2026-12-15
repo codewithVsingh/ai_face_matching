@@ -10,9 +10,9 @@ from datetime import UTC, date, datetime, time, timedelta
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StringConstraints
-from sqlalchemy import func, text
+from sqlalchemy import func, select, text
 
-from app.models import MediaAsset
+from app.models import EventHighlight, MediaAsset
 
 MAX_BULK = 2000  # photos one bulk action may touch
 MAX_TAGS = 20  # per photo
@@ -35,6 +35,7 @@ class AssetScope(BaseModel):
     status: Short | None = None  # comma separated; "processing" = uploaded + processing
     q: Short | None = None  # part of the file name
     favorite: bool | None = None
+    highlight: bool | None = None  # in (or not in) the guest Highlights
     hidden: bool | None = None
     tag: Short | None = None
     uploaded_from: date | None = None
@@ -102,6 +103,9 @@ def where_for(db, event_id: uuid.UUID, s: AssetScope) -> list:
         w.append(MediaAsset.original_filename.ilike(_like(s.q), escape="\\"))
     if s.favorite is not None:
         w.append(MediaAsset.favorite.is_(s.favorite))
+    if s.highlight is not None:
+        sub = select(EventHighlight.asset_id).where(EventHighlight.event_id == event_id)
+        w.append(MediaAsset.id.in_(sub) if s.highlight else MediaAsset.id.not_in(sub))
     if s.hidden is not None:
         w.append(MediaAsset.hidden_at.is_not(None) if s.hidden else MediaAsset.hidden_at.is_(None))
     if s.tag:

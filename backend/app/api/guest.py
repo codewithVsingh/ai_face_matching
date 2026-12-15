@@ -28,7 +28,7 @@ from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from app import consent as consent_notice
-from app import exports, jobs, register, tombstones, watermark
+from app import exports, guest_view, jobs, register, tombstones, watermark
 from app.api.assets import bytes_response, file_response
 from app.audit import audit
 from app.config import get_settings
@@ -49,11 +49,11 @@ from app.guest_deps import (
 from app.mediastrip import StripError, strip_metadata
 from app.models import (
     AccessGrant,
-    Album,
     ConsentRecord,
     Event,
     FaceEmbedding,
     Favorite,
+    Folder,
     GuestMatch,
     GuestSession,
     MediaAsset,
@@ -90,6 +90,17 @@ class GuestEventOut(BaseModel):
     id: uuid.UUID
     name: str
     event_date: date | None = None
+    location: str | None = None
+    description: str | None = None
+    cover_url: str | None = None  # only ever a photo this guest may see
+
+
+class GuestAccessOut(BaseModel):
+    """How this visit was granted, in words a guest may know (never the link or its password)."""
+
+    kind: str  # "link" | "password"
+    album_scoped: bool
+    preview: bool = False  # a photographer previewing: not a real guest visit
 
 
 class FaceSearchState(BaseModel):
@@ -108,6 +119,10 @@ class GuestSessionOut(BaseModel):
     download_quality: str
     expires_at: datetime
     face_search: FaceSearchState
+    studio: guest_view.StudioOut
+    access: GuestAccessOut
+    albums_count: int = 0
+    highlights_count: int = 0
 
 
 class GuestAssetOut(BaseModel):
@@ -133,6 +148,7 @@ class GuestAlbumOut(BaseModel):
     id: uuid.UUID
     title: str
     photo_count: int
+    cover_url: str | None = None
 
 
 class SearchOut(BaseModel):
@@ -194,8 +210,25 @@ def _searches_remaining(ctx: GuestContext) -> int:
 
 
 def _session_out(db, ctx: GuestContext) -> GuestSessionOut:
+    grant = ctx.grant
+    kind = grant.preview_of_kind if grant.preview and grant.preview_of_kind else grant.kind
     return GuestSessionOut(
-        event=GuestEventOut(id=ctx.event.id, name=ctx.event.name, event_date=ctx.event.event_date),
+        event=GuestEventOut(
+            id=ctx.event.id,
+            name=ctx.event.name,
+            event_date=ctx.event.event_date,
+            location=ctx.event.location or None,
+            description=ctx.event.description or None,
+            cover_url=guest_view.preview(guest_view.event_cover_id(db, ctx)),
+        ),
+        studio=guest_view.studio(db, ctx.event.org_id),
+        access=GuestAccessOut(
+            kind="password" if kind == "password" else "link",
+            album_scoped=grant.album_id is not None,
+            preview=bool(grant.preview),
+        ),
+        albums_count=guest_view.album_count(db, ctx),
+        highlights_count=guest_view.highlight_count(db, ctx),
         album_id=ctx.grant.album_id,
         can_download=ctx.grant.can_download,
         download_quality=ctx.grant.download_quality,
@@ -436,21 +469,59 @@ def exit_session(ctx: Guest, response: Response, db: DbSession, storage: Storage
 # ---- gallery ----------------------------------------------------------------------------------
 @router.get("/albums", response_model=list[GuestAlbumOut])
 def list_albums(ctx: Guest, db: DbSession) -> list[GuestAlbumOut]:
-    counts = (
-        select(MediaAsset.album_id, func.count().label("n"))
-        .where(*visible_asset_filter(ctx), MediaAsset.album_id.is_not(None))
-        .group_by(MediaAsset.album_id)
-        .subquery()
+    """Albums that hold at least one photo this guest may see (an album that is entirely hidden is
+    not listed, so its title is not revealed either)."""
+    return [
+        GuestAlbumOut(id=a.id, title=a.title, photo_count=a.photo_count, cover_url=a.cover_url)
+        for a in guest_view.tree(db, ctx).albums
+    ]
+
+
+@router.get("/tree", response_model=guest_view.GuestTreeOut)
+def get_tree(ctx: Guest, db: DbSession) -> guest_view.GuestTreeOut:
+    """Albums and nested folders with visible-only counts and covers."""
+    return guest_view.tree(db, ctx)
+
+
+@router.get("/highlights", response_model=GuestAssetPage)
+def list_highlights(ctx: Guest, db: DbSession) -> GuestAssetPage:
+    """The photographer's chosen highlights, in their order, limited to what this guest may see."""
+    rows = guest_view.highlight_rows(db, ctx)
+    return GuestAssetPage(total=len(rows), items=_outs(db, ctx, rows))
+
+
+@router.get("/logo")
+def get_logo(ctx: Guest, db: DbSession) -> Response:
+    """The studio's logo (brand image the studio chose to show), only inside a guest session."""
+    from app.models import Organization
+
+    org = db.get(Organization, ctx.event.org_id)
+    if org is None or not org.logo_data:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No logo")
+    return Response(
+        org.logo_data,
+        media_type=org.logo_content_type or "image/png",
+        headers={"Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff"},
     )
-    q = (
-        select(Album, func.coalesce(counts.c.n, 0))
-        .outerjoin(counts, counts.c.album_id == Album.id)
-        .where(Album.event_id == ctx.event.id)
-        .order_by(Album.position, Album.created_at)
-    )
-    if ctx.grant.album_id is not None:
-        q = q.where(Album.id == ctx.grant.album_id)
-    return [GuestAlbumOut(id=a.id, title=a.title, photo_count=n) for a, n in db.execute(q)]
+
+
+def _folder_subtree(db, event_id: uuid.UUID, folder_id: uuid.UUID) -> list[uuid.UUID]:
+    rows = db.execute(
+        select(Folder.id, Folder.parent_id).where(Folder.event_id == event_id)
+    ).all()
+    kids: dict[uuid.UUID | None, list[uuid.UUID]] = {}
+    known = set()
+    for fid, parent in rows:
+        kids.setdefault(parent, []).append(fid)
+        known.add(fid)
+    if folder_id not in known:
+        return []
+    out, stack = [], [folder_id]
+    while stack:
+        cur = stack.pop()
+        out.append(cur)
+        stack.extend(kids.get(cur, []))
+    return out
 
 
 @router.get("/assets", response_model=GuestAssetPage)
@@ -458,12 +529,19 @@ def list_assets(
     ctx: Guest,
     db: DbSession,
     album_id: uuid.UUID | None = None,
+    folder_id: uuid.UUID | None = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 60,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> GuestAssetPage:
     where = visible_asset_filter(ctx)
     if album_id is not None:
         where.append(MediaAsset.album_id == album_id)
+    if folder_id is not None:
+        # that folder and everything below it, inside the event this guest is in
+        ids = _folder_subtree(db, ctx.event.id, folder_id)
+        if not ids:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Folder not found")
+        where.append(MediaAsset.folder_id.in_(ids))
     total = db.scalar(select(func.count()).select_from(MediaAsset).where(*where)) or 0
     rows = db.scalars(
         select(MediaAsset)
@@ -591,6 +669,15 @@ async def search(
     read straight into memory; query params carry the consent flag and the notice version shown.
     """
     settings = get_settings()
+    if ctx.grant.preview:
+        # a photographer previewing the guest pages must not create consent or face-search records
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            {
+                "code": "preview_only",
+                "message": "This is a preview: face search is not run, and nothing is recorded.",
+            },
+        )
     ctype = (request.headers.get("content-type") or "").split(";")[0].strip().lower()
     if ctype not in SELFIE_TYPES:
         raise HTTPException(

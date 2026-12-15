@@ -7,6 +7,8 @@ import { ToastProvider } from './components/ui'
 import { queryClient, RequireAuth, RequireGuest } from './lib/session'
 import { Login, Register } from './pages/Auth'
 import EventAlbums from './pages/app/EventAlbums'
+import EventGuestPreview from './pages/app/EventGuestPreview'
+import EventHighlights from './pages/app/EventHighlights'
 import EventLayout from './pages/app/EventLayout'
 import EventPeople from './pages/app/EventPeople'
 import EventPhotos from './pages/app/EventPhotos'
@@ -33,7 +35,12 @@ import Storage from './pages/app/Storage'
 import GuestEnter, { GuestEnded } from './pages/guest/GuestEnter'
 import GuestFavorites from './pages/guest/GuestFavorites'
 import GuestFind from './pages/guest/GuestFind'
-import GuestGallery from './pages/guest/GuestGallery'
+import GuestAccess from './pages/guest/GuestAccess'
+import GuestAlbums from './pages/guest/GuestAlbums'
+import GuestDownloadsPage from './pages/guest/GuestDownloadsPage'
+import GuestHelp from './pages/guest/GuestHelp'
+import GuestHighlights from './pages/guest/GuestHighlights'
+import GuestHome from './pages/guest/GuestHome'
 
 function NotFound() {
   return (
@@ -99,6 +106,8 @@ export function AppRoutes() {
           <Route path="albums" element={<EventAlbums />} />
           <Route path="people" element={<EventPeople />} />
           <Route path="sharing" element={<EventSharing />} />
+          <Route path="highlights" element={<EventHighlights />} />
+          <Route path="preview" element={<EventGuestPreview />} />
           <Route path="trash" element={<EventTrash />} />
           <Route path="settings" element={<EventSettings />} />
         </Route>
@@ -116,7 +125,13 @@ export function AppRoutes() {
           </RequireGuest>
         }
       >
-        <Route index element={<GuestGallery />} />
+        <Route index element={<GuestHome />} />
+        <Route path="albums" element={<GuestAlbums />} />
+        <Route path="albums/:albumId" element={<GuestAlbums />} />
+        <Route path="highlights" element={<GuestHighlights />} />
+        <Route path="downloads" element={<GuestDownloadsPage />} />
+        <Route path="access" element={<GuestAccess />} />
+        <Route path="help" element={<GuestHelp />} />
         <Route path="find" element={<GuestFind />} />
         <Route path="favorites" element={<GuestFavorites />} />
       </Route>

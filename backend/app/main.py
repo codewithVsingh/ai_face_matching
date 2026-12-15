@@ -22,6 +22,8 @@ from app.api import (
     grants,
     guest,
     guest_exports,
+    guest_preview,
+    highlights,
     notifications,
     people,
     uploads,
@@ -91,6 +93,8 @@ app.include_router(drive.router)
 app.include_router(assets.router)
 app.include_router(uploads.router)
 app.include_router(grants.router)
+app.include_router(highlights.router)
+app.include_router(guest_preview.router)
 app.include_router(guest.router)
 app.include_router(guest_exports.router)
 app.include_router(event_exports.router)

@@ -245,6 +245,7 @@ export type DriveTree = { albums: Album[]; folders: Folder[] }
 
 export type AssetStatus = 'uploaded' | 'processing' | 'ready' | 'quarantined' | 'failed'
 export type Asset = {
+  highlighted?: boolean
   id: string
   event_id: string
   album_id: string | null
@@ -311,6 +312,7 @@ export type DriveSummary = {
   quarantined: number
   hidden: number
   favorites: number
+  highlights?: number
   recent: number
   unfiled: number
   /** null when this person may not see the trash */
@@ -363,8 +365,27 @@ export type GuestActivity = {
 }
 
 // ---- guest side ----
+export type GuestStudio = {
+  name: string
+  logo_url: string | null
+  website: string | null
+  social_links: Record<string, string>
+  brand_color: string | null
+}
 export type GuestSession = {
-  event: { id: string; name: string; event_date: string | null }
+  event: {
+    id: string
+    name: string
+    event_date: string | null
+    location: string | null
+    description: string | null
+    cover_url: string | null
+  }
+  studio: GuestStudio
+  /** how this visit was granted; a preview is a photographer looking, not a guest */
+  access: { kind: 'link' | 'password'; album_scoped: boolean; preview: boolean }
+  albums_count: number
+  highlights_count: number
   album_id: string | null
   can_download: boolean
   download_quality: DownloadQuality
@@ -388,7 +409,17 @@ export type GuestAsset = {
   favorite: boolean
 }
 export type GuestAssetPage = { total: number; items: GuestAsset[] }
-export type GuestAlbum = { id: string; title: string; photo_count: number }
+export type GuestAlbum = { id: string; title: string; photo_count: number; cover_url: string | null }
+export type GuestFolder = {
+  id: string
+  album_id: string
+  parent_id: string | null
+  name: string
+  depth: number
+  photo_count: number
+  cover_url: string | null
+}
+export type GuestTree = { albums: GuestAlbum[]; folders: GuestFolder[]; unfiled_count: number }
 export type SearchResult = { count: number; matches: GuestAsset[] }
 export type ConsentNotice = { version: string; purpose: string; text: string }
 
@@ -407,7 +438,27 @@ export type ExportItem = {
   error: string | null
   download_url: string | null
 }
-export type GuestExportScope = 'all' | 'matches' | 'favorites'
+export type GuestExportScope = 'all' | 'matches' | 'favorites' | 'selected'
+
+// ---- highlights and guest preview (photographer side) ----
+export type HighlightItem = {
+  asset_id: string
+  position: number
+  thumb_url: string
+  original_filename: string
+  visible_to_guests: boolean
+  reason: string | null
+}
+export type HighlightList = { items: HighlightItem[]; max: number }
+export type HighlightAdd = { added: number; skipped: { id: string; reason: string }[]; total: number }
+export type PreviewStarted = {
+  path: string
+  expires_at: string
+  album_id: string | null
+  can_download: boolean
+  download_quality: DownloadQuality
+  protected: boolean
+}
 
 // ---- people (photographer only) ----
 export type FaceRef = { id: number; asset_id: string }
