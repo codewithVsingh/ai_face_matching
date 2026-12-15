@@ -1,0 +1,82 @@
+# Database schema - Phase 6 changes
+
+Migration **`0004` (`backend/alembic/versions/0004_phase_6_storage_uploads_usage_migrations.py`)**,
+revision `0004`, down-revision `0003`. **Additive only**: new tables and new nullable/defaulted
+columns; no rename, no drop, no data rewrite. The earlier schema (revisions 0001-0003: accounts,
+events, albums/folders, media_asset, storage_object, processing_job, access/guest tables, exports,
+tombstones) is unchanged except for the columns below.
+
+Verified: `alembic upgrade head` on an empty database; upgrade → `alembic check` (no drift) →
+downgrade to `0003` → upgrade again on a database that already held Phase 5 data
+(`backend/tests/test_migration_0004.py`, see the test report). Rolling back drops **only** what 0004
+added; it therefore also discards any upload sessions, ledger rows and migration records created
+since (data created *by* Phase 6 features is not preserved by a rollback of the schema).
+
+**Phase 6.5:** no schema change. The `downgrade()` of `0004` now **refuses** (before changing anything) when trashed photos,
+objects on an object-storage provider (their `bucket` would be dropped) or unfinished upload sessions exist, unless
+`AFM_ALLOW_LOSSY_DOWNGRADE=1` is set. Representative rehearsal (1,800 photos): upgrade 0.22 s, every original column of every
+row unchanged (`docs/phases/PHASE_06_5_DATABASE_MIGRATION_READINESS.md`). The event photo count shown by the API
+(`EventOut.asset_count`) now excludes trashed photos; the deletion record keeps counting everything it erased.
+
+## New tables
+
+### `upload_session` - one browser upload of one file, before anything is committed
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid PK | |
+| `org_id`, `event_id` | uuid | composite FK `(event_id, org_id)` → `event(id, org_id)` ON DELETE CASCADE |
+| `created_by` | uuid → `app_user` | SET NULL |
+| `album_id`, `folder_id`, `folder_path` | uuid, uuid, text | destination hint; `folder_path` is a normalised display path from a folder import, never a storage path |
+| `idempotency_key`, `request_hash` | text | unique per `(event_id, created_by, idempotency_key)`; same key + other payload is rejected |
+| `display_filename` | text | display only; never used in a key or a shell |
+| `declared_size`, `declared_content_type`, `declared_sha256` | bigint, text, text | what the client announced; the SHA-256 is a corruption hint, never trusted |
+| `mode` | text | `single` \| `multipart` |
+| `provider`, `bucket`, `staging_key`, `upload_id` | text | where the staged bytes live (server-chosen; unique `staging_key`) |
+| `part_size`, `part_count` | int | multipart only |
+| `state` | text | `created`, `uploading`, `finalizing`, `verified`, `rejected`, `canceled`, `expired` |
+| `reserved_bytes` | bigint | quota held while the session is active |
+| `failure_code`, `asset_id`, `duplicate_of` | text, uuid, uuid | outcome (`asset_id` → `media_asset` SET NULL) |
+| `expires_at`, `created_at`, `updated_at`, `finalized_at` | timestamptz | |
+
+Constraints: `state_valid`, `mode_valid`, `declared_size > 0`, `reserved_bytes >= 0`,
+`multipart_has_parts`, and **`settled_holds_no_reservation`** (`state IN ('created','uploading','finalizing') OR reserved_bytes = 0`).
+Indexes: `(state, expires_at)`, `(event_id, created_at)`, `(org_id, state)`.
+
+### `usage_ledger` - append-only audit of quota movements
+`id` (identity), `org_id` → `organization` CASCADE, `event_id`, `session_id` → `upload_session` SET NULL,
+`entry` (`reserve` \| `commit` \| `release`), `bytes >= 0`, `reason`, `created_at`.
+Unique `(session_id, entry)`: reserve, commit and release each happen **once** per session, even on a
+retry or a lost response. Index `(org_id, created_at)`. The live numbers are computed from real rows;
+the ledger lets `afm usage reconcile` prove they agree.
+
+### `storage_migration` / `storage_migration_item` - provider migration plan and checkpoints
+`storage_migration`: `org_id`, optional `event_id`, `source_backend`, `dest_backend`
+(`source_backend <> dest_backend`), `state` (`planned, running, verified, cutover, rolled_back, failed`),
+`object_count`, `byte_count`.
+`storage_migration_item`: `migration_id` CASCADE, `storage_object_id` SET NULL, `src_backend/src_key/src_bucket`,
+`dst_key`, `expected_sha256`, `expected_bytes`, `state` (`pending, copied, verified, switched, rolled_back, failed, skipped`),
+`attempts`, `error`. Unique `(migration_id, storage_object_id)`; index `(migration_id, state)`.
+
+## New columns on existing tables
+| Table | Columns | Purpose |
+|---|---|---|
+| `media_asset` | `deleted_at`, `deleted_by` (→ `app_user` SET NULL), `hidden_by_trash` (default false) | soft delete / trash; `hidden_by_trash` remembers a photo that was already hidden before it was trashed |
+| `media_asset` | `camera_make`, `camera_model`, `exif_orientation` (1-8), `image_format`, `failure_code` | allow-listed metadata; safe failure code shown to the photographer |
+| `storage_object` | `bucket`, `version_id`, `etag`, `checksum_source`, `recipe` | per-object routing (`backend` already existed), provenance of the digest, derivative recipe identity |
+| `processing_job` | `lease_token`, `failure_code`, `started_at`, `finished_at` | lease **fencing**, safe error code, duration statistics |
+| `organization` | `storage_quota_bytes` (NULL = no quota; `>= 0`) | per-workspace quota |
+| `export_job` | `storage_backend` | which provider holds a ZIP |
+
+New partial index `ix_media_asset_event_id_deleted_at` (only trashed rows). New CHECKs:
+`ck_organization_storage_quota_non_negative`, `ck_media_asset_exif_orientation_valid`.
+
+## Defaults that keep old behaviour
+`storage_object.backend` stays `local` for every existing file, `bucket` is `NULL`, every existing photo is
+"not trashed", no workspace has a quota, and no job holds a lease token. The legacy key layout
+(`<org>/<event>/<asset>/<kind>.<ext>`) stays readable forever; new objects use `v1/...` keys
+(see STORAGE_ARCHITECTURE.md).
+
+## Privacy of what is stored
+No GPS, serial numbers, comments or owner identifiers are extracted or stored. Capture time is stored as a
+local timestamp **without** a time zone (`captured_at`, pre-existing column) and is `NULL` when EXIF has none.
+The upload timestamp (`created_at`) is separate.

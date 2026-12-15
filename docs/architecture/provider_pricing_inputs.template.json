@@ -1,0 +1,35 @@
+{
+  "_readme": "Fill every null from the provider's OWN price page, then record source_url, source_date and region. The cost worksheet refuses to run while a price is null. Nothing in this file is a real price.",
+  "providers": {
+    "idrive_e2": {
+      "region": null,
+      "source_url": null,
+      "source_date": null,
+      "currency": null,
+      "gb_definition": null,
+      "storage_per_gb_month": null,
+      "egress_per_gb": null,
+      "put_per_1000": null,
+      "get_per_1000": null,
+      "min_billable_gb": null,
+      "min_retention_days": null,
+      "free_egress_fraction_of_stored": null,
+      "notes": ""
+    },
+    "b2": {
+      "region": null,
+      "source_url": null,
+      "source_date": null,
+      "currency": null,
+      "gb_definition": null,
+      "storage_per_gb_month": null,
+      "egress_per_gb": null,
+      "put_per_1000": null,
+      "get_per_1000": null,
+      "min_billable_gb": null,
+      "min_retention_days": null,
+      "free_egress_fraction_of_stored": null,
+      "notes": ""
+    }
+  }
+}

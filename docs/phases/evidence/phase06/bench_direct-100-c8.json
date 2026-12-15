@@ -1,0 +1,30 @@
+{
+  "label": "direct-100-c8",
+  "mode": "direct",
+  "count": 100,
+  "concurrency": 8,
+  "face_search_enabled": false,
+  "upload": {
+    "wall_seconds": 17.578,
+    "files_per_second": 5.689,
+    "megabytes_per_second": 1.484,
+    "latency_seconds": {
+      "p50": 1.373,
+      "p95": 1.622,
+      "max": 1.665,
+      "mean": 1.366
+    },
+    "failures": 0,
+    "input_bytes": 27355711
+  },
+  "processing": {
+    "seconds_after_upload_finished_until_all_ready": 15.904,
+    "photos_per_second_end_to_end": 2.987
+  },
+  "stored": {
+    "original_bytes": 27355711,
+    "preview_bytes": 20839896,
+    "thumbnail_bytes": 516255,
+    "photo_count": 100
+  }
+}

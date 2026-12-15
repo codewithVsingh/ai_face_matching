@@ -22,6 +22,17 @@ Every snippet, algorithm port or asset copied from another project is logged her
 | 2026-12-14 | `website/public/media/*.webp` | Crops of our three synthetic scenes in `website/assets/source/` | Register: `docs/website-research/WEBSITE_ASSET_AND_LICENCE_REGISTER.md`. Rebuilt by `website/scripts/prepare-media.mjs`. |
 | 2026-12-14 | `@fontsource-variable/inter` 5.3.2 (npm), used by `website/` and `portal/` | Fontsource packaging of Inter, https://github.com/rsms/inter | SIL Open Font License 1.1 (licence text: `node_modules/@fontsource-variable/inter/LICENSE`). Unmodified `.woff2` files, served from our own origin (no Google Fonts or CDN request). Only the `latin` file (~48 KB) is downloaded for English pages; the other subsets load only if a page uses those characters. |
 
+## Phase 6 dependencies and tools (no code copied from any reference repo)
+
+| Date | What | Origin | Notes |
+|---|---|---|---|
+| 2026-12-15 | `boto3` 1.44.23 (Python package, `backend/pyproject.toml`) | https://github.com/boto/boto3 | Apache-2.0. Used as an ordinary dependency by `backend/app/storage/s3.py`. |
+| 2026-12-15 | Docker image `pgsty/silo:RELEASE.2026-09-03T13-18-01Z`, service `afm_s3` in `docker-compose.yml` (profile `s3`) | Community fork of MinIO (upstream MinIO's community repository is archived) | **AGPL-3.0.** Used only as a separate, disposable **local test container** reached over the S3 network protocol; none of its code is copied into or linked with this project, and it is not shipped. Treat results against it as "local S3-compatible substitute", **not** a MinIO or cloud-provider verification. Re-read the licence before anyone redistributes or hosts it. |
+| 2026-12-15 | Competitor screenshots (owner-supplied folder) | Owner | Read for upload/storage UX requirements only; no code, copy, images or branding were taken. Mapping: `docs/references/COMPETITOR_REFERENCE_MAPPING.md`. |
+| 2026-12-15 | Storage-provider documentation (IDrive e2, Backblaze B2) | Public vendor pages listed in `docs/runbooks/PHASE_06_CLOUD_PROVIDER_VALIDATION.md` | Facts only (capabilities), cited with the date read. Nothing copied. |
+
+No code from the AGPL reference repos (Immich, PhotoPrism, Ente, Photoview) was copied for Phase 6: the upload/storage design (staging key, verify-then-promote, duplicate check by digest, lease fencing) was written from the Phase 6 requirements.
+
 ## Models
 
 Downloaded by `afm models download` from opencv_zoo commit `48b10fa505aeb51fbd127fc60a5c660040e823b7`, verified against these SHA-256 values (also in `backend/app/faces/registry.py`). Model files are not committed.
@@ -37,3 +48,14 @@ Training-data provenance of both models has not been audited. This is required b
 ## Test data
 
 Local tests and smoke checks use the labelled sample photos from the CompreFace reference repo (`embedding-calculator/sample_images`). They are read in place from `../reference_repos/` and are **not** copied into this repository. They are not a substitute for a consented evaluation set.
+
+## Phase 6.5 measurement tools (not shipped, not runtime dependencies)
+
+| Tool | Licence | Use |
+|---|---|---|
+| `psutil` (optional `perf` extra of the backend) | BSD-3-Clause | process memory and CPU sampling in `scripts/phase65_profile_upload.py` |
+| `axe-core` 4.14.1 | MPL-2.0 | automated accessibility checks injected into a test browser; the file was not copied into the repository and is not distributed |
+| Playwright / Chromium (test harness) | Apache-2.0 / BSD-style | browser checks of the portal on a disposable stack |
+
+The local S3-compatible store used for tests is still the Silo container described above (AGPL-3.0, container only, no code copied).
+

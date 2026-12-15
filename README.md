@@ -2,7 +2,7 @@
 
 Event photo platform where a guest opens an event link/QR, takes a selfie and gets back **their** photos from the event. Photographers upload and manage events, albums and access.
 
-Status: **Phases 0-5 complete** (scaffold, face engine + CLI, backend core, guest access + selfie search API, portal, full-feature layer: watermark, original/ZIP downloads, people tools, retention + tombstones, activity log). Next: Phase 6 (storage adapters). Research and decisions live in `../Event_Photo_Research/` (start with `FINAL_TECHNOLOGY_RECOMMENDATION.md`). Decisions that are still open are tracked in [`docs/OPEN_DECISIONS.md`](docs/OPEN_DECISIONS.md).
+Status: **Phases 0-5 complete; Phase 6 (storage, uploads, image processing) and Phase 6.5 (closure and readiness audit) are built locally and await owner review - uncommitted, cloud not contacted** (see `docs/PROGRESS.md` and `docs/phases/PHASE_06_5_IMPLEMENTATION_REPORT.md`). Phases 0-5: (scaffold, face engine + CLI, backend core, guest access + selfie search API, portal, full-feature layer: watermark, original/ZIP downloads, people tools, retention + tombstones, activity log). Next after your review: Phase 7 (security). Research and decisions live in `../Event_Photo_Research/` (start with `FINAL_TECHNOLOGY_RECOMMENDATION.md`). Decisions that are still open are tracked in [`docs/OPEN_DECISIONS.md`](docs/OPEN_DECISIONS.md).
 
 ## Principles (from the research)
 
@@ -51,7 +51,7 @@ pnpm dev                                      # http://localhost:4321
 
 The portal's dev server proxies `/api` to the API on `127.0.0.1:8000` (override with `AFM_API_URL`), so the browser only ever talks to one origin and the session cookies stay same-site. Vite listens on IPv6 `localhost`, which is why `http://127.0.0.1:5173` does not answer.
 
-Tests: `cd backend; .\.venv\Scripts\python -m pytest` (needs the database container; real-model tests also need `afm models download`). Portal: `cd portal; pnpm lint; pnpm exec vitest run; pnpm build`. Website: `cd website; pnpm build` (runs `astro check` first). Reference repos (one-time): `powershell -ExecutionPolicy Bypass -File scripts\clone_reference_repos.ps1`.
+Tests: `cd backend; .\.venv\Scripts\python -m pytest` (needs the database container; real-model tests also need `afm models download`; the object-storage tests need the optional local S3-compatible container, see `docs/runbooks/PHASE_06_LOCAL_STORAGE_SETUP.md`, and are **skipped** without it - a skip is not a pass; set `AFM_TEST_DB` to run two test sessions at once). Portal: `cd portal; pnpm lint; pnpm exec vitest run; pnpm build`. Website: `cd website; pnpm build` (runs `astro check` first). Reference repos (one-time): `powershell -ExecutionPolicy Bypass -File scripts\clone_reference_repos.ps1`.
 
 Port note: the DB uses host port **54329** because 5432/5433 are commonly taken by local PostgreSQL installs.
 

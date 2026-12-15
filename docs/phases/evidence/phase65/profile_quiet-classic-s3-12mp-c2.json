@@ -1,0 +1,258 @@
+{
+  "label": "quiet-classic-s3-12mp-c2",
+  "mode": "classic",
+  "provider": "local_s3",
+  "generate_seconds": 59.36,
+  "input": {
+    "count": 20,
+    "size_class": "12mp",
+    "bytes_total": 93875828,
+    "bytes_mean": 4693791,
+    "bytes_min": 4645252,
+    "bytes_max": 4739782
+  },
+  "server": {
+    "classic_upload": {
+      "records": 20,
+      "total_seconds": {
+        "n": 20,
+        "sum": 9.9078,
+        "mean": 0.4954,
+        "p50": 0.4679,
+        "p95": 0.8469,
+        "max": 0.8631
+      },
+      "thread_cpu_seconds": {
+        "n": 20,
+        "sum": 0.9844,
+        "mean": 0.0492,
+        "p50": 0.0469,
+        "p95": 0.0781,
+        "max": 0.1562
+      },
+      "stage_seconds": {
+        "authorize_event_db": {
+          "n": 20,
+          "sum": 0.2263,
+          "mean": 0.0113,
+          "p50": 0.0055,
+          "p95": 0.0094,
+          "max": 0.1233
+        },
+        "db": {
+          "n": 20,
+          "sum": 0.9472,
+          "mean": 0.0474,
+          "p50": 0.046,
+          "p95": 0.0761,
+          "max": 0.0816
+        },
+        "db_rows_and_commit": {
+          "n": 20,
+          "sum": 0.9335,
+          "mean": 0.0467,
+          "p50": 0.0396,
+          "p95": 0.0733,
+          "max": 0.0809
+        },
+        "duplicate_check_db": {
+          "n": 20,
+          "sum": 0.1054,
+          "mean": 0.0053,
+          "p50": 0.0049,
+          "p95": 0.0083,
+          "max": 0.0085
+        },
+        "original_put": {
+          "n": 20,
+          "sum": 8.0888,
+          "mean": 0.4044,
+          "p50": 0.3801,
+          "p95": 0.7353,
+          "max": 0.7768
+        },
+        "quota_precheck_db": {
+          "n": 20,
+          "sum": 0.1444,
+          "mean": 0.0072,
+          "p50": 0.0063,
+          "p95": 0.0111,
+          "max": 0.0171
+        },
+        "receive_and_scratch_write_incl_sha256": {
+          "n": 20,
+          "sum": 0.405,
+          "mean": 0.0203,
+          "p50": 0.0196,
+          "p95": 0.0282,
+          "max": 0.0307
+        },
+        "sha256": {
+          "n": 20,
+          "sum": 0.0953,
+          "mean": 0.0048,
+          "p50": 0.0044,
+          "p95": 0.0065,
+          "max": 0.0074
+        }
+      },
+      "counters_sum": {
+        "db_statements": 200,
+        "s3_HeadObject": 20,
+        "s3_PutObject": 20,
+        "s3_bytes_out": 93875828,
+        "s3_requests": 40,
+        "scratch_bytes": 93875828
+      },
+      "counters_per_record_mean": {
+        "db_statements": 10.0,
+        "s3_HeadObject": 1.0,
+        "s3_PutObject": 1.0,
+        "s3_bytes_out": 4693791.4,
+        "s3_requests": 2.0,
+        "scratch_bytes": 4693791.4
+      }
+    },
+    "worker_process_asset": {
+      "records": 20,
+      "total_seconds": {
+        "n": 20,
+        "sum": 22.6792,
+        "mean": 1.134,
+        "p50": 1.1131,
+        "p95": 1.4352,
+        "max": 1.7591
+      },
+      "thread_cpu_seconds": {
+        "n": 20,
+        "sum": 16.4375,
+        "mean": 0.8219,
+        "p50": 0.8281,
+        "p95": 1.0,
+        "max": 1.0469
+      },
+      "stage_seconds": {
+        "db": {
+          "n": 20,
+          "sum": 0.4732,
+          "mean": 0.0237,
+          "p50": 0.0219,
+          "p95": 0.0339,
+          "max": 0.038
+        },
+        "inspect_and_full_decode": {
+          "n": 20,
+          "sum": 6.5535,
+          "mean": 0.3277,
+          "p50": 0.3132,
+          "p95": 0.4928,
+          "max": 0.5107
+        },
+        "original_download": {
+          "n": 20,
+          "sum": 2.6678,
+          "mean": 0.1334,
+          "p50": 0.1227,
+          "p95": 0.2058,
+          "max": 0.2811
+        },
+        "preview_encode": {
+          "n": 20,
+          "sum": 8.7477,
+          "mean": 0.4374,
+          "p50": 0.4293,
+          "p95": 0.5222,
+          "max": 0.5323
+        },
+        "preview_store": {
+          "n": 20,
+          "sum": 1.1776,
+          "mean": 0.0589,
+          "p50": 0.0559,
+          "p95": 0.0928,
+          "max": 0.1809
+        },
+        "thumb_encode": {
+          "n": 20,
+          "sum": 2.1504,
+          "mean": 0.1075,
+          "p50": 0.1109,
+          "p95": 0.1502,
+          "max": 0.1681
+        },
+        "thumb_store": {
+          "n": 20,
+          "sum": 0.8499,
+          "mean": 0.0425,
+          "p50": 0.0315,
+          "p95": 0.0763,
+          "max": 0.1593
+        }
+      },
+      "counters_sum": {
+        "db_statements": 140,
+        "s3_GetObject": 20,
+        "s3_HeadObject": 40,
+        "s3_PutObject": 40,
+        "s3_bytes_in": 93875828,
+        "s3_requests": 100,
+        "scratch_bytes": 93875828
+      },
+      "counters_per_record_mean": {
+        "db_statements": 7.0,
+        "s3_GetObject": 1.0,
+        "s3_HeadObject": 2.0,
+        "s3_PutObject": 2.0,
+        "s3_bytes_in": 4693791.4,
+        "s3_requests": 5.0,
+        "scratch_bytes": 4693791.4
+      }
+    }
+  },
+  "client": {
+    "upload_wall_seconds": 7.024,
+    "files_per_second": 2.847,
+    "megabytes_per_second": 13.365,
+    "processing_wall_seconds_after_upload": 18.124,
+    "photos_ready": 20,
+    "end_to_end_seconds": 25.148,
+    "per_request_seconds": {
+      "post_seconds": {
+        "n": 20,
+        "sum": 13.2321,
+        "mean": 0.6616,
+        "p50": 0.602,
+        "p95": 1.0467,
+        "max": 1.0553
+      }
+    }
+  },
+  "resources": {
+    "cpu_seconds": {
+      "api": 3.81,
+      "worker": 16.78
+    },
+    "cpu_seconds_per_photo": {
+      "api": 0.191,
+      "worker": 0.839
+    },
+    "peak_rss_mb": {
+      "api": 140.7,
+      "worker": 248.6
+    },
+    "baseline_rss_mb": {
+      "api": 119.2,
+      "worker": 120.6
+    },
+    "peak_scratch_dir_mb": 22.6,
+    "peak_scratch_files": 5,
+    "sampler_samples": 157
+  },
+  "stored_bytes": {
+    "original_bytes": 93875828,
+    "preview_bytes": 6040541,
+    "thumbnail_bytes": 222379,
+    "photo_count": 20
+  },
+  "note": "Stages overlap: 'db' is the sum of SQL time and is also counted inside other stages. S3 request counts include only requests the application issued (not the browser/client PUT)."
+}

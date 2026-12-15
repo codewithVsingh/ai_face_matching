@@ -1,0 +1,87 @@
+{
+  "started": "2026-12-15T05:40:50.399445+00:00",
+  "scenarios": {
+    "A_database_lost_bucket_intact": {
+      "database_restore_seconds": 1.66,
+      "verification_before_adoption": {
+        "objects_checked": 24,
+        "byte_identical": 21,
+        "missing": 3,
+        "wrong_bytes": 0,
+        "photos_with_a_missing_file": 1
+      },
+      "adopt_dry_run": {
+        "candidates": 3,
+        "adopted": 0,
+        "seconds": 0.12
+      },
+      "adopt_applied": {
+        "adopted": 3,
+        "duplicate": 0,
+        "pending_deletion": 0
+      },
+      "verification_after_adoption": {
+        "objects_checked": 27,
+        "byte_identical": 24,
+        "missing": 3,
+        "wrong_bytes": 0,
+        "photos_with_a_missing_file": 1
+      },
+      "adopted_photos_state": [
+        {
+          "trashed": true,
+          "hidden": true
+        },
+        {
+          "trashed": true,
+          "hidden": true
+        },
+        {
+          "trashed": true,
+          "hidden": true
+        }
+      ],
+      "deleted_after_backup_photo_row_back": true
+    },
+    "B_bucket_lost_database_intact": {
+      "objects_destroyed": 30,
+      "restore_from_backup_seconds": 1.3,
+      "verification_against_current_database": {
+        "objects_checked": 30,
+        "byte_identical": 21,
+        "missing": 9,
+        "wrong_bytes": 0,
+        "photos_with_a_missing_file": 3
+      },
+      "objects_restored_that_no_database_row_names": 3
+    },
+    "C_both_lost": {
+      "database_restore_seconds": 1.98,
+      "verification": {
+        "objects_checked": 24,
+        "byte_identical": 24,
+        "missing": 0,
+        "wrong_bytes": 0,
+        "photos_with_a_missing_file": 0
+      }
+    }
+  },
+  "dump_seconds": 0.43,
+  "dump_bytes": 83312,
+  "object_backup": {
+    "objects": 24,
+    "seconds": 0.95,
+    "verified_by_readback": true,
+    "mismatches": 0
+  },
+  "state_after_t1": {
+    "photos_in_database": 10,
+    "post_backup_photos": 3,
+    "deleted_for_good_after_backup": 1
+  },
+  "conclusions": {
+    "backup_age": "taken at T0; everything written afterwards is absent from both backups",
+    "post_backup_photos_recoverable_in_A": 3,
+    "post_backup_photos_lost_in_B_and_C": 3
+  }
+}

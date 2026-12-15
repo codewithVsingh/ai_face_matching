@@ -1,0 +1,588 @@
+{
+  "pillow_codecs": "WebP and AVIF as built into this Pillow",
+  "source": "synthetic natural-like images, 4000x3000",
+  "recipe": {
+    "thumb": {
+      "px": 480,
+      "quality": 76,
+      "target_bytes": 61440
+    },
+    "preview": {
+      "px": 1920,
+      "quality": 82,
+      "target_bytes": 409600
+    }
+  },
+  "summary": {
+    "thumb": {
+      "images": 6,
+      "jpeg_bytes_mean": 24979,
+      "webp_matched_ssim": {
+        "bytes_mean": 24595,
+        "bytes_vs_jpeg": 0.985,
+        "encode_seconds_mean": 0.0651,
+        "decode_seconds_mean": 0.0081
+      },
+      "avif_matched_ssim": {
+        "bytes_mean": 18945,
+        "bytes_vs_jpeg": 0.758,
+        "encode_seconds_mean": 0.2079,
+        "decode_seconds_mean": 0.0102
+      },
+      "jpeg_encode_seconds_mean": 0.0847,
+      "jpeg_decode_seconds_mean": 0.0035
+    },
+    "preview": {
+      "images": 6,
+      "jpeg_bytes_mean": 263954,
+      "webp_matched_ssim": {
+        "bytes_mean": 345458,
+        "bytes_vs_jpeg": 1.309,
+        "encode_seconds_mean": 1.0531,
+        "decode_seconds_mean": 0.1349
+      },
+      "avif_matched_ssim": {
+        "bytes_mean": 218245,
+        "bytes_vs_jpeg": 0.827,
+        "encode_seconds_mean": 0.6975,
+        "decode_seconds_mean": 0.0766
+      },
+      "jpeg_encode_seconds_mean": 0.3839,
+      "jpeg_decode_seconds_mean": 0.0481
+    }
+  },
+  "rows": {
+    "thumb": [
+      {
+        "image": 0,
+        "size_px": [
+          480,
+          360
+        ],
+        "jpeg": {
+          "bytes": 26875,
+          "ssim": 0.97099,
+          "psnr_db": 30.29,
+          "encode_seconds_incl_resize_and_quality_steps": 0.1741,
+          "decode_seconds": 0.0049
+        },
+        "webp_matched_ssim": {
+          "quality": 86,
+          "bytes": 27408,
+          "ssim": 0.9723,
+          "encode_seconds": 0.086,
+          "decode_seconds": 0.0094
+        },
+        "avif_matched_ssim": {
+          "quality": 63,
+          "bytes": 20991,
+          "ssim": 0.97109,
+          "encode_seconds": 0.1176,
+          "decode_seconds": 0.0109
+        },
+        "webp_q80": {
+          "quality": 80,
+          "bytes": 20976,
+          "ssim": 0.95958,
+          "psnr_db": 31.2,
+          "encode_seconds": 0.0583,
+          "decode_seconds": 0.0086
+        },
+        "avif_q60": {
+          "quality": 60,
+          "bytes": 19317,
+          "ssim": 0.96886,
+          "psnr_db": 31.67,
+          "encode_seconds": 0.1267,
+          "decode_seconds": 0.0101
+        }
+      },
+      {
+        "image": 1,
+        "size_px": [
+          480,
+          360
+        ],
+        "jpeg": {
+          "bytes": 23488,
+          "ssim": 0.97512,
+          "psnr_db": 31.03,
+          "encode_seconds_incl_resize_and_quality_steps": 0.0741,
+          "decode_seconds": 0.0035
+        },
+        "webp_matched_ssim": {
+          "quality": 86,
+          "bytes": 22448,
+          "ssim": 0.9754,
+          "encode_seconds": 0.0655,
+          "decode_seconds": 0.008
+        },
+        "avif_matched_ssim": {
+          "quality": 62,
+          "bytes": 17363,
+          "ssim": 0.97588,
+          "encode_seconds": 0.2139,
+          "decode_seconds": 0.0107
+        },
+        "webp_q80": {
+          "quality": 80,
+          "bytes": 17132,
+          "ssim": 0.96464,
+          "psnr_db": 31.94,
+          "encode_seconds": 0.0527,
+          "decode_seconds": 0.0065
+        },
+        "avif_q60": {
+          "quality": 60,
+          "bytes": 16520,
+          "ssim": 0.9748,
+          "psnr_db": 32.52,
+          "encode_seconds": 0.176,
+          "decode_seconds": 0.0091
+        }
+      },
+      {
+        "image": 2,
+        "size_px": [
+          480,
+          360
+        ],
+        "jpeg": {
+          "bytes": 23740,
+          "ssim": 0.97483,
+          "psnr_db": 31.18,
+          "encode_seconds_incl_resize_and_quality_steps": 0.063,
+          "decode_seconds": 0.0031
+        },
+        "webp_matched_ssim": {
+          "quality": 86,
+          "bytes": 23356,
+          "ssim": 0.97517,
+          "encode_seconds": 0.0558,
+          "decode_seconds": 0.0063
+        },
+        "avif_matched_ssim": {
+          "quality": 62,
+          "bytes": 17757,
+          "ssim": 0.97484,
+          "encode_seconds": 0.197,
+          "decode_seconds": 0.0097
+        },
+        "webp_q80": {
+          "quality": 80,
+          "bytes": 17776,
+          "ssim": 0.96359,
+          "psnr_db": 32.13,
+          "encode_seconds": 0.053,
+          "decode_seconds": 0.0065
+        },
+        "avif_q60": {
+          "quality": 60,
+          "bytes": 16909,
+          "ssim": 0.97391,
+          "psnr_db": 32.73,
+          "encode_seconds": 0.1844,
+          "decode_seconds": 0.0076
+        }
+      },
+      {
+        "image": 3,
+        "size_px": [
+          480,
+          360
+        ],
+        "jpeg": {
+          "bytes": 25555,
+          "ssim": 0.97269,
+          "psnr_db": 30.86,
+          "encode_seconds_incl_resize_and_quality_steps": 0.0598,
+          "decode_seconds": 0.0027
+        },
+        "webp_matched_ssim": {
+          "quality": 86,
+          "bytes": 24898,
+          "ssim": 0.97299,
+          "encode_seconds": 0.0567,
+          "decode_seconds": 0.0079
+        },
+        "avif_matched_ssim": {
+          "quality": 63,
+          "bytes": 19494,
+          "ssim": 0.97352,
+          "encode_seconds": 0.2031,
+          "decode_seconds": 0.009
+        },
+        "webp_q80": {
+          "quality": 80,
+          "bytes": 19248,
+          "ssim": 0.96129,
+          "psnr_db": 31.86,
+          "encode_seconds": 0.0541,
+          "decode_seconds": 0.0078
+        },
+        "avif_q60": {
+          "quality": 60,
+          "bytes": 17980,
+          "ssim": 0.97166,
+          "psnr_db": 32.46,
+          "encode_seconds": 0.1956,
+          "decode_seconds": 0.0093
+        }
+      },
+      {
+        "image": 4,
+        "size_px": [
+          480,
+          360
+        ],
+        "jpeg": {
+          "bytes": 25983,
+          "ssim": 0.97292,
+          "psnr_db": 30.7,
+          "encode_seconds_incl_resize_and_quality_steps": 0.0642,
+          "decode_seconds": 0.003
+        },
+        "webp_matched_ssim": {
+          "quality": 86,
+          "bytes": 25422,
+          "ssim": 0.97325,
+          "encode_seconds": 0.063,
+          "decode_seconds": 0.0076
+        },
+        "avif_matched_ssim": {
+          "quality": 63,
+          "bytes": 19872,
+          "ssim": 0.97376,
+          "encode_seconds": 0.3183,
+          "decode_seconds": 0.0121
+        },
+        "webp_q80": {
+          "quality": 80,
+          "bytes": 19700,
+          "ssim": 0.96137,
+          "psnr_db": 31.7,
+          "encode_seconds": 0.073,
+          "decode_seconds": 0.0083
+        },
+        "avif_q60": {
+          "quality": 60,
+          "bytes": 18271,
+          "ssim": 0.97137,
+          "psnr_db": 32.25,
+          "encode_seconds": 0.2708,
+          "decode_seconds": 0.011
+        }
+      },
+      {
+        "image": 5,
+        "size_px": [
+          480,
+          360
+        ],
+        "jpeg": {
+          "bytes": 24233,
+          "ssim": 0.97383,
+          "psnr_db": 31.07,
+          "encode_seconds_incl_resize_and_quality_steps": 0.0729,
+          "decode_seconds": 0.004
+        },
+        "webp_matched_ssim": {
+          "quality": 86,
+          "bytes": 24040,
+          "ssim": 0.9742,
+          "encode_seconds": 0.0634,
+          "decode_seconds": 0.0096
+        },
+        "avif_matched_ssim": {
+          "quality": 62,
+          "bytes": 18195,
+          "ssim": 0.97396,
+          "encode_seconds": 0.1975,
+          "decode_seconds": 0.0088
+        },
+        "webp_q80": {
+          "quality": 80,
+          "bytes": 18212,
+          "ssim": 0.96202,
+          "psnr_db": 32.02,
+          "encode_seconds": 0.0531,
+          "decode_seconds": 0.0066
+        },
+        "avif_q60": {
+          "quality": 60,
+          "bytes": 17297,
+          "ssim": 0.97302,
+          "psnr_db": 32.59,
+          "encode_seconds": 0.1901,
+          "decode_seconds": 0.0096
+        }
+      }
+    ],
+    "preview": [
+      {
+        "image": 0,
+        "size_px": [
+          1920,
+          1440
+        ],
+        "jpeg": {
+          "bytes": 283401,
+          "ssim": 0.97732,
+          "psnr_db": 36.3,
+          "encode_seconds_incl_resize_and_quality_steps": 0.3566,
+          "decode_seconds": 0.0452
+        },
+        "webp_matched_ssim": {
+          "quality": 93,
+          "bytes": 384646,
+          "ssim": 0.97789,
+          "encode_seconds": 0.9049,
+          "decode_seconds": 0.1388
+        },
+        "avif_matched_ssim": {
+          "quality": 75,
+          "bytes": 239094,
+          "ssim": 0.97749,
+          "encode_seconds": 0.5788,
+          "decode_seconds": 0.086
+        },
+        "webp_q80": {
+          "quality": 80,
+          "bytes": 141414,
+          "ssim": 0.9592,
+          "psnr_db": 35.67,
+          "encode_seconds": 0.8843,
+          "decode_seconds": 0.1149
+        },
+        "avif_q60": {
+          "quality": 60,
+          "bytes": 143724,
+          "ssim": 0.9704,
+          "psnr_db": 36.57,
+          "encode_seconds": 0.5742,
+          "decode_seconds": 0.0661
+        }
+      },
+      {
+        "image": 1,
+        "size_px": [
+          1920,
+          1440
+        ],
+        "jpeg": {
+          "bytes": 247462,
+          "ssim": 0.97886,
+          "psnr_db": 37.2,
+          "encode_seconds_incl_resize_and_quality_steps": 0.3742,
+          "decode_seconds": 0.0435
+        },
+        "webp_matched_ssim": {
+          "quality": 93,
+          "bytes": 305524,
+          "ssim": 0.97904,
+          "encode_seconds": 0.9451,
+          "decode_seconds": 0.1184
+        },
+        "avif_matched_ssim": {
+          "quality": 75,
+          "bytes": 198943,
+          "ssim": 0.97892,
+          "encode_seconds": 0.6328,
+          "decode_seconds": 0.0615
+        },
+        "webp_q80": {
+          "quality": 80,
+          "bytes": 117222,
+          "ssim": 0.96326,
+          "psnr_db": 36.58,
+          "encode_seconds": 0.7181,
+          "decode_seconds": 0.0998
+        },
+        "avif_q60": {
+          "quality": 60,
+          "bytes": 120093,
+          "ssim": 0.97322,
+          "psnr_db": 37.45,
+          "encode_seconds": 0.4791,
+          "decode_seconds": 0.0709
+        }
+      },
+      {
+        "image": 2,
+        "size_px": [
+          1920,
+          1440
+        ],
+        "jpeg": {
+          "bytes": 250735,
+          "ssim": 0.9786,
+          "psnr_db": 37.4,
+          "encode_seconds_incl_resize_and_quality_steps": 0.3363,
+          "decode_seconds": 0.0462
+        },
+        "webp_matched_ssim": {
+          "quality": 93,
+          "bytes": 315428,
+          "ssim": 0.97914,
+          "encode_seconds": 0.9917,
+          "decode_seconds": 0.1258
+        },
+        "avif_matched_ssim": {
+          "quality": 75,
+          "bytes": 205749,
+          "ssim": 0.97867,
+          "encode_seconds": 0.7519,
+          "decode_seconds": 0.0669
+        },
+        "webp_q80": {
+          "quality": 80,
+          "bytes": 120934,
+          "ssim": 0.96257,
+          "psnr_db": 36.7,
+          "encode_seconds": 0.7165,
+          "decode_seconds": 0.1116
+        },
+        "avif_q60": {
+          "quality": 60,
+          "bytes": 123724,
+          "ssim": 0.97262,
+          "psnr_db": 37.69,
+          "encode_seconds": 0.5865,
+          "decode_seconds": 0.1076
+        }
+      },
+      {
+        "image": 3,
+        "size_px": [
+          1920,
+          1440
+        ],
+        "jpeg": {
+          "bytes": 269409,
+          "ssim": 0.97776,
+          "psnr_db": 37.05,
+          "encode_seconds_incl_resize_and_quality_steps": 0.3551,
+          "decode_seconds": 0.0599
+        },
+        "webp_matched_ssim": {
+          "quality": 93,
+          "bytes": 365230,
+          "ssim": 0.97819,
+          "encode_seconds": 1.1414,
+          "decode_seconds": 0.1327
+        },
+        "avif_matched_ssim": {
+          "quality": 75,
+          "bytes": 224115,
+          "ssim": 0.97793,
+          "encode_seconds": 0.619,
+          "decode_seconds": 0.0929
+        },
+        "webp_q80": {
+          "quality": 80,
+          "bytes": 131020,
+          "ssim": 0.96136,
+          "psnr_db": 36.4,
+          "encode_seconds": 1.0395,
+          "decode_seconds": 0.1051
+        },
+        "avif_q60": {
+          "quality": 60,
+          "bytes": 134853,
+          "ssim": 0.97123,
+          "psnr_db": 37.33,
+          "encode_seconds": 0.5795,
+          "decode_seconds": 0.0664
+        }
+      },
+      {
+        "image": 4,
+        "size_px": [
+          1920,
+          1440
+        ],
+        "jpeg": {
+          "bytes": 273373,
+          "ssim": 0.97777,
+          "psnr_db": 36.79,
+          "encode_seconds_incl_resize_and_quality_steps": 0.5058,
+          "decode_seconds": 0.0406
+        },
+        "webp_matched_ssim": {
+          "quality": 93,
+          "bytes": 372398,
+          "ssim": 0.9786,
+          "encode_seconds": 0.9384,
+          "decode_seconds": 0.126
+        },
+        "avif_matched_ssim": {
+          "quality": 75,
+          "bytes": 226841,
+          "ssim": 0.97791,
+          "encode_seconds": 0.6594,
+          "decode_seconds": 0.0724
+        },
+        "webp_q80": {
+          "quality": 80,
+          "bytes": 135562,
+          "ssim": 0.96094,
+          "psnr_db": 36.15,
+          "encode_seconds": 0.7564,
+          "decode_seconds": 0.1167
+        },
+        "avif_q60": {
+          "quality": 60,
+          "bytes": 135989,
+          "ssim": 0.97121,
+          "psnr_db": 37.08,
+          "encode_seconds": 0.5341,
+          "decode_seconds": 0.0672
+        }
+      },
+      {
+        "image": 5,
+        "size_px": [
+          1920,
+          1440
+        ],
+        "jpeg": {
+          "bytes": 259344,
+          "ssim": 0.97827,
+          "psnr_db": 37.04,
+          "encode_seconds_incl_resize_and_quality_steps": 0.3752,
+          "decode_seconds": 0.0534
+        },
+        "webp_matched_ssim": {
+          "quality": 93,
+          "bytes": 329524,
+          "ssim": 0.97931,
+          "encode_seconds": 1.3969,
+          "decode_seconds": 0.1676
+        },
+        "avif_matched_ssim": {
+          "quality": 75,
+          "bytes": 214728,
+          "ssim": 0.97834,
+          "encode_seconds": 0.9431,
+          "decode_seconds": 0.0798
+        },
+        "webp_q80": {
+          "quality": 80,
+          "bytes": 125790,
+          "ssim": 0.9617,
+          "psnr_db": 36.4,
+          "encode_seconds": 1.0967,
+          "decode_seconds": 0.1817
+        },
+        "avif_q60": {
+          "quality": 60,
+          "bytes": 129142,
+          "ssim": 0.97199,
+          "psnr_db": 37.28,
+          "encode_seconds": 1.0158,
+          "decode_seconds": 0.0944
+        }
+      }
+    ]
+  }
+}

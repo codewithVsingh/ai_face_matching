@@ -1,7 +1,20 @@
 # Progress: what has been built
 
 Status on 2026-12-14: **Phases 0-5 are done** and verified. Phases 6-7 and the open decisions are
-still to do (see the last section).
+still to do (see the last section). *Update 2026-12-15: Phase 6 and the follow-up Phase 6.5 are implemented locally and waiting for
+your review - uncommitted; see "Phase 6" and "Phase 6.5" below.*
+
+Portal usability/account update (2026-12-14): refreshed login, workspace navigation, event screens,
+tabs and shared controls; added persisted profile/password settings, membership-scoped tracked
+storage usage, and direct album sharing/password/QR actions. See [implementation and QA](portal-ui-refresh/README.md).
+Selected account/auth/access backend tests pass 49/49; portal tests pass 96/96. This does not close
+the existing accuracy, consent, removal, retention, provenance, security or phone-testing decisions.
+
+Media/dropdown follow-up (2026-12-14): shared selects now have fully styled option menus, including
+inside dialogs; the upload action reads “Upload photos.” Progressive thumbnail/preview encoding
+uses quality floors and soft byte budgets; originals remain intact. Album/folder destinations are
+snapshotted per queued file. Format/AV limitations and measurements are recorded in
+[media delivery and dropdown notes](portal-media-and-dropdowns/README.md).
 
 Goal of the project: an event photo platform where a guest opens a link or QR code, takes a selfie
 and gets back **their** photos from that event, and where photographers manage events, albums,
@@ -160,6 +173,41 @@ script of its own for the demos, so the earlier "no JavaScript" statement no lon
 no API calls, cookies or tracking. Details, checks and open items: `docs/website-eventlens-v4.md`.
 The previous editorial design is kept on branch `website/editorial-redesign-snapshot`.
 
+## Phase 6 - storage, ingestion and image processing (implemented locally; WAITING FOR OWNER REVIEW)
+
+Status 2026-12-15: built and verified **locally only**; **nothing is committed or pushed**, nothing was deployed, and
+no cloud storage (IDrive e2 / Backblaze B2) was contacted (`NOT RUN - OWNER AUTHORIZATION REQUIRED`). Verdicts, evidence and
+the open items are in `docs/phases/PHASE_06_*.md`; start with `PHASE_06_IMPLEMENTATION_REPORT.md`.
+
+- **Storage abstraction** (`backend/app/storage/`): one S3 adapter plus the old disk store, with a provider registry; every stored object
+  remembers its provider and bucket, so a changed default never strands old photos, and an unknown/disabled provider fails closed.
+- **Direct-to-storage uploads** (`/api/events/{id}/uploads...`, migration `0004`): short-lived signed URLs bound to size and type, multipart for big
+  files, server-side verification (size, SHA-256, decode, format policy) before a photo exists, idempotent and resumable, quota reservations in a
+  ledger, orphan-safe cleanup. The portal uses it automatically when the default provider supports it and keeps the old upload path otherwise.
+- **Image processing**: fenced worker leases, EXIF orientation handled, derivatives rebuilt from pixels (no EXIF, no GPS), transparent PNGs flattened,
+  stale-recipe regeneration, trash/restore/purge (purge stays manual: R1).
+- **Operations**: `afm storage cleanup|manifest|migrate|regenerate|purge-trash`, `afm usage reconcile`, `afm queue stats`, restore rehearsal,
+  benchmark, seed and cost-worksheet scripts under `backend/scripts/`.
+- **Found and fixed**: `.gitignore` had bare `storage/` and `uploads/` rules that hid the source packages `backend/app/storage/` and the
+  test folders, so `HEAD` could not be imported from a fresh clone. The rules are now anchored to the repo root; the new files show as untracked and
+  **need your review and commit**.
+- **Not done**: live IDrive e2 / B2 certification, HEIC/RAW intake (refused with an honest message), a trash screen in the portal, tus (D5), signed-link
+  revocation, real-device phone upload (D6). See `docs/phases/PHASE_06_PENDING_ITEMS.md`.
+
+## Phase 6.5 - local closure and readiness audit (implemented locally; WAITING FOR OWNER REVIEW)
+
+Status 2026-12-15: nothing committed, staged, pushed or deployed; no cloud contacted; the persistent `afm` database was **not** migrated
+(still revision 0003) and your running processes were not restarted. Start with `docs/phases/PHASE_06_5_IMPLEMENTATION_REPORT.md`.
+
+- **Safe deletion in the portal**: the Photos page now only moves photos to the trash; a **Trash** tab restores them or (owners only, by typing DELETE)
+  erases them for good. The permanent-delete API is owner-only.
+- **Repository reproducibility**: `.gitignore` anchored again; a clean copy of the proposed tree installs, migrates and passes its tests (see the test report);
+  `PHASE_06_5_GIT_CHANGE_MANIFEST.md` lists every file in proposed commit groups.
+- **Database migration**: runbook written and executed on disposable databases (1,800-photo rehearsal, backup, restore, rollback); `0004` downgrade now refuses to discard data.
+- **Performance and storage**: opt-in profiler; classic vs direct upload measured; one real defect fixed (classic upload held a workspace lock during the store write); WebP/AVIF measured, not adopted; `afm usage physical`.
+- **Recovery**: independent object backup + dump restore proven byte for byte; `afm storage adopt-orphans`; two privacy findings (restores resurrect deleted rows, backups keep deleted photos).
+- **Smaller fixes**: duplicate upload rows, event photo count no longer includes trashed photos, managed storage keys for classic uploads.
+
 ## Decisions made so far
 
 - **D2 bystanders**: photographer-mediated removal (no self-service opt-out).
@@ -173,8 +221,9 @@ The previous editorial design is kept on branch `website/editorial-redesign-snap
 
 See [`OPEN_DECISIONS.md`](OPEN_DECISIONS.md) for the reasoning on each. In short:
 
-- **Phase 6** - storage and ingestion adapters (S3-compatible storage, watched-folder uploader,
-  NAS connector design, Google Drive only if allowed) and resumable uploads (D5).
+- **Phase 6 / 6.5** - the S3-compatible storage adapter, direct/multipart resumable uploads and image-processing
+  hardening are built locally and await your review (see the Phase 6 section above); still not done: live cloud
+  certification, the watched-folder uploader, NAS connector design, Google Drive (only if allowed), tus (D5).
 - **Phase 7** - hardening and shipping: automated end-to-end suite, load tests, CI, dependency and
   secret scanning, backup/restore drill, deployment.
 - **Before launching the website** - a real contact address (`PUBLIC_CONTACT_EMAIL`), a domain, and a

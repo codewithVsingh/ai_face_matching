@@ -1,0 +1,130 @@
+{
+  "database": "afm_p65_rehearsal",
+  "assets_per_event": 300,
+  "checks": {
+    "seeded every Phase 5 table": {
+      "pass": true,
+      "detail": {}
+    },
+    "backup restores to an identical Phase 5 database": {
+      "pass": true,
+      "detail": []
+    },
+    "upgrade leaves every original column of every row unchanged": {
+      "pass": true,
+      "detail": []
+    },
+    "no Phase 6 row appeared": {
+      "pass": true
+    },
+    "every photo is 'not trashed' after the upgrade": {
+      "pass": true,
+      "detail": [
+        0,
+        0,
+        0
+      ]
+    },
+    "every old object is still routed to the local provider": {
+      "pass": true,
+      "detail": 0
+    },
+    "no quota appeared": {
+      "pass": true
+    },
+    "orientation constraint bites": {
+      "pass": true
+    },
+    "quota constraint bites": {
+      "pass": true
+    },
+    "models and migrations agree (alembic check)": {
+      "pass": true
+    },
+    "application starts and answers on the migrated database": {
+      "pass": true
+    },
+    "old photos are listed": {
+      "pass": true,
+      "detail": 300
+    },
+    "a legacy file that is missing on disk answers 404, not 500": {
+      "pass": true,
+      "detail": 404
+    },
+    "trash then restore works on a Phase 5 photo": {
+      "pass": true,
+      "detail": [
+        200,
+        200,
+        0,
+        1,
+        0
+      ]
+    },
+    "usage and activity answer": {
+      "pass": true
+    },
+    "downgrade restores the Phase 5 shape without touching original columns": {
+      "pass": true,
+      "detail": []
+    },
+    "re-upgrade is repeatable": {
+      "pass": true,
+      "detail": []
+    }
+  },
+  "seconds": {
+    "build_schema_0003": 1.124,
+    "seed_phase5_data": 1.407,
+    "pg_dump": 0.444,
+    "pg_restore": 0.857,
+    "upgrade_0003_to_0004": 0.215,
+    "application_smoke": 2.948,
+    "downgrade_0004_to_0003": 0.219,
+    "upgrade_again": 0.3
+  },
+  "seeded": {
+    "events": 6
+  },
+  "rows_before": {
+    "organization": 3,
+    "app_user": 6,
+    "membership": 6,
+    "user_session": 6,
+    "event": 6,
+    "album": 6,
+    "folder": 6,
+    "media_asset": 1800,
+    "storage_object": 5220,
+    "face_embedding": 831,
+    "access_grant": 6,
+    "processing_job": 1800,
+    "audit_event": 6,
+    "guest_session": 6,
+    "consent_record": 6,
+    "guest_match": 30,
+    "favorite": 18,
+    "deletion_tombstone": 6,
+    "export_job": 6,
+    "face_suppression": 12
+  },
+  "dump_bytes": 557663,
+  "application": {
+    "health": 200,
+    "login": 200,
+    "events_listed": 2,
+    "photos_total": 300,
+    "legacy_thumb_status": 404,
+    "usage_original_bytes": 1200000000,
+    "trash_list_before": 0,
+    "trash_status": 200,
+    "trash_list_after": 1,
+    "restore_status": 200,
+    "trash_list_restored": 0,
+    "activity": 200,
+    "uploads_active": 200,
+    "storage_status": 200
+  },
+  "verdict": "PASS"
+}
