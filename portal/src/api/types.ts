@@ -460,6 +460,36 @@ export type PreviewStarted = {
   protected: boolean
 }
 
+// ---- AI delivery (photographer only) ----
+export type DeliveryState = 'excluded' | 'waiting' | 'failed' | 'unscanned' | 'no_face' | 'no_usable' | 'partial' | 'scanned'
+export type AttentionState = Exclude<DeliveryState, 'waiting' | 'scanned'>
+export type DeliverySummary = {
+  enabled: boolean
+  event_state: string
+  readiness: { verdict: 'archived' | 'off' | 'empty' | 'scanning' | 'attention' | 'ready'; text: string; n: number }
+  photos: number
+  not_processed: number
+  states: Record<DeliveryState, number>
+  faces: number
+  models: string
+  thresholds: { match_threshold: number; people_threshold: number; min_face_px: number; min_det_score: number; max_yaw_ratio: number; min_sharpness: number }
+  guests: { searches: number; searches_with_results: number; searches_without_results: number; consents_given: number; consents_withdrawn: number }
+}
+export type AttentionItem = {
+  asset_id: string
+  original_filename: string
+  thumb_url: string
+  state: DeliveryState
+  reason: string
+  faces_detected: number | null
+  faces_indexed: number | null
+  failure_code: string | null
+  can_rescan: boolean
+  can_exclude: boolean
+}
+export type AttentionPage = { total: number; items: AttentionItem[] }
+export type RescanResult = { queued: number; skipped_waiting: number; skipped_excluded: number }
+
 // ---- people (photographer only) ----
 export type FaceRef = { id: number; asset_id: string }
 export type Person = { face_count: number; photo_count: number; faces: FaceRef[]; truncated: boolean }

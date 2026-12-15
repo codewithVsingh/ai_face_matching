@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import logging
 import re
-import time
 import uuid
 from datetime import UTC, date, datetime
 from typing import Annotated, Literal
@@ -18,7 +17,7 @@ from pydantic import (
 )
 from sqlalchemy import and_, delete, func, or_, select, update
 
-from app import exports, jobs, permissions, tombstones, watermark
+from app import delivery, exports, jobs, permissions, tombstones, watermark
 from app.audit import audit
 from app.deps import (
     OWNER_ONLY,
@@ -29,7 +28,6 @@ from app.deps import (
     event_role,
     load_event,
 )
-from app.faces.registry import DEFAULT_EMBEDDER
 from app.models import (
     UPLOAD_ACTIVE_STATES,
     AccessGrant,
@@ -554,7 +552,6 @@ def _purge_face_data(db, event_id: uuid.UUID) -> None:
 
 
 def _enqueue_indexing(db, event: Event) -> None:
-    generation = time.time_ns()  # a new generation key, so older "already done" jobs don't block
     ready = db.scalars(
         select(MediaAsset).where(
             MediaAsset.event_id == event.id,
@@ -563,9 +560,8 @@ def _enqueue_indexing(db, event: Event) -> None:
             MediaAsset.faces_excluded_at.is_(None),
         )
     )
-    for asset in ready:
-        key = jobs.index_faces_key(asset.id, DEFAULT_EMBEDDER.key, generation)
-        jobs.enqueue(db, jobs.INDEX_FACES, asset, key)
+    # a new generation key (inside enqueue_scans) so older "already done" jobs don't block
+    delivery.enqueue_scans(db, ready)
 
 
 def _set_face_search(db, event: Event, enabled: bool, actor: uuid.UUID) -> None:

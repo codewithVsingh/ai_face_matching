@@ -10,7 +10,7 @@ import EventAlbums from './pages/app/EventAlbums'
 import EventGuestPreview from './pages/app/EventGuestPreview'
 import EventHighlights from './pages/app/EventHighlights'
 import EventLayout from './pages/app/EventLayout'
-import EventPeople from './pages/app/EventPeople'
+import EventAIDelivery from './pages/app/EventAIDelivery'
 import EventPhotos from './pages/app/EventPhotos'
 import EventTrash from './pages/app/EventTrash'
 import EventSettings from './pages/app/EventSettings'
@@ -104,7 +104,7 @@ export function AppRoutes() {
           <Route path="team" element={<EventTeamPage />} />
           <Route path="activity" element={<EventActivity />} />
           <Route path="albums" element={<EventAlbums />} />
-          <Route path="people" element={<EventPeople />} />
+          <Route path="people" element={<EventAIDelivery />} />
           <Route path="sharing" element={<EventSharing />} />
           <Route path="highlights" element={<EventHighlights />} />
           <Route path="preview" element={<EventGuestPreview />} />

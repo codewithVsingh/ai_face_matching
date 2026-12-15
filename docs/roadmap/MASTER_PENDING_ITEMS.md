@@ -4,19 +4,19 @@ One backlog for everything that is unfinished, deferred or waiting for a decisio
 reports. **Each item has a future phase.** Update this file at the end of every phase instead of writing a new pending-items document.
 Severity = impact on the roadmap: **High** blocks a claim you will want to make, **Med** should be solved before real users, **Low** polish or measurement.
 
-Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (done), 11 guest portal (done), 12 AI delivery and accuracy, 14 notifications (e-mail/WhatsApp), 22 billing, 23 final certification and production, 24 website.
+Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (done), 11 guest portal (done), 12 AI delivery and accuracy (done, D1 labelling pending), 14 notifications (e-mail/WhatsApp), 22 billing, 23 final certification and production, 24 website.
 
 ## A. Waiting for the owner
 
 | ID | Item | Sev | Phase |
 |---|---|---|---|
-| D1 | Accuracy test on consented photos (thresholds are untuned) | High | 12 |
+| D1 | **Accuracy test - labelled run done (Phase 12 follow-up, 2026-12-15)**: 21 people, 210 faces. At the current threshold (about 0.36) roughly 1.4% of same-person pairs are missed and 2.9% of different-person pairs are wrongly matched; 0.40 gives 2.7% / 0.84%, 0.45 gives 6.2% / 0.18%. **Owner decision needed: keep 0.363 or raise it (proposal 0.40-0.45).** Small set, look-alike bias (P12-2) | High | owner, now |
 | D3 | Legal review of the consent notice (draft `2026-12-v1`) | High | before any commercial use; 23 |
 | D5 | Is provider multipart enough, or is tus wanted? (Phase 10 kept multipart + classic fallback; no tus, no desktop sync) | Low | 23 |
 | D6 | Selfie camera on a real phone (HTTPS or localhost) | Med | 11 |
 | D7 | Accept the provisional EventLens look, name and photos | Low | 24 |
 | D8-P7 | Backup retention period to state publicly; where the deletion register lives in production (separate/object-lock volume) and who holds its key | High | 23 |
-| P7-1 | Install ClamAV and set `AFM_MALWARE_SCAN_MODE=required` (the scanner is built but **off**, nothing is installed, so uploads are not virus-scanned) | High | 23 |
+| P7-1 | **ClamAV installed locally 2026-12-15** (docker `afm_clamav`, 127.0.0.1:3310, signatures 28212) and `AFM_MALWARE_SCAN_MODE=required` set in `.env.local`; detection verified with the EICAR test string. Still to do for production: run it as a managed service with signature updates and monitoring, and record the DB version when certifying | Med | 23 | High | 23 |
 | P6-B01/B02/B27 | Authorise live IDrive e2 / Backblaze B2 certification; choose primary/backup provider, region, retention | High | 22/23 |
 | P6-B26/R1 | Retention policy (nothing expires by itself today) | Med | with D3 |
 | P8-1 | Support e-mail address (`AFM_SUPPORT_EMAIL`); until set, Help & Support says honestly that no contact is configured | Low | 14 |
@@ -25,7 +25,7 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 
 | ID | Item | Sev | Phase |
 |---|---|---|---|
-| P9-2 | **Live Groq verification**: confirm the account is on the Free plan, then **un-park the key** (in `backend/.env.local` the key line is commented out with a `# PARKED until the Groq Free plan is confirmed` prefix; remove that prefix) and make one small synthetic request. Two unplanned generic requests were already made in Phase 09. Phase 10 set the budgets to the Free-plan limits (8/min, 80/day, 6,000 tokens/min, 150,000 tokens/day, 10/day per workspace, 2/min per user) | Med | owner, now |
+| P9-2 | **Groq un-parked 2026-12-15 on the owner's approval** (key line active in `.env.local`; one small synthetic request succeeded). The Free-plan status itself is the owner's statement; budgets stay at the Free-plan limits (8/min, 80/day, 6,000 tokens/min, 150,000 tokens/day, 10/day per workspace, 2/min per user). Two unplanned generic requests were made in Phase 09 and two small test requests on 2026-12-15 | Low | - | Med | owner, now |
 | P9-3 | Activity log category "Team" does not yet include `event.assign/unassign/update` | Low | 14 |
 | P9-4 | No bulk assignment, per-event custom roles, time-limited assignment; assignment notices are in-app only | Low | 14 |
 | P8-4 | **Invitation e-mail delivery.** Invitations are links the inviter copies; nothing is sent. Needs an e-mail provider | Med | 14 |
@@ -78,9 +78,26 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | P11-4 | PWA: icons, name and colours are placeholders; install tested only in desktop Chromium; the worker scope is `/` (it caches only hashed `/assets/` and `/icons/` files, never `/api` or pages) | Low | D6 / 24 |
 | P11-5 | Real-phone test of the guest portal, selfie camera and install is not done (D6) | Med | owner |
 | P11-6 | Highlights are limited to 60, managed by workspace writers only (not collaborators or organisers) | Low | - |
-| P11-7 | Face discovery was not exercised with real faces in the browser walkthrough (synthetic photos have none); backend discovery tests unchanged | Low | 12 |
+| P11-7 | Face discovery was not exercised with real faces in the browser walkthrough (synthetic photos have none); backend discovery tests unchanged. **Still true in Phase 12** (see P12-1) | Low | 13 |
 | P11-8 | Collaborator uploads become visible to guests as soon as they are processed (existing policy); publishing a *hidden* photo is now writer-only, but there is no "needs approval" queue for new uploads | Low | 16 |
 | P11-9 | Phase 10 follow-ups accepted by the owner: HEIC/RAW support deferred to **Phase 20**; Groq stays optional and parked (P9-2) | - | 20 |
+
+## B4. New in Phase 12 (known limits)
+
+| ID | Item | Sev | Phase |
+|---|---|---|---|
+| P12-1 | The browser walkthroughs use synthetic photos, which contain no faces, so scanned / partial / no-clear-face states and real discovery were checked only with the scripted face engine in tests, never with real faces in the browser. A walkthrough with consented real photos on a disposable database was not done (owner's pictures stay on disk) | Low | 13 / owner |
+| P12-2 | **Labelled accuracy is a small, biased sample**: 21 people / 210 faces, labelled from automatic groups (so same-person misses are under-counted) and nothing from large-scale photos below 80 px (so the `min_face_px` comparison is empty); thresholds (`match_threshold` 0.363, `people_threshold` 0.45, quality gate) stay unchanged until you decide. Findings to review once labelled: head-turn and low-confidence rules drop more faces than the size rule; only 48% of faces were kept in the densest event | High | owner |
+| P12-3 | 371 HEIC files (87% of one event folder) and one video were not evaluated; HEIC is not supported until Phase 20 | Med | 20 |
+| P12-4 | Thresholds are shown read-only in AI Delivery; there is no per-event tuning and none is planned until D1 is labelled | Low | after D1 |
+| P12-5 | No automatic re-scan when the model or quality gate changes (the photographer uses "Re-scan everything"); the cap is 2,000 photos per request | Low | 20 |
+| P12-6 | Excluding from face matching is one photo at a time on the AI Delivery page (the Photo Drive remains the place for bulk work); guest delivery totals cover the whole event, with no date range or per-link breakdown | Low | 18 |
+| P12-7 | The "many searches found nothing" hint is advisory (fixed 40% rule), not a measured quality alarm | Low | 18 |
+| P12-8 | Evaluation scripts are run by hand; their outputs (`data/eval/`) contain embeddings and file paths of real people's photos and are gitignored: keep them on this PC | Med | owner |
+
+## C-3. Closed in Phase 12
+
+- AI Delivery control center (overview, needs attention, re-scan, exclude, guest-result totals, thresholds shown read-only), delivery endpoints, shared scan queueing, offline evaluation tooling and the first unlabelled yield measurement. No migration (`afm` stays at 0009).
 
 ## C-2. Closed in Phase 11
 

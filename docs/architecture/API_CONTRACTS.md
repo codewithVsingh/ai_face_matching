@@ -177,3 +177,15 @@ Groq budgets (Free-plan limits, all `AFM_AI_*` config): application 8 requests/m
 **Photographer**: `GET/POST /api/events/{id}/highlights`, `POST .../highlights/remove`, `PUT .../highlights/order` (workspace writers only; list items carry `visible_to_guests` and a reason; max 60). `POST /api/events/{id}/guest-preview` (needs `sharing.manage`, event active; body `grant_id?`, `album_id?`, `can_download`, `download_quality`; sets the guest cookie and returns `{path, expires_at, ...}`, never a secret). `GET /api/events/{id}/assets` accepts `highlight=true`; assets carry `highlighted`; drive summary carries `highlights`.
 
 **Authorisation change**: bulk `unhide` (`POST /api/events/{id}/assets/bulk`) and `PATCH /api/assets/{id}` with `hidden:false` now require a workspace writer (owner, admin, photographer); collaborators can still hide.
+
+## Phase 12 changes (AI delivery)
+
+All three need a workspace writer (owner, admin, photographer); collaborators, organisers and other workspaces get 404.
+
+| Endpoint | Notes |
+|---|---|
+| `GET /api/events/{id}/ai-delivery` | `{enabled, event_state, readiness {verdict: archived\|off\|empty\|scanning\|attention\|ready, text, n}, photos, not_processed, states {scanned, waiting, partial, no_usable, no_face, failed, unscanned, excluded}, faces, models, thresholds {match_threshold, people_threshold, min_face_px, min_det_score, max_yaw_ratio, min_sharpness}, guests {searches, searches_with_results, searches_without_results, consents_given, consents_withdrawn}}`. Counts cover ready, non-trashed photos; each photo is in exactly one state. Thresholds are read-only. Guest totals are counts only and exclude preview sessions |
+| `GET /api/events/{id}/ai-delivery/attention?state=&offset=&limit=` | `{total, items[{asset_id, original_filename, thumb_url, state, reason, faces_detected, faces_indexed, failure_code, can_rescan, can_exclude}]}`; `state` is one of failed, unscanned, no_face, no_usable, partial, excluded (omitted = all of them); empty when face search is off or the event is archived |
+| `POST /api/events/{id}/ai-delivery/rescan` `{scope?: failed\|unscanned\|needs_attention\|all, asset_ids?}` | 202 `{queued, skipped_waiting, skipped_excluded}`; fresh job key per call; photos already waiting or excluded are skipped; 409 when archived or face search is off; 422 `too_many` above 2,000; audited `event.ai.rescan` |
+
+Excluding a photo from face matching reuses `PATCH /api/assets/{id}` `{faces_excluded: true}` (unchanged).

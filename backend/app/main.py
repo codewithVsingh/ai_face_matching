@@ -11,6 +11,7 @@ from app.api import (
     account_settings,
     activity,
     ai,
+    ai_delivery,
     albums,
     assets,
     auth,
@@ -99,6 +100,7 @@ app.include_router(guest.router)
 app.include_router(guest_exports.router)
 app.include_router(event_exports.router)
 app.include_router(people.router)
+app.include_router(ai_delivery.router)
 app.include_router(activity.router)
 app.include_router(workspaces.router)
 app.include_router(workspaces.public_router)

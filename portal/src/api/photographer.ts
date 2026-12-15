@@ -1,5 +1,9 @@
 import { api } from './http'
 import type {
+  AttentionPage,
+  AttentionState,
+  DeliverySummary,
+  RescanResult,
   AccountType,
   AccountUsage,
   ActivityCategory,
@@ -217,6 +221,16 @@ export const eventExports = {
   create: (eventId: string, b: { quality: DownloadQuality; album_id?: string | null }) =>
     api<ExportItem>(`/api/events/${eventId}/exports`, { method: 'POST', json: b }),
   remove: (eventId: string, id: string) => api(`/api/events/${eventId}/exports/${id}`, { method: 'DELETE' }),
+}
+
+export const aiDelivery = {
+  summary: (eventId: string) => api<DeliverySummary>(`/api/events/${eventId}/ai-delivery`),
+  attention: (eventId: string, state: AttentionState | '', offset: number, limit = 48) =>
+    api<AttentionPage>(
+      `/api/events/${eventId}/ai-delivery/attention?${new URLSearchParams({ ...(state ? { state } : {}), offset: String(offset), limit: String(limit) })}`,
+    ),
+  rescan: (eventId: string, body: { scope?: 'failed' | 'unscanned' | 'needs_attention' | 'all'; asset_ids?: string[] }) =>
+    api<RescanResult>(`/api/events/${eventId}/ai-delivery/rescan`, { method: 'POST', json: body }),
 }
 
 export const peopleApi = {
