@@ -7,6 +7,9 @@ cannot attach a photo of one event to an album of another.
 Phase 3 adds: guest_session, consent_record, guest_match, favorite.
 Phase 5 adds: deletion_tombstone, export_job, face_suppression, event.watermark_text, access_grant.download_quality,
 media_asset.faces_excluded_at.
+Phase 6 adds: upload_session, usage_ledger, storage_migration(+_item); organization.storage_quota_bytes;
+storage_object.bucket/version_id/etag/checksum_source/recipe; media_asset trash + allow-listed metadata;
+processing_job lease_token/failure_code/timings; export_job.storage_backend.
 """
 
 from __future__ import annotations
@@ -33,6 +36,28 @@ EXPORT_STATES = ("queued", "running", "ready", "failed", "expired")
 EXPORT_SCOPES = ("all", "matches", "favorites", "event")
 MAX_WATERMARK_CHARS = 60
 MAX_FOLDER_DEPTH = 64
+UPLOAD_STATES = (
+    "created",
+    "uploading",
+    "finalizing",
+    "verified",
+    "rejected",
+    "canceled",
+    "expired",
+)
+UPLOAD_ACTIVE_STATES = ("created", "uploading", "finalizing")  # these hold a quota reservation
+UPLOAD_MODES = ("single", "multipart")
+LEDGER_ENTRIES = ("reserve", "commit", "release")
+MIGRATION_STATES = ("planned", "running", "verified", "cutover", "rolled_back", "failed")
+MIGRATION_ITEM_STATES = (
+    "pending",
+    "copied",
+    "verified",
+    "switched",
+    "rolled_back",
+    "failed",
+    "skipped",
+)
 
 
 def _in(col: str, values: tuple[str, ...]) -> str:
@@ -51,8 +76,17 @@ class Organization(Base):
     __tablename__ = "organization"
     id: Mapped[uuid.UUID] = pk()
     name: Mapped[str] = mapped_column(sa.Text)
+    # Phase 6: cap on ORIGINAL bytes (plus bytes reserved by pending uploads). NULL = the
+    # AFM_DEFAULT_ORG_QUOTA_BYTES default, which itself defaults to "no limit".
+    storage_quota_bytes: Mapped[int | None] = mapped_column(sa.BigInteger)
     created_at: Mapped[datetime] = created()
-    __table_args__ = (CheckConstraint("length(trim(name)) > 0", name="name_not_blank"),)
+    __table_args__ = (
+        CheckConstraint("length(trim(name)) > 0", name="name_not_blank"),
+        CheckConstraint(
+            "storage_quota_bytes IS NULL OR storage_quota_bytes >= 0",
+            name="storage_quota_non_negative",
+        ),
+    )
 
 
 class User(Base):
@@ -195,6 +229,21 @@ class MediaAsset(Base):
     uploaded_by: Mapped[uuid.UUID | None] = mapped_column(
         sa.ForeignKey("app_user.id", ondelete="SET NULL")
     )
+    # Phase 6 trash: a trashed photo is also hidden from every guest view (hidden_by_trash), is not
+    # processed, and is physically removed only by an explicit purge (or an opt-in retention sweep).
+    deleted_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    deleted_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("app_user.id", ondelete="SET NULL")
+    )
+    hidden_by_trash: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("false"))
+    # allow-listed metadata only (no GPS, serials, comments, owner names); NULL = unknown
+    camera_make: Mapped[str | None] = mapped_column(sa.Text)
+    camera_model: Mapped[str | None] = mapped_column(sa.Text)
+    exif_orientation: Mapped[int | None] = mapped_column(sa.SmallInteger)
+    image_format: Mapped[str | None] = mapped_column(sa.Text)
+    failure_code: Mapped[str | None] = mapped_column(
+        sa.Text
+    )  # stable, safe code (see app.imagepolicy)
     created_at: Mapped[datetime] = created()
     __table_args__ = (
         ForeignKeyConstraint(
@@ -215,7 +264,17 @@ class MediaAsset(Base):
         CheckConstraint(_in("status", ASSET_STATUSES), name="status_valid"),
         CheckConstraint("folder_id IS NULL OR album_id IS NOT NULL", name="folder_needs_album"),
         CheckConstraint("byte_size > 0", name="byte_size_positive"),
+        CheckConstraint(
+            "exif_orientation IS NULL OR exif_orientation BETWEEN 1 AND 8",
+            name="exif_orientation_valid",
+        ),
         Index("ix_media_asset_event_id_created_at", "event_id", "created_at"),
+        Index(
+            "ix_media_asset_event_id_deleted_at",
+            "event_id",
+            "deleted_at",
+            postgresql_where=text("deleted_at IS NOT NULL"),
+        ),
     )
 
 
@@ -232,6 +291,15 @@ class StorageObject(Base):
     content_type: Mapped[str] = mapped_column(sa.Text)
     byte_size: Mapped[int] = mapped_column(sa.BigInteger)
     sha256: Mapped[str] = mapped_column(sa.Text)
+    # Phase 6: where exactly the bytes live and how they were verified. `backend` is a provider id
+    # in the storage registry; `bucket` pins the bucket so a re-pointed provider cannot serve it.
+    bucket: Mapped[str | None] = mapped_column(sa.Text)
+    version_id: Mapped[str | None] = mapped_column(sa.Text)
+    etag: Mapped[str | None] = mapped_column(sa.Text)  # opaque; NOT a content digest
+    checksum_source: Mapped[str | None] = mapped_column(sa.Text)  # e.g. "server_stream_sha256"
+    recipe: Mapped[str | None] = mapped_column(
+        sa.Text
+    )  # derivatives: the recipe version that made it
     created_at: Mapped[datetime] = created()
     __table_args__ = (
         ForeignKeyConstraint(
@@ -335,6 +403,12 @@ class ProcessingJob(Base):
     leased_by: Mapped[str | None] = mapped_column(sa.Text)
     lease_expires_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     last_error: Mapped[str | None] = mapped_column(sa.Text)
+    # Phase 6: a fresh token per lease, checked again before the worker commits, so a worker whose
+    # lease expired (and was re-claimed) can never commit over the new holder.
+    lease_token: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid)
+    failure_code: Mapped[str | None] = mapped_column(sa.Text)
+    started_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     created_at: Mapped[datetime] = created()
     updated_at: Mapped[datetime] = created()
     __table_args__ = (
@@ -521,6 +595,7 @@ class ExportJob(Base):
     file_count: Mapped[int] = mapped_column(sa.Integer, server_default=text("0"))
     byte_size: Mapped[int | None] = mapped_column(sa.BigInteger)
     storage_key: Mapped[str | None] = mapped_column(sa.Text)
+    storage_backend: Mapped[str | None] = mapped_column(sa.Text)  # NULL = "local" (pre-Phase 6)
     error: Mapped[str | None] = mapped_column(sa.Text)
     created_at: Mapped[datetime] = created()
     finished_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
@@ -568,4 +643,149 @@ class FaceSuppression(Base):
         ),
         CheckConstraint("box_w > 0 AND box_h > 0", name="box_positive"),
         Index("ix_face_suppression_asset_id", "asset_id"),
+    )
+
+
+class UploadSession(Base):
+    """One browser upload of one file into private STAGING storage, before anything is committed.
+
+    Direct uploads never write a canonical key: the browser can only reach `staging_key`, through
+    URLs that are signed for exact length and type. Finalization (server side) verifies the staged
+    bytes, copies them to a server-only canonical key and only then creates the asset. The bytes the
+    session may use are RESERVED against the workspace quota until it is verified, canceled or expires.
+    """
+
+    __tablename__ = "upload_session"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    event_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("app_user.id", ondelete="SET NULL")
+    )
+    album_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid)
+    folder_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid)
+    # normalised "A/B" folder hint from a browser folder import; the server maps it to real folders
+    folder_path: Mapped[str | None] = mapped_column(sa.Text)
+    idempotency_key: Mapped[str] = mapped_column(sa.Text)
+    request_hash: Mapped[str] = mapped_column(sa.Text)  # same key + other payload = rejected
+    display_filename: Mapped[str] = mapped_column(sa.Text)  # display only, never a path
+    declared_size: Mapped[int] = mapped_column(sa.BigInteger)
+    declared_content_type: Mapped[str] = mapped_column(sa.Text)
+    declared_sha256: Mapped[str | None] = mapped_column(sa.Text)  # client hint, never trusted
+    mode: Mapped[str] = mapped_column(sa.Text)
+    provider: Mapped[str] = mapped_column(sa.Text)
+    bucket: Mapped[str | None] = mapped_column(sa.Text)
+    staging_key: Mapped[str] = mapped_column(sa.Text)
+    upload_id: Mapped[str | None] = mapped_column(sa.Text)  # multipart upload id (server-known)
+    part_size: Mapped[int | None] = mapped_column(sa.Integer)
+    part_count: Mapped[int | None] = mapped_column(sa.Integer)
+    state: Mapped[str] = mapped_column(sa.Text, server_default="created")
+    reserved_bytes: Mapped[int] = mapped_column(sa.BigInteger, server_default=text("0"))
+    failure_code: Mapped[str | None] = mapped_column(sa.Text)
+    asset_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid)
+    duplicate_of: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid)
+    expires_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))
+    created_at: Mapped[datetime] = created()
+    updated_at: Mapped[datetime] = created()
+    finalized_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["event_id", "org_id"], ["event.id", "event.org_id"], ondelete="CASCADE"
+        ),
+        ForeignKeyConstraint(["asset_id"], ["media_asset.id"], ondelete="SET NULL"),
+        UniqueConstraint("staging_key"),
+        UniqueConstraint(
+            "event_id", "created_by", "idempotency_key", name="uq_upload_session_idempotency"
+        ),
+        CheckConstraint(_in("state", UPLOAD_STATES), name="state_valid"),
+        CheckConstraint(_in("mode", UPLOAD_MODES), name="mode_valid"),
+        CheckConstraint("declared_size > 0", name="declared_size_positive"),
+        CheckConstraint("reserved_bytes >= 0", name="reserved_non_negative"),
+        # a settled session holds no reservation: the database keeps the books honest
+        CheckConstraint(
+            f"state IN ({', '.join(repr(v) for v in UPLOAD_ACTIVE_STATES)}) OR reserved_bytes = 0",
+            name="settled_holds_no_reservation",
+        ),
+        CheckConstraint(
+            "mode <> 'multipart' OR (part_size IS NOT NULL AND part_count IS NOT NULL)",
+            name="multipart_has_parts",
+        ),
+        Index("ix_upload_session_state_expires_at", "state", "expires_at"),
+        Index("ix_upload_session_event_id_created_at", "event_id", "created_at"),
+        Index("ix_upload_session_org_id_state", "org_id", "state"),
+    )
+
+
+class UsageLedger(Base):
+    """Append-only audit of quota movements. (session, entry) is unique, so a retry or a lost
+    response can never reserve, commit or release the same upload twice. The live numbers are
+    computed from real rows (see app.usage); the ledger lets `reconcile` prove they agree."""
+
+    __tablename__ = "usage_ledger"
+    id: Mapped[int] = mapped_column(sa.BigInteger, sa.Identity(), primary_key=True)
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("organization.id", ondelete="CASCADE"))
+    event_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid)
+    session_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("upload_session.id", ondelete="SET NULL")
+    )
+    entry: Mapped[str] = mapped_column(sa.Text)
+    bytes: Mapped[int] = mapped_column(sa.BigInteger)
+    reason: Mapped[str] = mapped_column(sa.Text)
+    created_at: Mapped[datetime] = created()
+    __table_args__ = (
+        UniqueConstraint("session_id", "entry", name="uq_usage_ledger_session_entry"),
+        CheckConstraint(_in("entry", LEDGER_ENTRIES), name="entry_valid"),
+        CheckConstraint("bytes >= 0", name="bytes_non_negative"),
+        Index("ix_usage_ledger_org_id_created_at", "org_id", "created_at"),
+    )
+
+
+class StorageMigration(Base):
+    """A planned/running move of stored objects from one provider to another, with checkpoints.
+    Nothing is switched until every object is copied AND its digest verified; the source is never
+    deleted by a migration."""
+
+    __tablename__ = "storage_migration"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("organization.id", ondelete="CASCADE"))
+    event_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid)  # NULL = the whole workspace
+    source_backend: Mapped[str] = mapped_column(sa.Text)
+    dest_backend: Mapped[str] = mapped_column(sa.Text)
+    state: Mapped[str] = mapped_column(sa.Text, server_default="planned")
+    object_count: Mapped[int] = mapped_column(sa.Integer, server_default=text("0"))
+    byte_count: Mapped[int] = mapped_column(sa.BigInteger, server_default=text("0"))
+    created_at: Mapped[datetime] = created()
+    updated_at: Mapped[datetime] = created()
+    __table_args__ = (
+        CheckConstraint(_in("state", MIGRATION_STATES), name="state_valid"),
+        CheckConstraint("source_backend <> dest_backend", name="different_providers"),
+        Index("ix_storage_migration_org_id", "org_id"),
+    )
+
+
+class StorageMigrationItem(Base):
+    __tablename__ = "storage_migration_item"
+    id: Mapped[int] = mapped_column(sa.BigInteger, sa.Identity(), primary_key=True)
+    migration_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("storage_migration.id", ondelete="CASCADE")
+    )
+    storage_object_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("storage_object.id", ondelete="SET NULL")
+    )
+    src_backend: Mapped[str] = mapped_column(sa.Text)
+    src_key: Mapped[str] = mapped_column(sa.Text)
+    src_bucket: Mapped[str | None] = mapped_column(sa.Text)
+    dst_key: Mapped[str] = mapped_column(sa.Text)
+    expected_sha256: Mapped[str] = mapped_column(sa.Text)
+    expected_bytes: Mapped[int] = mapped_column(sa.BigInteger)
+    state: Mapped[str] = mapped_column(sa.Text, server_default="pending")
+    attempts: Mapped[int] = mapped_column(sa.Integer, server_default=text("0"))
+    error: Mapped[str | None] = mapped_column(sa.Text)
+    updated_at: Mapped[datetime] = created()
+    __table_args__ = (
+        UniqueConstraint(
+            "migration_id", "storage_object_id", name="uq_storage_migration_item_object"
+        ),
+        CheckConstraint(_in("state", MIGRATION_ITEM_STATES), name="state_valid"),
+        Index("ix_storage_migration_item_migration_id_state", "migration_id", "state"),
     )

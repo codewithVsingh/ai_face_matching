@@ -5,6 +5,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.api import (
+    account,
     activity,
     albums,
     assets,
@@ -15,15 +16,18 @@ from app.api import (
     guest,
     guest_exports,
     people,
+    uploads,
 )
 from app.db import get_db
 
 app = FastAPI(title="AI Face Matching - Event Photo Platform", version="0.3.0")
 
 app.include_router(auth.router)
+app.include_router(account.router)
 app.include_router(events.router)
 app.include_router(albums.router)
 app.include_router(assets.router)
+app.include_router(uploads.router)
 app.include_router(grants.router)
 app.include_router(guest.router)
 app.include_router(guest_exports.router)

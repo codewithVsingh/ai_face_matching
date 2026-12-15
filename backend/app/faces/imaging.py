@@ -16,6 +16,18 @@ class ImageRejected(ValueError):
     """The input is not an image we are willing to process."""
 
 
+def _flatten(im: Image.Image) -> Image.Image:
+    """RGB for processing. A transparent PNG/WebP is placed on WHITE: a plain convert('RGB') would
+    drop the alpha channel and turn every transparent pixel into black (or whatever colour hides
+    under it), which makes a logo or screenshot look broken."""
+    has_alpha = im.mode in ("RGBA", "LA", "PA") or (im.mode == "P" and "transparency" in im.info)
+    if not has_alpha:
+        return im.convert("RGB")
+    rgba = im.convert("RGBA")
+    background = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+    return Image.alpha_composite(background, rgba).convert("RGB")
+
+
 def load_pil(source: str | Path | bytes) -> Image.Image:
     """Decode to an upright RGB PIL image (EXIF orientation applied, metadata not carried over)."""
     try:
@@ -25,7 +37,7 @@ def load_pil(source: str | Path | bytes) -> Image.Image:
             if w * h > MAX_PIXELS:
                 raise ImageRejected(f"image too large: {w}x{h}")
             icc = im.info.get("icc_profile")
-            rgb = ImageOps.exif_transpose(im).convert("RGB")
+            rgb = _flatten(ImageOps.exif_transpose(im))
             rgb.load()
     except ImageRejected:
         raise

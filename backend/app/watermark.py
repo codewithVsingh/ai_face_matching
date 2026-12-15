@@ -15,6 +15,8 @@ from collections import OrderedDict
 
 from PIL import Image, ImageDraw, ImageFont
 
+from app.config import get_settings
+from app.media import make_derivative
 from app.models import MAX_WATERMARK_CHARS
 
 # Characters the built-in font can draw: Latin letters with accents, digits, common punctuation
@@ -51,7 +53,7 @@ def _tile(text: str, font_px: int) -> Image.Image:
     return layer.rotate(28, expand=True, resample=Image.Resampling.BICUBIC)
 
 
-def apply_watermark(jpeg: bytes, text: str, *, quality: int = 85) -> bytes:
+def apply_watermark(jpeg: bytes, text: str, *, quality: int | None = None) -> bytes:
     """The picture with `text` repeated diagonally across it (JPEG in, JPEG out, profile kept)."""
     with Image.open(io.BytesIO(jpeg)) as im:
         icc = im.info.get("icc_profile")
@@ -68,9 +70,21 @@ def apply_watermark(jpeg: bytes, text: str, *, quality: int = 85) -> bytes:
                 tile, dest=(max(x, 0), max(y, 0)), source=(max(-x, 0), max(-y, 0))
             )
     out = Image.alpha_composite(base, overlay).convert("RGB")
-    buf = io.BytesIO()
-    out.save(buf, "JPEG", quality=quality, optimize=True, **({"icc_profile": icc} if icc else {}))
-    return buf.getvalue()
+    if icc:
+        out.info["icc_profile"] = icc
+    settings = get_settings()
+    thumbnail = max(width, height) <= settings.thumb_px
+    return make_derivative(
+        out,
+        max(width, height),
+        quality
+        if quality is not None
+        else settings.thumb_quality
+        if thumbnail
+        else settings.preview_quality,
+        target_bytes=settings.thumb_target_bytes if thumbnail else settings.preview_target_bytes,
+        min_quality=70 if thumbnail else 72,
+    )
 
 
 class _Cache:

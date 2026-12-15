@@ -28,10 +28,10 @@ from pydantic import BaseModel
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 
-from app import jobs, tombstones
+from app import jobs, profiling, storageops, tombstones, usage
 from app.audit import audit
 from app.config import get_settings
-from app.deps import CurrentUser, DbSession, load_asset, load_event
+from app.deps import OWNER_ONLY, CurrentUser, DbSession, load_asset, load_event
 from app.faces.registry import DEFAULT_EMBEDDER
 from app.media import sniff_image_type
 from app.models import (
@@ -41,10 +41,19 @@ from app.models import (
     Folder,
     GuestMatch,
     MediaAsset,
+    Organization,
     StorageObject,
 )
 from app.storage import get_storage
-from app.storage.base import EXT_FOR_TYPE, StorageAdapter, object_key
+from app.storage.base import (
+    EXT_FOR_TYPE,
+    ProviderUnavailable,
+    StorageAdapter,
+    UnsupportedCapability,
+    canonical_key,
+    object_key,
+)
+from app.storage.registry import resolve_obj
 
 log = logging.getLogger("afm.assets")
 router = APIRouter(prefix="/api", tags=["assets"])
@@ -75,6 +84,11 @@ class AssetOut(BaseModel):
     thumb_url: str
     preview_url: str
     duplicate: bool = False
+    failure_code: str | None = None
+    deleted: bool = False
+    image_format: str | None = None
+    camera_make: str | None = None
+    camera_model: str | None = None
 
 
 class AssetPage(BaseModel):
@@ -104,6 +118,11 @@ def _out(a: MediaAsset, duplicate: bool = False) -> AssetOut:
         thumb_url=f"/api/assets/{a.id}/thumb",
         preview_url=f"/api/assets/{a.id}/preview",
         duplicate=duplicate,
+        failure_code=a.failure_code,
+        deleted=a.deleted_at is not None,
+        image_format=a.image_format,
+        camera_make=a.camera_make,
+        camera_model=a.camera_model,
     )
 
 
@@ -134,7 +153,7 @@ def file_response(
     storage: StorageAdapter, obj: StorageObject, extra_headers: dict[str, str] | None = None
 ) -> StreamingResponse:
     """Stream a stored object with the headers every private image response needs."""
-    f = storage.open(obj.key)
+    f = resolve_obj(storage, obj).open(obj.key)
 
     def stream():
         try:
@@ -164,6 +183,45 @@ def upload_asset(
     album_id: Annotated[uuid.UUID | None, Form()] = None,
     folder_id: Annotated[uuid.UUID | None, Form()] = None,
 ) -> AssetOut:
+    with profiling.record("classic_upload"):
+        return _upload_asset(event_id, response, user, db, storage, file, album_id, folder_id)
+
+
+def _quota_shortfall(db: DbSession, org_id: uuid.UUID, size: int, *, lock: bool) -> int | None:
+    """None when `size` more bytes fit in the workspace quota, else the bytes still available.
+
+    `lock=True` takes the per-workspace row lock (held until the caller's transaction ends), which is what
+    makes the answer authoritative against concurrent classic and direct uploads."""
+    org = usage.lock_org(db, org_id) if lock else db.get(Organization, org_id)
+    quota = usage.quota_for(org) if org is not None else None
+    if quota is None:
+        return None
+    used = usage.committed_original_bytes(db, org_id) + usage.reserved_bytes(db, org_id)
+    return None if used + size <= quota else max(quota - used, 0)
+
+
+def _quota_exceeded(available: int) -> HTTPException:
+    return HTTPException(
+        status.HTTP_413_CONTENT_TOO_LARGE,
+        {
+            "code": "quota_exceeded",
+            "message": "Not enough storage left in this workspace for this file.",
+            "available_bytes": available,
+        },
+    )
+
+
+def _upload_asset(
+    event_id: uuid.UUID,
+    response: Response,
+    user: CurrentUser,
+    db: DbSession,
+    storage: StorageAdapter,
+    file: UploadFile,
+    album_id: uuid.UUID | None,
+    folder_id: uuid.UUID | None,
+) -> AssetOut:
+    lap = profiling.lap()
     event = load_event(db, user, event_id)
     if event.state != "active":
         raise HTTPException(status.HTTP_409_CONFLICT, "Event is archived")
@@ -177,6 +235,7 @@ def upload_asset(
         select(Folder.id).where(Folder.id == folder_id, Folder.album_id == album_id)
     ):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Folder not found")
+    lap = profiling.lap_to("authorize_event_db", lap)
 
     settings = get_settings()
     # 1. stream to a temp file, hashing and enforcing the size cap as bytes arrive
@@ -196,7 +255,8 @@ def upload_asset(
                 size += len(chunk)
                 if size > settings.max_upload_bytes:
                     raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "File too large")
-                sha.update(chunk)
+                with profiling.stage("sha256"):
+                    sha.update(chunk)
                 out.write(chunk)
         if size == 0:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "Empty file")
@@ -204,21 +264,54 @@ def upload_asset(
         tmp.unlink(missing_ok=True)
         raise
     digest = sha.hexdigest()
+    profiling.count("scratch_bytes", size)
+    lap = profiling.lap_to("receive_and_scratch_write_incl_sha256", lap)
 
     # 2. exact duplicate inside this event: return the existing asset, store nothing new
     existing = db.scalar(
         select(MediaAsset).where(MediaAsset.event_id == event.id, MediaAsset.sha256 == digest)
     )
+    lap = profiling.lap_to("duplicate_check_db", lap)
     if existing:
         tmp.unlink(missing_ok=True)
         response.status_code = status.HTTP_200_OK
         return _out(existing, duplicate=True)
 
+    # 2b. workspace quota (originals + bytes reserved by direct uploads). The check that matters runs
+    #     under the per-workspace lock the direct-upload sessions use, so the two paths cannot
+    #     oversubscribe, but it runs TWICE (Phase 6.5): once now so an obviously too-big file is refused
+    #     before any storage write, and once more, authoritatively, right before the rows are committed.
+    #     The lock is NOT held across the storage write: measured with an object store, holding it
+    #     there serialized every upload of a workspace behind the slowest PUT (docs/phases/
+    #     PHASE_06_5_PERFORMANCE_REPORT.md). A file that no longer fits at the second check is removed
+    #     again, so nothing is charged and nothing is left behind.
+    org_id = event.org_id
+    short = _quota_shortfall(db, org_id, size, lock=False)
+    if short is not None:
+        tmp.unlink(missing_ok=True)
+        raise _quota_exceeded(short)
+    db.rollback()  # no lock and no idle connection while the object is written
+    lap = profiling.lap_to("quota_precheck_db", lap)
+
     # 3. commit the immutable original, then the rows + job in ONE transaction
     asset_id = uuid.uuid4()
-    key = object_key(event.org_id, event.id, asset_id, "original", EXT_FOR_TYPE[content_type])
+    # The legacy local disk keeps its readable layout; every object-storage provider gets the managed
+    # `v1/<org>/<event>/<asset>/original/<token>` key (the same as a direct upload), so cleanup and
+    # migration treat classic and direct uploads alike (Phase 6.5, P6-B19).
+    key = (
+        object_key(event.org_id, event.id, asset_id, "original", EXT_FOR_TYPE[content_type])
+        if storage.name == "local"
+        else canonical_key(event.org_id, event.id, asset_id, "original")
+    )
     storage.put_file(key, tmp)
+    lap = profiling.lap_to("original_put", lap)
     try:
+        # authoritative quota check, under the workspace lock, in the same transaction as the rows
+        short = _quota_shortfall(db, org_id, size, lock=True)
+        if (
+            short is not None
+        ):  # lost a race for the last bytes: the handler below removes the object
+            raise _quota_exceeded(short)
         asset = MediaAsset(
             id=asset_id,
             org_id=event.org_id,
@@ -239,10 +332,12 @@ def upload_asset(
                 asset_id=asset_id,
                 kind="original",
                 backend=storage.name,
+                bucket=getattr(storage, "bucket", None),
                 key=key,
                 content_type=content_type,
                 byte_size=size,
                 sha256=digest,
+                checksum_source="server_stream_sha256",
             )
         )
         jobs.enqueue(db, jobs.PROCESS_ASSET, asset, jobs.process_asset_key(asset_id))
@@ -257,6 +352,7 @@ def upload_asset(
             bytes=size,
         )
         db.commit()
+        profiling.lap_to("db_rows_and_commit", lap)
     except IntegrityError:
         db.rollback()
         storage.delete(key)
@@ -283,11 +379,13 @@ def list_assets(
     album_id: uuid.UUID | None = None,
     folder_id: uuid.UUID | None = None,
     asset_status: Annotated[str | None, Query(alias="status")] = None,
+    trash: Annotated[bool, Query()] = False,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> AssetPage:
     event = load_event(db, user, event_id)
     where = [MediaAsset.event_id == event.id]
+    where.append(MediaAsset.deleted_at.is_not(None) if trash else MediaAsset.deleted_at.is_(None))
     if album_id:
         where.append(MediaAsset.album_id == album_id)
     if folder_id:
@@ -326,6 +424,10 @@ def patch_asset(
 ) -> AssetOut:
     """Hide/restore a photo for guests, and/or file it into an album and folder."""
     asset = load_asset(db, user, asset_id)
+    if asset.deleted_at is not None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "This photo is in the trash. Restore it first."
+        )
     sent = body.model_fields_set & {"hidden", "album_id", "folder_id", "faces_excluded"}
     if not sent:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Nothing to change")
@@ -426,7 +528,13 @@ def get_asset_file(
     obj = db.scalar(
         select(StorageObject).where(StorageObject.asset_id == asset.id, StorageObject.kind == kind)
     )
-    if obj is None or not storage.exists(obj.key):
+    if obj is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "File not available (still processing?)")
+    try:
+        present = resolve_obj(storage, obj).exists(obj.key)
+    except ProviderUnavailable:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Storage is unavailable") from None
+    if not present:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "File not available (still processing?)")
     headers: dict[str, str] = {}
     if kind == "original":
@@ -438,30 +546,173 @@ def get_asset_file(
 
 @router.delete("/assets/{asset_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_asset(asset_id: uuid.UUID, user: CurrentUser, db: DbSession, storage: Storage) -> None:
+    """Permanent deletion (also what emptying the trash does). **Workspace owners only**: a
+    photographer can trash and restore, but cannot destroy an original (Phase 6.5; a non-owner gets
+    the same 404 as for an unknown id). The deletion manifest is written in the SAME transaction as
+    the delete: whatever happens next, the stored files are remembered until they are really gone."""
+    asset = load_asset(db, user, asset_id, OWNER_ONLY)
+    tombstone_id = storageops.purge_asset(db, asset, actor=user.id)
+    db.commit()
+    tombstones.run_and_commit(db, storage, [tombstone_id])
+
+
+# ---- trash / restore / retry / signed link (Phase 6) -------------------------------------------
+@router.post("/assets/{asset_id}/trash", response_model=AssetOut)
+def trash_asset(asset_id: uuid.UUID, user: CurrentUser, db: DbSession) -> AssetOut:
+    """Withdraw a photo: instantly gone from every guest view, not processed any more, its face
+    data removed. Nothing is deleted from storage; `restore` undoes it, `DELETE` purges for good."""
     asset = load_asset(db, user, asset_id)
-    keys = db.scalars(select(StorageObject.key).where(StorageObject.asset_id == asset.id)).all()
-    # the tombstone is written in the SAME transaction as the delete: whatever happens next, the
-    # stored files are remembered until they are really gone
-    tombstone = tombstones.record(
-        db,
-        org_id=asset.org_id,
-        event_id=asset.event_id,
-        kind="asset",
-        subject_id=asset.id,
-        keys=list(keys),
-        asset_count=1,
-        actor=user.id,
+    asset = db.execute(
+        select(MediaAsset).where(MediaAsset.id == asset.id).with_for_update()
+    ).scalar_one()
+    if asset.deleted_at is None:
+        now = datetime.now(UTC)
+        asset.deleted_at, asset.deleted_by = now, user.id
+        if asset.hidden_at is None:
+            asset.hidden_at, asset.hidden_by_trash = now, True
+        db.execute(delete(GuestMatch).where(GuestMatch.asset_id == asset.id))
+        db.execute(delete(FaceEmbedding).where(FaceEmbedding.asset_id == asset.id))
+        asset.faces_detected = asset.faces_indexed = None
+        audit(
+            db,
+            "asset.trash",
+            org_id=asset.org_id,
+            event_id=asset.event_id,
+            actor=user.id,
+            object_type="asset",
+            object_id=asset.id,
+        )
+    db.commit()
+    return _out(asset)
+
+
+@router.post("/assets/{asset_id}/restore", response_model=AssetOut)
+def restore_asset(asset_id: uuid.UUID, user: CurrentUser, db: DbSession) -> AssetOut:
+    """Bring a trashed photo back (as it was: a photo the owner hid before stays hidden)."""
+    asset = load_asset(db, user, asset_id)
+    asset = db.execute(
+        select(MediaAsset).where(MediaAsset.id == asset.id).with_for_update()
+    ).scalar_one()
+    if asset.deleted_at is not None:
+        asset.deleted_at, asset.deleted_by = None, None
+        if asset.hidden_by_trash:
+            asset.hidden_at, asset.hidden_by_trash = None, False
+        event = db.get(Event, asset.event_id)
+        if asset.status in ("uploaded", "processing"):
+            # trashed before (or while) it was processed: the worker stood down, so queue it again
+            asset.status = "uploaded"
+            jobs.enqueue(
+                db,
+                jobs.PROCESS_ASSET,
+                asset,
+                f"{jobs.PROCESS_ASSET}:{asset.id}:restore:{time.time_ns()}",
+            )
+        elif (
+            asset.status == "ready"
+            and asset.faces_excluded_at is None
+            and event is not None
+            and event.face_search_enabled
+            and event.state == "active"
+        ):  # the face data was removed with the trash: rebuild it
+            key = jobs.index_faces_key(asset.id, DEFAULT_EMBEDDER.key, time.time_ns())
+            jobs.enqueue(db, jobs.INDEX_FACES, asset, key)
+        audit(
+            db,
+            "asset.restore",
+            org_id=asset.org_id,
+            event_id=asset.event_id,
+            actor=user.id,
+            object_type="asset",
+            object_id=asset.id,
+        )
+    db.commit()
+    return _out(asset)
+
+
+@router.post(
+    "/assets/{asset_id}/retry", response_model=AssetOut, status_code=status.HTTP_202_ACCEPTED
+)
+def retry_processing(asset_id: uuid.UUID, user: CurrentUser, db: DbSession) -> AssetOut:
+    """Queue processing again for a photo whose processing FAILED (storage trouble, timeouts).
+    A photo that was refused as not-a-photo (quarantined) is not retryable: the file is the problem."""
+    asset = load_asset(db, user, asset_id)
+    asset = db.execute(
+        select(MediaAsset).where(MediaAsset.id == asset.id).with_for_update()
+    ).scalar_one()
+    if asset.deleted_at is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "This photo is in the trash.")
+    if asset.status != "failed":
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            {
+                "code": "not_retryable",
+                "message": "Only photos whose processing failed can be retried.",
+            },
+        )
+    asset.status, asset.failure_reason, asset.failure_code = "uploaded", None, None
+    jobs.enqueue(
+        db, jobs.PROCESS_ASSET, asset, f"{jobs.PROCESS_ASSET}:{asset.id}:retry:{time.time_ns()}"
     )
-    tombstone_id = tombstone.id
     audit(
         db,
-        "asset.delete",
+        "asset.retry",
         org_id=asset.org_id,
         event_id=asset.event_id,
         actor=user.id,
         object_type="asset",
         object_id=asset.id,
     )
-    db.delete(asset)  # FK cascades remove storage_object, face_embedding and queued jobs
     db.commit()
-    tombstones.run_and_commit(db, storage, [tombstone_id])
+    return _out(asset)
+
+
+class LinkOut(BaseModel):
+    url: str
+    expires_in: int
+    kind: str
+
+
+@router.get("/assets/{asset_id}/{kind}/link", response_model=LinkOut)
+def asset_link(
+    asset_id: uuid.UUID,
+    kind: Literal["thumb", "preview", "original"],
+    response: Response,
+    user: CurrentUser,
+    db: DbSession,
+    storage: Storage,
+) -> LinkOut:
+    """A short-lived signed URL for one representation, issued only after the membership check.
+    Once issued it is a bearer credential until it expires: it cannot be revoked early (see the
+    security review), which is why the lifetime is short and nothing is cached or logged."""
+    response.headers["Cache-Control"] = "no-store"
+    asset = load_asset(db, user, asset_id)
+    obj = db.scalar(
+        select(StorageObject).where(StorageObject.asset_id == asset.id, StorageObject.kind == kind)
+    )
+    if obj is None or asset.deleted_at is not None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "File not available")
+    try:
+        store = resolve_obj(storage, obj)
+        ttl = get_settings().asset_link_ttl_seconds
+        url = store.presign_get(
+            obj.key, ttl, filename=asset.original_filename if kind == "original" else None
+        )
+    except ProviderUnavailable:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Storage is unavailable") from None
+    except UnsupportedCapability:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            {"code": "signed_links_unavailable", "message": "Use the standard download."},
+        ) from None
+    audit(
+        db,
+        "asset.link",
+        org_id=asset.org_id,
+        event_id=asset.event_id,
+        actor=user.id,
+        object_type="asset",
+        object_id=asset.id,
+        kind=kind,
+    )
+    db.commit()
+    return LinkOut(url=url, expires_in=ttl, kind=kind)

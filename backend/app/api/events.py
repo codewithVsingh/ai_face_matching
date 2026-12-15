@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import time
 import uuid
 from datetime import date, datetime
@@ -14,6 +15,7 @@ from app.audit import audit
 from app.deps import OWNER_ONLY, WRITE_ROLES, CurrentUser, DbSession, load_event
 from app.faces.registry import DEFAULT_EMBEDDER
 from app.models import (
+    UPLOAD_ACTIVE_STATES,
     Event,
     ExportJob,
     FaceEmbedding,
@@ -22,9 +24,13 @@ from app.models import (
     Membership,
     ProcessingJob,
     StorageObject,
+    UploadSession,
 )
 from app.storage import get_storage
-from app.storage.base import StorageAdapter, export_key
+from app.storage.base import StorageAdapter, StorageError, export_key
+from app.storage.registry import resolve
+
+log = logging.getLogger("afm.events")
 
 router = APIRouter(prefix="/api/events", tags=["events"])
 Storage = Annotated[StorageAdapter, Depends(get_storage)]
@@ -77,13 +83,13 @@ def _out(event: Event, asset_count: int = 0) -> EventOut:
     )
 
 
-def _asset_count(db, event_id: uuid.UUID) -> int:
-    return (
-        db.scalar(
-            select(func.count()).select_from(MediaAsset).where(MediaAsset.event_id == event_id)
-        )
-        or 0
-    )
+def _asset_count(db, event_id: uuid.UUID, *, include_trashed: bool = False) -> int:
+    """Photos in the event. The number shown to the photographer excludes photos in the trash (they have
+    their own count); the record kept when an event is deleted counts everything that was erased."""
+    q = select(func.count()).select_from(MediaAsset).where(MediaAsset.event_id == event_id)
+    if not include_trashed:
+        q = q.where(MediaAsset.deleted_at.is_(None))
+    return db.scalar(q) or 0
 
 
 @router.post("", response_model=EventOut, status_code=status.HTTP_201_CREATED)
@@ -118,6 +124,7 @@ def create_event(body: EventIn, user: CurrentUser, db: DbSession) -> EventOut:
 def list_events(user: CurrentUser, db: DbSession) -> list[EventOut]:
     counts = (
         select(MediaAsset.event_id, func.count().label("n"))
+        .where(MediaAsset.deleted_at.is_(None))
         .group_by(MediaAsset.event_id)
         .subquery()
     )
@@ -238,6 +245,7 @@ def _enqueue_indexing(db, event: Event) -> None:
         select(MediaAsset).where(
             MediaAsset.event_id == event.id,
             MediaAsset.status == "ready",
+            MediaAsset.deleted_at.is_(None),
             MediaAsset.faces_excluded_at.is_(None),
         )
     )
@@ -322,21 +330,34 @@ def delete_event(
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "The name you typed does not match this event."
         )
-    keys = list(
-        db.scalars(
-            select(StorageObject.key)
+    keys = [
+        tombstones.entry(b, k)
+        for b, k in db.execute(
+            select(StorageObject.backend, StorageObject.key)
             .join(MediaAsset, MediaAsset.id == StorageObject.asset_id)
             .where(MediaAsset.event_id == event.id)
         )
-    )
-    # download ZIPs: the key follows from the export id, so even one still being built is covered
-    keys += [
-        export_key(e.org_id, e.event_id, e.id)
-        for e in db.scalars(
-            select(ExportJob).where(ExportJob.event_id == event.id, ExportJob.state != "expired")
-        )
     ]
-    asset_count = _asset_count(db, event.id)
+    # download ZIPs: the key follows from the export id, so even one still being built is covered
+    # (one being built has no recorded provider yet: cover the provider new files go to as well)
+    for e in db.scalars(
+        select(ExportJob).where(ExportJob.event_id == event.id, ExportJob.state != "expired")
+    ):
+        zip_key = export_key(e.org_id, e.event_id, e.id)
+        keys.append(tombstones.entry(e.storage_backend, zip_key))
+        if e.storage_backend is None:
+            keys.append(tombstones.entry(storage.name, zip_key))
+    # uploads still in flight: their staging objects (and any half-sent multipart upload) go too
+    in_flight = db.execute(
+        select(
+            UploadSession.provider,
+            UploadSession.bucket,
+            UploadSession.staging_key,
+            UploadSession.upload_id,
+        ).where(UploadSession.event_id == event.id, UploadSession.state.in_(UPLOAD_ACTIVE_STATES))
+    ).all()
+    keys += [tombstones.entry(provider, key) for provider, _bucket, key, _uid in in_flight]
+    asset_count = _asset_count(db, event.id, include_trashed=True)
     tombstone = tombstones.record(
         db,
         org_id=event.org_id,
@@ -360,4 +381,10 @@ def delete_event(
     )
     db.delete(event)  # cascades to albums, assets, links, guest sessions, matches, exports, jobs
     db.commit()
+    for provider, bucket, key, upload_id in in_flight:
+        if upload_id:  # a half-sent multipart upload is invisible to delete(): abort it explicitly
+            try:
+                resolve(storage, provider, bucket).abort_multipart(key, upload_id)
+            except StorageError:
+                log.warning("could not abort an upload of a deleted event; the sweep will")
     tombstones.run_and_commit(db, storage, [tombstone_id])

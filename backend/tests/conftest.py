@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import io
 import itertools
+import os
 from pathlib import Path
 
 import pytest
@@ -25,7 +26,9 @@ from app.storage import get_storage
 from app.storage.local import LocalDiskStorage
 
 BACKEND = Path(__file__).resolve().parents[1]
-TEST_DB = "afm_test"
+# AFM_TEST_DB lets two checkouts (or two runs) use different disposable databases at the same time;
+# the default is the name every runbook uses.
+TEST_DB = os.environ.get("AFM_TEST_DB", "afm_test")
 
 
 @pytest.fixture(scope="session")

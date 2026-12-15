@@ -4,6 +4,14 @@
     afm detect  <image> [--save annotated.jpg]
     afm index   <folder> --out data/index/demo
     afm search  <selfie> --index data/index/demo [--threshold 0.363]
+    afm storage cleanup --provider P [--apply] [--grace-hours 24] [--legacy-report]
+    afm storage adopt-orphans --provider P [--org ID] [--event ID] [--apply]   (after a database restore)
+    afm storage regenerate [--org ID] [--stale-recipe] [--apply]
+    afm storage purge-trash --days N [--apply]
+    afm storage migrate plan|run|status|cutover|rollback ...
+    afm usage reconcile [--org ID]
+    afm usage physical [--org ID]       what is stored, by category (live / trashed / exports / staging)
+    afm queue stats
 
 The selfie is read, embedded in memory and never written anywhere.
 """
@@ -11,6 +19,7 @@ The selfie is read, embedded in memory and never written anywhere.
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 import time
 from pathlib import Path
@@ -122,6 +131,145 @@ def _cmd_search(args: argparse.Namespace) -> int:
     return 0
 
 
+def _json(data: object) -> None:
+    import json
+
+    print(json.dumps(data, indent=2, default=str, sort_keys=True))
+
+
+def _cmd_storage(args: argparse.Namespace) -> int:
+    """Operator tools. Dry-run unless --apply; never prints signed URLs or credentials."""
+    import uuid
+    from datetime import timedelta
+
+    from app import storageops
+    from app.db import SessionLocal
+    from app.storage import get_storage
+
+    registry = get_storage()
+    with SessionLocal() as db:
+        if args.action == "cleanup":
+            report = storageops.cleanup(
+                db,
+                registry,
+                provider=args.provider,
+                grace=timedelta(hours=args.grace_hours),
+                apply=args.apply,
+                legacy_report=args.legacy_report,
+                org_id=uuid.UUID(args.org) if args.org else None,
+            )
+            _json(report.as_dict())
+            return 0
+        if args.action == "adopt-orphans":
+            report = storageops.adopt_orphans(
+                db,
+                registry,
+                provider=args.provider,
+                grace=timedelta(hours=args.grace_hours),
+                apply=args.apply,
+                org_id=uuid.UUID(args.org) if args.org else None,
+                event_id=uuid.UUID(args.event) if args.event else None,
+            )
+            _json(report.as_dict())
+            return 0
+        if args.action == "regenerate":
+            _json(
+                storageops.regenerate_derivatives(
+                    db,
+                    org_id=uuid.UUID(args.org) if args.org else None,
+                    event_id=uuid.UUID(args.event) if args.event else None,
+                    stale_recipe=args.stale_recipe,
+                    apply=args.apply,
+                )
+            )
+            return 0
+        if args.action == "purge-trash":
+            report = storageops.purge_trashed(
+                db,
+                registry,
+                older_than=timedelta(days=args.days),
+                apply=args.apply,
+                org_id=uuid.UUID(args.org) if args.org else None,
+            )
+            _json(report)
+            return 0
+        if args.action == "manifest":
+            manifest = storageops.export_manifest(
+                db,
+                org_id=uuid.UUID(args.org),
+                event_id=uuid.UUID(args.event) if args.event else None,
+                provider=args.provider,
+                include_trashed=not args.exclude_trashed,
+            )
+            if args.out:
+                Path(args.out).write_text(json.dumps(manifest, indent=1), encoding="utf-8")
+                _json(
+                    {k: v for k, v in manifest.items() if k != "entries"} | {"written_to": args.out}
+                )
+            else:
+                _json(manifest)
+            return 0
+        sub = args.migrate_action
+        if sub == "plan":
+            mig = storageops.plan_migration(
+                db,
+                registry,
+                org_id=uuid.UUID(args.org),
+                source=args.source,
+                dest=args.dest,
+                event_id=uuid.UUID(args.event) if args.event else None,
+            )
+            _json({"migration": str(mig.id), "objects": mig.object_count, "bytes": mig.byte_count})
+            return 0
+        mid = uuid.UUID(args.migration)
+        if sub == "run":
+            _json(storageops.run_migration(db, registry, mid, batch=args.batch))
+        elif sub == "status":
+            from sqlalchemy import func, select
+
+            from app.models import StorageMigration, StorageMigrationItem
+
+            mig = db.get(StorageMigration, mid)
+            counts = dict(
+                db.execute(
+                    select(StorageMigrationItem.state, func.count())
+                    .where(StorageMigrationItem.migration_id == mid)
+                    .group_by(StorageMigrationItem.state)
+                ).all()
+            )
+            _json({"state": mig.state if mig else None, "items": counts})
+        elif sub == "cutover":
+            _json({"switched": storageops.cutover(db, registry, mid)})
+        elif sub == "rollback":
+            _json({"restored": storageops.rollback(db, registry, mid)})
+    return 0
+
+
+def _cmd_usage(args: argparse.Namespace) -> int:
+    import uuid
+
+    from app import usage
+    from app.db import SessionLocal
+
+    with SessionLocal() as db:
+        org = uuid.UUID(args.org) if args.org else None
+        if args.action == "physical":
+            _json(usage.physical(db, org))
+            return 0
+        findings = usage.reconcile(db, org)
+        _json({"findings": findings, "ok": not findings})
+        return 0 if not findings else 3
+
+
+def _cmd_queue(args: argparse.Namespace) -> int:
+    from app import storageops
+    from app.db import SessionLocal
+
+    with SessionLocal() as db:
+        _json(storageops.queue_stats(db))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="afm", description=__doc__.split("\n\n")[0])
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -148,6 +296,81 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--threshold", type=float, default=SFACE_ZOO_COSINE_THRESHOLD)
     s.add_argument("--top", type=int, default=None)
     s.set_defaults(fn=_cmd_search)
+
+    st = sub.add_parser("storage", help="storage operations: orphan cleanup and provider migration")
+    st_sub = st.add_subparsers(dest="action", required=True)
+    cl = st_sub.add_parser("cleanup", help="find (and with --apply remove) unreferenced objects")
+    cl.add_argument("--provider", required=True)
+    cl.add_argument("--apply", action="store_true", help="delete; without it nothing changes")
+    cl.add_argument("--grace-hours", type=float, default=24.0)
+    cl.add_argument("--org", help="limit the sweep to one workspace id")
+    cl.add_argument(
+        "--legacy-report",
+        action="store_true",
+        help="also report unreferenced legacy local files (never deleted)",
+    )
+    ad = st_sub.add_parser(
+        "adopt-orphans",
+        help="after a database restore: bring stored originals the database lost back (into the trash, hidden)",
+    )
+    ad.add_argument("--provider", required=True)
+    ad.add_argument(
+        "--apply", action="store_true", help="register them; without it nothing changes"
+    )
+    ad.add_argument("--grace-hours", type=float, default=24.0)
+    ad.add_argument("--org", help="limit to one workspace id")
+    ad.add_argument("--event", help="limit to one event id (needs --org)")
+    rg = st_sub.add_parser(
+        "regenerate",
+        help="rebuild missing (or outdated) thumbnails and previews from the originals",
+    )
+    rg.add_argument("--org")
+    rg.add_argument("--event")
+    rg.add_argument(
+        "--stale-recipe",
+        action="store_true",
+        help="also rebuild derivatives made with an older recipe",
+    )
+    rg.add_argument(
+        "--apply", action="store_true", help="queue the work; without it nothing changes"
+    )
+    pt = st_sub.add_parser(
+        "purge-trash", help="permanently delete photos trashed longer than --days (manual only)"
+    )
+    pt.add_argument("--days", type=float, required=True)
+    pt.add_argument("--org")
+    pt.add_argument("--apply", action="store_true", help="delete; without it nothing changes")
+    mf = st_sub.add_parser(
+        "manifest",
+        help="export a private inventory (provider, key, bytes, SHA-256) for a workspace",
+    )
+    mf.add_argument("--org", required=True)
+    mf.add_argument("--event")
+    mf.add_argument("--provider")
+    mf.add_argument("--exclude-trashed", action="store_true")
+    mf.add_argument("--out", help="write the JSON here instead of printing it")
+    mg = st_sub.add_parser("migrate", help="copy objects to another provider with verification")
+    mg_sub = mg.add_subparsers(dest="migrate_action", required=True)
+    mp = mg_sub.add_parser("plan")
+    mp.add_argument("--org", required=True)
+    mp.add_argument("--source", required=True)
+    mp.add_argument("--dest", required=True)
+    mp.add_argument("--event")
+    for name in ("run", "status", "cutover", "rollback"):
+        mx = mg_sub.add_parser(name)
+        mx.add_argument("--migration", required=True)
+        if name == "run":
+            mx.add_argument("--batch", type=int, default=100)
+    st.set_defaults(fn=_cmd_storage)
+
+    us = sub.add_parser("usage", help="storage usage checks")
+    us.add_argument("action", choices=["reconcile", "physical"])
+    us.add_argument("--org")
+    us.set_defaults(fn=_cmd_usage)
+
+    q = sub.add_parser("queue", help="processing queue statistics")
+    q.add_argument("action", choices=["stats"])
+    q.set_defaults(fn=_cmd_queue)
 
     args = p.parse_args(argv)
     try:

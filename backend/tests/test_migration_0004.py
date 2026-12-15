@@ -1,0 +1,296 @@
+"""Migration 0004 (Phase 6) against a database that already holds Phase 5 data.
+
+A disposable database `afm_test_mig` is built at revision 0003, filled with a representative
+workspace (user, event, a ready photo with its three stored objects, a finished job, an export), then
+migrated to head, rolled back to 0003 and migrated again. Existing rows must survive every step,
+existing behaviour must stay (legacy local provider, nothing trashed), and the models must match the
+migrations. It never touches any other database.
+"""
+
+from __future__ import annotations
+
+import os
+
+import pytest
+from alembic.config import Config
+from sqlalchemy import create_engine, inspect, select, text
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import IntegrityError, OperationalError
+from sqlalchemy.orm import Session
+
+from alembic import command
+from app.config import get_settings
+from app.models import MediaAsset, Organization, StorageObject
+from tests.conftest import BACKEND
+
+MIG_DB = os.environ.get("AFM_TEST_DB", "afm_test") + "_mig"
+NEW_TABLES = {"upload_session", "usage_ledger", "storage_migration", "storage_migration_item"}
+NEW_COLUMNS = {
+    "media_asset": {
+        "deleted_at",
+        "deleted_by",
+        "hidden_by_trash",
+        "camera_make",
+        "camera_model",
+        "exif_orientation",
+        "image_format",
+        "failure_code",
+    },
+    "storage_object": {"bucket", "version_id", "etag", "checksum_source", "recipe"},
+    "processing_job": {"lease_token", "failure_code", "started_at", "finished_at"},
+    "organization": {"storage_quota_bytes"},
+    "export_job": {"storage_backend"},
+}
+
+
+@pytest.fixture(scope="module")
+def mig():
+    base = make_url(get_settings().database_url)
+    admin = create_engine(base.set(database="postgres"), isolation_level="AUTOCOMMIT")
+    try:
+        with admin.connect() as c:
+            c.execute(text(f'DROP DATABASE IF EXISTS "{MIG_DB}" WITH (FORCE)'))
+            c.execute(text(f'CREATE DATABASE "{MIG_DB}"'))
+    except OperationalError:
+        pytest.skip("PostgreSQL not reachable - run: docker compose up -d db")
+    url = base.set(database=MIG_DB).render_as_string(hide_password=False)
+    cfg = Config(str(BACKEND / "alembic.ini"))
+    cfg.set_main_option("sqlalchemy.url", url.replace("%", "%%"))
+    engine = create_engine(url)
+    try:
+        yield cfg, engine
+    finally:
+        engine.dispose()
+        with admin.connect() as c:
+            c.execute(text(f'DROP DATABASE IF EXISTS "{MIG_DB}" WITH (FORCE)'))
+        admin.dispose()
+
+
+def _seed_phase5_data(engine) -> dict:
+    """What a Phase 5 installation looks like: one photo, three stored files, a job, an export."""
+    with engine.begin() as c:
+        org = c.execute(
+            text("INSERT INTO organization (name) VALUES ('Old Studio') RETURNING id")
+        ).scalar_one()
+        user = c.execute(
+            text(
+                "INSERT INTO app_user (email, password_hash, display_name) "
+                "VALUES ('old@example.com', 'x', 'Old') RETURNING id"
+            )
+        ).scalar_one()
+        c.execute(
+            text("INSERT INTO membership (org_id, user_id, role) VALUES (:o, :u, 'owner')"),
+            {"o": org, "u": user},
+        )
+        event = c.execute(
+            text("INSERT INTO event (org_id, name) VALUES (:o, 'Old wedding') RETURNING id"),
+            {"o": org},
+        ).scalar_one()
+        asset = c.execute(
+            text(
+                "INSERT INTO media_asset (org_id, event_id, original_filename, content_type, byte_size, sha256, status) "
+                "VALUES (:o, :e, 'IMG_0001.jpg', 'image/jpeg', 1234, :h, 'ready') RETURNING id"
+            ),
+            {"o": org, "e": event, "h": "a" * 64},
+        ).scalar_one()
+        for kind, ext in (("original", "jpg"), ("thumb", "jpg"), ("preview", "jpg")):
+            c.execute(
+                text(
+                    "INSERT INTO storage_object (org_id, asset_id, kind, key, content_type, byte_size, sha256) "
+                    "VALUES (:o, :a, :k, :key, 'image/jpeg', 100, :h)"
+                ),
+                {
+                    "o": org,
+                    "a": asset,
+                    "k": kind,
+                    "key": f"{org}/{event}/{asset}/{kind}.{ext}",
+                    "h": "b" * 64,
+                },
+            )
+        c.execute(
+            text(
+                "INSERT INTO processing_job (kind, dedupe_key, org_id, event_id, asset_id, state) "
+                "VALUES ('process_asset', 'old-1', :o, :e, :a, 'succeeded')"
+            ),
+            {"o": org, "e": event, "a": asset},
+        )
+        c.execute(
+            text(
+                "INSERT INTO export_job (org_id, event_id, user_id, scope, quality, expires_at) "
+                "VALUES (:o, :e, :u, 'all', 'original', now() + interval '1 day')"
+            ),
+            {"o": org, "e": event, "u": user},
+        )
+    return {"org": org, "event": event, "asset": asset}
+
+
+def _counts(engine) -> dict[str, int]:
+    tables = (
+        "organization",
+        "app_user",
+        "membership",
+        "event",
+        "media_asset",
+        "storage_object",
+        "processing_job",
+        "export_job",
+    )
+    with engine.connect() as c:
+        return {t: c.execute(text(f"SELECT count(*) FROM {t}")).scalar_one() for t in tables}
+
+
+def _columns(engine, table: str) -> set[str]:
+    return {col["name"] for col in inspect(engine).get_columns(table)}
+
+
+def test_phase5_data_survives_upgrade_downgrade_and_reupgrade(mig):
+    cfg, engine = mig
+    command.upgrade(cfg, "0003")
+    ids = _seed_phase5_data(engine)
+    before = _counts(engine)
+    assert before["media_asset"] == 1 and before["storage_object"] == 3
+
+    # ---- upgrade to head ---------------------------------------------------------------------
+    command.upgrade(cfg, "head")
+    assert _counts(engine) == before, "an upgrade must not add, drop or rewrite rows"
+    insp = inspect(engine)
+    assert NEW_TABLES <= set(insp.get_table_names())
+    for table, cols in NEW_COLUMNS.items():
+        assert cols <= _columns(engine, table), (
+            f"{table} is missing {cols - _columns(engine, table)}"
+        )
+
+    with Session(engine) as db:  # the CURRENT models read the migrated old data
+        asset = db.get(MediaAsset, ids["asset"])
+        assert (
+            asset.status == "ready" and asset.deleted_at is None and asset.hidden_by_trash is False
+        )
+        assert asset.failure_code is None and asset.exif_orientation is None
+        objects = db.scalars(
+            select(StorageObject).where(StorageObject.asset_id == ids["asset"])
+        ).all()
+        assert {o.kind for o in objects} == {"original", "thumb", "preview"}
+        for o in objects:
+            assert o.backend == "local", "existing files stay on the legacy provider"
+            assert o.bucket is None and o.version_id is None and o.recipe is None
+        assert db.get(Organization, ids["org"]).storage_quota_bytes is None  # no quota unless set
+
+    with engine.connect() as c:
+        for table in NEW_TABLES:
+            assert c.execute(text(f"SELECT count(*) FROM {table}")).scalar_one() == 0
+
+    # the new constraints really exist and bite
+    with pytest.raises(IntegrityError), engine.begin() as c:
+        c.execute(text("UPDATE media_asset SET exif_orientation = 9"))
+    with pytest.raises(IntegrityError), engine.begin() as c:
+        c.execute(text("UPDATE organization SET storage_quota_bytes = -1"))
+
+    # models and migrations agree (no drift): alembic reports nothing left to generate
+    command.check(cfg)
+
+    # ---- roll back to 0003: Phase 6 structures go, Phase 5 data stays -----------------------------
+    command.downgrade(cfg, "0003")
+    assert _counts(engine) == before
+    insp = inspect(engine)
+    assert not (NEW_TABLES & set(insp.get_table_names()))
+    for table, cols in NEW_COLUMNS.items():
+        assert not (cols & _columns(engine, table)), (
+            f"{table} kept {cols & _columns(engine, table)}"
+        )
+    with engine.connect() as c:
+        row = c.execute(
+            text("SELECT original_filename, byte_size, sha256, status FROM media_asset")
+        ).one()
+        assert tuple(row) == ("IMG_0001.jpg", 1234, "a" * 64, "ready")
+        keys = {r[0] for r in c.execute(text("SELECT key FROM storage_object"))}
+        assert keys == {
+            f"{ids['org']}/{ids['event']}/{ids['asset']}/{k}.jpg"
+            for k in ("original", "thumb", "preview")
+        }
+
+    # ---- and forward again ----------------------------------------------------------------------
+    command.upgrade(cfg, "head")
+    assert _counts(engine) == before
+    assert NEW_TABLES <= set(inspect(engine).get_table_names())
+    command.check(cfg)
+
+
+def _current(engine) -> str:
+    with engine.connect() as c:
+        return c.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
+
+
+def test_downgrade_refuses_to_discard_phase6_data_unless_forced(mig, monkeypatch):
+    """Phase 6.5 guard: a downgrade after real Phase 6 use must not silently lose trash state,
+    cloud-routing information or unfinished uploads."""
+    cfg, engine = mig
+    command.upgrade(cfg, "head")
+    monkeypatch.delenv("AFM_ALLOW_LOSSY_DOWNGRADE", raising=False)
+    assert _current(engine) == "0004"
+
+    def refused(fragment: str) -> None:
+        with pytest.raises(RuntimeError, match=fragment):
+            command.downgrade(cfg, "0003")
+        # nothing was changed: still at head, new columns still there (the guard runs first)
+        assert _current(engine) == "0004"
+        assert "deleted_at" in _columns(engine, "media_asset")
+
+    # 1. a trashed photo
+    with engine.begin() as c:
+        c.execute(
+            text(
+                "UPDATE media_asset SET deleted_at = now(), hidden_at = now(), hidden_by_trash = true"
+            )
+        )
+    refused("trashed photo")
+    # 2. an object stored outside the local disk
+    with engine.begin() as c:
+        c.execute(
+            text(
+                "UPDATE media_asset SET deleted_at = NULL, hidden_at = NULL, hidden_by_trash = false"
+            )
+        )
+        c.execute(
+            text(
+                "UPDATE storage_object SET backend = 'local_s3', bucket = 'b' WHERE kind = 'original'"
+            )
+        )
+    refused("outside the local disk")
+    # 3. an unfinished upload session
+    with engine.begin() as c:
+        c.execute(text("UPDATE storage_object SET backend = 'local', bucket = NULL"))
+        c.execute(
+            text(
+                "INSERT INTO upload_session (org_id, event_id, idempotency_key, request_hash, display_filename,"
+                " declared_size, declared_content_type, mode, provider, staging_key, expires_at)"
+                " SELECT org_id, id, 'k', 'h', 'x.jpg', 10, 'image/jpeg', 'single', 'local_s3', 'v1/staging/x',"
+                " now() + interval '1 hour' FROM event"
+            )
+        )
+    refused("unfinished upload")
+
+    # with nothing in use the downgrade is allowed again
+    with engine.begin() as c:
+        c.execute(text("UPDATE upload_session SET state = 'canceled', reserved_bytes = 0"))
+    # (a finished session is history, not in-flight work: the plain downgrade is allowed)
+    command.downgrade(cfg, "0003")
+    assert _current(engine) == "0003"
+    command.upgrade(cfg, "head")
+
+
+def test_forced_downgrade_keeps_a_trashed_photo_hidden_from_guests(mig, monkeypatch):
+    cfg, engine = mig
+    command.upgrade(cfg, "head")
+    with engine.begin() as c:
+        c.execute(
+            text(
+                "UPDATE media_asset SET deleted_at = now(), hidden_at = now(), hidden_by_trash = true"
+            )
+        )
+    monkeypatch.setenv("AFM_ALLOW_LOSSY_DOWNGRADE", "1")
+    command.downgrade(cfg, "0003")
+    with engine.connect() as c:
+        # the trash marker is gone, but the photo was hidden when it was trashed and stays hidden:
+        # a guest never sees a photo that was in the trash
+        assert c.execute(text("SELECT hidden_at IS NOT NULL FROM media_asset")).scalar_one() is True
+    command.upgrade(cfg, "head")

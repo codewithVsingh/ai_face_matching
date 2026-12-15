@@ -20,5 +20,28 @@ services:
       timeout: 3s
       retries: 10
 
+  # Phase 6: disposable local S3-compatible object store. Off by default: start it with
+  #   docker compose --env-file .env --env-file .env.local --profile s3 up -d s3
+  # NOT upstream MinIO: the MinIO community edition is archived and no longer publishes images
+  # (see docs/runbooks/PHASE_06_LOCAL_STORAGE_SETUP.md). This is "Silo", a maintained MinIO fork
+  # (AGPL-3.0; used only as a separate dev service, none of its code is in this repository).
+  # Bound to loopback only; the bucket is private; never expose these ports.
+  s3:
+    profiles: ["s3"]
+    image: ${AFM_S3_IMAGE:-pgsty/silo:RELEASE.2026-09-03T13-18-01Z}
+    container_name: afm_s3
+    restart: unless-stopped
+    command: ["server", "/data", "--address", ":9000", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${AFM_STORAGE_LOCAL_S3_ACCESS_KEY_ID:?set it in .env.local}
+      MINIO_ROOT_PASSWORD: ${AFM_STORAGE_LOCAL_S3_SECRET_ACCESS_KEY:?set it in .env.local}
+      # browser direct uploads come from the portal origin only (CORS is not authorization)
+      MINIO_API_CORS_ALLOW_ORIGIN: ${AFM_S3_CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
+    ports:
+      - "127.0.0.1:${AFM_S3_PORT:-19000}:9000"
+    volumes:
+      - afm_s3data:/data
+
 volumes:
   afm_pgdata:
+  afm_s3data:

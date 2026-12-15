@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
-from pydantic import BaseModel, EmailStr, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 
@@ -158,3 +158,56 @@ def logout(request: Request, response: Response, db: DbSession) -> None:
 @router.get("/me", response_model=MeOut)
 def me(user: CurrentUser, db: DbSession) -> MeOut:
     return _me(db, user)
+
+
+class ProfilePatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    display_name: ShortText
+
+
+@router.patch("/me", response_model=MeOut)
+def update_profile(body: ProfilePatch, user: CurrentUser, db: DbSession) -> MeOut:
+    user.display_name = body.display_name
+    audit(db, "user.profile_updated", actor=user.id, object_type="user", object_id=user.id)
+    db.commit()
+    return _me(db, user)
+
+
+class PasswordChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    current_password: str = Field(max_length=128)
+    new_password: str = Field(max_length=128)
+
+
+@router.post("/password", status_code=status.HTTP_204_NO_CONTENT)
+def change_password(
+    body: PasswordChange, request: Request, user: CurrentUser, db: DbSession
+) -> None:
+    key = f"password-change:{user.id}"
+    if login_limiter.blocked(key):
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many attempts. Try later.")
+    if not verify_password(body.current_password, user.password_hash):
+        login_limiter.record_failure(key)
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Current password is incorrect")
+    if len(body.new_password) < get_settings().min_password_length:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            f"Password must be at least {get_settings().min_password_length} characters",
+        )
+    if body.new_password == body.current_password:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Choose a different password")
+    user.password_hash = hash_password(body.new_password)
+    # Preserve this authenticated visit; invalidate every other photographer session.
+    current_hash = token_hash(request.cookies.get(SESSION_COOKIE, ""))
+    db.execute(
+        update(UserSession)
+        .where(
+            UserSession.user_id == user.id,
+            UserSession.token_hash != current_hash,
+            UserSession.revoked_at.is_(None),
+        )
+        .values(revoked_at=datetime.now(UTC))
+    )
+    audit(db, "user.password_changed", actor=user.id, object_type="user", object_id=user.id)
+    db.commit()
+    login_limiter.clear(key)

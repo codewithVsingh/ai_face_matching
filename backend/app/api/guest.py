@@ -62,7 +62,8 @@ from app.models import (
 from app.ratelimit import grant_password_limiter, guest_entry_limiter, search_limiter
 from app.security import new_token, token_hash, verify_password
 from app.storage import get_storage
-from app.storage.base import StorageAdapter
+from app.storage.base import EXT_FOR_TYPE, StorageAdapter
+from app.storage.registry import resolve_obj
 
 router = APIRouter(prefix="/api/guest", tags=["guest"])
 Storage = Annotated[StorageAdapter, Depends(get_storage)]
@@ -202,7 +203,11 @@ def _session_out(db, ctx: GuestContext) -> GuestSessionOut:
 
 def _photos_pending(db, ctx: GuestContext) -> int:
     """Photos this guest can (or soon will) see that face search has not covered yet."""
-    scope = [MediaAsset.event_id == ctx.event.id, MediaAsset.hidden_at.is_(None)]
+    scope = [
+        MediaAsset.event_id == ctx.event.id,
+        MediaAsset.hidden_at.is_(None),
+        MediaAsset.deleted_at.is_(None),
+    ]
     if ctx.grant.album_id is not None:
         scope.append(MediaAsset.album_id == ctx.grant.album_id)
     being_scanned = MediaAsset.id.in_(
@@ -476,15 +481,16 @@ def get_file(
             StorageObject.asset_id == asset.id, StorageObject.kind == stored
         )
     )
-    if obj is None or not storage.exists(obj.key):
+    store = resolve_obj(storage, obj) if obj is not None else None
+    if obj is None or not store.exists(obj.key):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Photo not found")
     extra = {}
     if kind == "download":
-        ext = obj.key.rsplit(".", 1)[-1]
+        ext = EXT_FOR_TYPE.get(obj.content_type, "jpg")
         extra["Content-Disposition"] = f'attachment; filename="photo-{str(asset.id)[:8]}.{ext}"'
     if original:
         try:
-            data = strip_metadata(storage.read_bytes(obj.key))
+            data = strip_metadata(store.read_bytes(obj.key))
         except StripError:
             # fail closed: a file whose metadata cannot be removed with certainty is not handed out
             raise HTTPException(
@@ -494,7 +500,7 @@ def get_file(
         return bytes_response(data, obj.content_type, extra)
     if ctx.event.watermark_text:
         data = watermark.watermarked(
-            obj.sha256, lambda: storage.read_bytes(obj.key), ctx.event.watermark_text
+            obj.sha256, lambda: store.read_bytes(obj.key), ctx.event.watermark_text
         )
         return bytes_response(data, "image/jpeg", extra)
     return file_response(storage, obj, extra)

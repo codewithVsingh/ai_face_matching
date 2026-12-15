@@ -29,6 +29,7 @@ from app.models import (
 )
 from app.storage import get_storage
 from app.storage.base import StorageAdapter
+from app.storage.registry import resolve_obj
 
 router = APIRouter(prefix="/api/events/{event_id}", tags=["people"])
 Storage = Annotated[StorageAdapter, Depends(get_storage)]
@@ -164,10 +165,11 @@ def face_crop(
     )
     if face is None or asset is None or preview is None or not asset.width:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Face not found")
-    if not storage.exists(preview.key):
+    store = resolve_obj(storage, preview)
+    if not store.exists(preview.key):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Face not found")
     data = people.face_crop(
-        storage.read_bytes(preview.key),
+        store.read_bytes(preview.key),
         asset.width,
         (face.box_x, face.box_y, face.box_w, face.box_h),
         size,

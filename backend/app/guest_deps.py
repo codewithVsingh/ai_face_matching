@@ -65,6 +65,7 @@ def visible_asset_filter(ctx: GuestContext) -> list[ColumnElement[bool]]:
         MediaAsset.event_id == ctx.event.id,
         MediaAsset.status == "ready",
         MediaAsset.hidden_at.is_(None),
+        MediaAsset.deleted_at.is_(None),  # trashed photos are withdrawn from every guest view
     ]
     if ctx.grant.album_id is not None:  # album-scoped link
         clauses.append(MediaAsset.album_id == ctx.grant.album_id)

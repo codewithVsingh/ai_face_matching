@@ -78,7 +78,11 @@ def request_export(
             status.HTTP_429_TOO_MANY_REQUESTS,
             "You already have several downloads for this event. Download or remove one first.",
         )
-    q = select(MediaAsset.id).where(MediaAsset.event_id == event.id, MediaAsset.status == "ready")
+    q = select(MediaAsset.id).where(
+        MediaAsset.event_id == event.id,
+        MediaAsset.status == "ready",
+        MediaAsset.deleted_at.is_(None),
+    )
     if body.album_id is not None:
         q = q.where(MediaAsset.album_id == body.album_id)
     order = (MediaAsset.captured_at.asc().nulls_last(), MediaAsset.created_at, MediaAsset.id)

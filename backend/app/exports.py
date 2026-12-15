@@ -46,7 +46,8 @@ from app.models import (
     Membership,
     StorageObject,
 )
-from app.storage.base import StorageAdapter, export_key
+from app.storage.base import EXT_FOR_TYPE, StorageAdapter, export_key
+from app.storage.registry import resolve_obj
 
 log = logging.getLogger("afm.exports")
 
@@ -79,7 +80,8 @@ def expire(
             event_id=e.event_id,
             kind="export",
             subject_id=e.id,
-            keys=[export_key(e.org_id, e.event_id, e.id)],
+            # a ZIP is deleted from the provider it was written to (NULL = written before Phase 6)
+            keys=[tombstones.entry(e.storage_backend, export_key(e.org_id, e.event_id, e.id))],
             actor=actor,
         )
         ids.append(tombstone.id)
@@ -345,10 +347,11 @@ def _build(db: Session, storage: StorageAdapter, export_id: uuid.UUID) -> None:
                     _heartbeat(db, export_id)
                     last_beat = time.monotonic()
                 obj = objects.get((asset.id, want))
-                if obj is None or not storage.exists(obj.key):
+                store = resolve_obj(storage, obj) if obj is not None else None
+                if obj is None or not store.exists(obj.key):
                     skipped += 1
                     continue
-                ext = obj.key.rsplit(".", 1)[-1]
+                ext = EXT_FOR_TYPE.get(obj.content_type, "jpg")
                 if staff:
                     name = _unique(
                         safe_filename(
@@ -366,16 +369,16 @@ def _build(db: Session, storage: StorageAdapter, export_id: uuid.UUID) -> None:
                     if staff and quality == "original":
                         with (
                             zf.open(_zip_info(name), "w", force_zip64=True) as dst,
-                            storage.open(obj.key) as src,
+                            store.open(obj.key) as src,
                         ):
                             shutil.copyfileobj(src, dst, _CHUNK)
                     else:
-                        data = storage.read_bytes(obj.key)
+                        data = store.read_bytes(obj.key)
                         if quality == "original":
                             data = strip_metadata(data)
                         elif stamp:
                             data = watermark.watermarked(
-                                obj.sha256, lambda k=obj.key: storage.read_bytes(k), stamp
+                                obj.sha256, lambda k=obj.key, st=store: st.read_bytes(k), stamp
                             )
                         zf.writestr(_zip_info(name), data)
                 except StripError:
@@ -402,6 +405,7 @@ def _build(db: Session, storage: StorageAdapter, export_id: uuid.UUID) -> None:
             .values(
                 state="ready",
                 storage_key=key,
+                storage_backend=storage.name,  # the provider the ZIP was just written to
                 byte_size=size,
                 file_count=included,
                 finished_at=now,

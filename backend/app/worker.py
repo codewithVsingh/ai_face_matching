@@ -11,19 +11,21 @@ import logging
 import os
 import signal
 import socket
+import tempfile
 import time
 from collections.abc import Callable
+from pathlib import Path
 
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
-from app import exports, jobs, tombstones
+from app import exports, imagepolicy, jobs, profiling, tombstones, uploads
 from app.config import get_settings
 from app.db import SessionLocal
 from app.faces.engine import FaceEngine
 from app.faces.geometry import SUPPRESSION_IOU, iou
 from app.faces.imaging import ImageRejected, load_pil, pil_to_bgr
-from app.media import make_derivative, read_capture_time
+from app.media import make_derivative
 from app.models import (
     Event,
     FaceEmbedding,
@@ -34,7 +36,8 @@ from app.models import (
 )
 from app.retention import purge_guest_data
 from app.storage import get_storage
-from app.storage.base import StorageAdapter, object_key
+from app.storage.base import StorageAdapter, canonical_key, object_key
+from app.storage.registry import StorageRegistry, resolve_obj
 
 log = logging.getLogger("afm.worker")
 SWEEP_EVERY_SECONDS = 600  # guest data retention
@@ -42,7 +45,24 @@ CLEANUP_EVERY_SECONDS = 30  # stored-file deletion retries and expired downloads
 
 
 class JobTerminal(Exception):
-    """Permanent failure: retrying cannot help (bad image, asset gone, ...)."""
+    """Permanent failure: retrying cannot help (bad image, asset gone, ...). `code` is a stable,
+    safe string kept on the job and the asset."""
+
+    def __init__(self, message: str, code: str = "processing_error"):
+        super().__init__(message)
+        self.code = code
+
+
+class Abandoned(Exception):
+    """The asset was deleted or trashed while this job ran: stop, write nothing, resurrect nothing."""
+
+
+def current_recipe() -> str:
+    """Identity of the derivative recipe. A different recipe means different bytes, so changing
+    thumbnail/preview settings or AFM_PIPELINE_VERSION produces NEW representations (the old ones
+    are kept until the new ones are verified and recorded)."""
+    st = get_settings()
+    return f"jpeg:t{st.thumb_px}q{st.thumb_quality}:p{st.preview_px}q{st.preview_quality}:v{st.pipeline_version}"
 
 
 class Pipeline:
@@ -52,6 +72,11 @@ class Pipeline:
         self.storage = storage
         self._engine_factory = engine_factory
         self._engine: FaceEngine | None = None
+        # per-job bookkeeping (a worker handles one job at a time)
+        self._written: list[tuple[object, str]] = []  # objects this attempt created
+        self._stale: list[tuple[object, str]] = []  # replaced objects, removed after the commit
+        self.bytes_read = 0
+        self.bytes_written = 0
 
     @property
     def face_engine(self) -> FaceEngine:
@@ -61,6 +86,7 @@ class Pipeline:
 
     # ---- dispatch -----------------------------------------------------------------------------
     def handle(self, db: Session, job: ProcessingJob) -> None:
+        self._written, self._stale = [], []
         if job.kind == jobs.PROCESS_ASSET:
             self._process_asset(db, job)
         elif job.kind == jobs.INDEX_FACES:
@@ -68,82 +94,195 @@ class Pipeline:
         else:
             raise JobTerminal(f"unknown job kind {job.kind!r}")
 
+    def after_commit(self) -> None:
+        """Remove representations this job replaced (they are no longer referenced)."""
+        for store, key in self._stale:
+            try:
+                store.delete(key)
+            except Exception:
+                log.warning(
+                    "could not remove a replaced derivative; the orphan sweep will", exc_info=True
+                )
+        self._written, self._stale = [], []
+
+    def after_rollback(self) -> None:
+        """Remove representations this attempt wrote but never recorded."""
+        for store, key in self._written:
+            try:
+                store.delete(key)
+            except Exception:
+                log.warning(
+                    "could not remove an unrecorded derivative; the orphan sweep will",
+                    exc_info=True,
+                )
+        self._written, self._stale = [], []
+
     # ---- helpers ------------------------------------------------------------------------------
-    def _load_original(self, db: Session, asset: MediaAsset) -> bytes:
+    def _original(self, db: Session, asset: MediaAsset) -> StorageObject:
         orig = db.scalar(
             select(StorageObject).where(
                 StorageObject.asset_id == asset.id, StorageObject.kind == "original"
             )
         )
         if orig is None:
-            raise JobTerminal("original object missing")
-        return self.storage.read_bytes(orig.key)
+            raise JobTerminal("original object missing", "original_missing")
+        return orig
 
-    def _store_derivative(self, db: Session, asset: MediaAsset, kind: str, blob: bytes) -> None:
+    def _download(self, store, obj: StorageObject) -> Path:
+        """Stream the original into a private scratch file (bounded memory; PIL needs a seekable
+        file). The caller deletes it."""
+        fd, name = tempfile.mkstemp(prefix="afm-proc-", suffix=".bin")
+        path = Path(name)
+        try:
+            with os.fdopen(fd, "wb") as out:
+                if hasattr(store, "iter_chunks"):
+                    for chunk in store.iter_chunks(obj.key):
+                        out.write(chunk)
+                else:
+                    out.write(store.read_bytes(obj.key))
+        except BaseException:
+            path.unlink(missing_ok=True)
+            raise
+        self.bytes_read += path.stat().st_size
+        return path
+
+    def _store_derivative(
+        self, db: Session, asset: MediaAsset, orig: StorageObject, store, kind: str, blob: bytes
+    ) -> None:
+        """Write one derivative next to its original and point the asset at it.
+
+        Legacy (local-disk) keys are overwritten in place (regenerable, as in Phases 2-5). Every
+        other provider gets a NEW random key per run, so a retry or a recipe change never mutates an
+        object that is still referenced; the replaced one is removed only after the commit."""
         import hashlib
 
-        key = object_key(asset.org_id, asset.event_id, asset.id, kind, "jpg")
-        self.storage.put_bytes(key, blob, overwrite=True)  # derivatives are regenerable
         row = db.scalar(
             select(StorageObject).where(
                 StorageObject.asset_id == asset.id, StorageObject.kind == kind
             )
         )
+        legacy = store.name == "local"
+        key = (
+            object_key(asset.org_id, asset.event_id, asset.id, kind, "jpg")
+            if legacy
+            else canonical_key(asset.org_id, asset.event_id, asset.id, kind)
+        )
+        store.put_bytes(key, blob, overwrite=legacy)
+        if not legacy:
+            self._written.append((store, key))
+        self.bytes_written += len(blob)
         values = {
+            "backend": store.name,
+            "bucket": getattr(store, "bucket", None),
             "key": key,
             "content_type": "image/jpeg",
             "byte_size": len(blob),
             "sha256": hashlib.sha256(blob).hexdigest(),
+            "recipe": current_recipe(),
+            "checksum_source": "worker_sha256",
+            "version_id": None,
+            "etag": None,
         }
         if row is None:
-            db.add(
-                StorageObject(
-                    org_id=asset.org_id,
-                    asset_id=asset.id,
-                    kind=kind,
-                    backend=self.storage.name,
-                    **values,
-                )
-            )
+            db.add(StorageObject(org_id=asset.org_id, asset_id=asset.id, kind=kind, **values))
         else:
+            if (row.backend, row.key) != (store.name, key):
+                try:
+                    self._stale.append((resolve_obj(self.storage, row), row.key))
+                except Exception:  # noqa: BLE001 - provider unavailable: leave it for the orphan sweep
+                    log.warning("replaced derivative is on an unavailable provider")
             for k, v in values.items():
                 setattr(row, k, v)
 
     # ---- handlers -----------------------------------------------------------------------------
     def _process_asset(self, db: Session, job: ProcessingJob) -> None:
         asset = db.get(MediaAsset, job.asset_id)
-        if asset is None:
-            return  # deleted while queued: nothing to do
+        if asset is None or asset.deleted_at is not None:
+            return  # deleted or trashed while queued: nothing to do, nothing to resurrect
         settings = get_settings()
-        asset.status = "processing"
-        data = self._load_original(db, asset)
+        orig = self._original(db, asset)
+        store = resolve_obj(self.storage, orig)
+        if asset.status != "ready":  # rebuilding derivatives of a live photo must not hide it
+            asset.status = "processing"
+        lap = profiling.lap()
+        scratch = self._download(store, orig)
+        profiling.count("scratch_bytes", scratch.stat().st_size if profiling.ENABLED else 0)
+        lap = profiling.lap_to("original_download", lap)
         try:
-            im = load_pil(data)
-        except ImageRejected as exc:
-            asset.status = "quarantined"
-            asset.failure_reason = str(exc)[:300]
-            raise JobTerminal(str(exc)) from exc
-
-        asset.width, asset.height = im.size
-        asset.captured_at = read_capture_time(data)
-        self._store_derivative(db, asset, "thumb", make_derivative(im, settings.thumb_px, 80))
-        self._store_derivative(db, asset, "preview", make_derivative(im, settings.preview_px, 85))
-        asset.status = "ready"
-        asset.failure_reason = None
-
-        event = db.get(Event, asset.event_id)
-        if event is not None and event.face_search_enabled:
-            self._index_faces(db, asset, im)
+            try:
+                facts = imagepolicy.inspect_file(
+                    scratch, settings.max_decoded_pixels, settings.max_image_frames
+                )
+                im = load_pil(scratch)
+                lap = profiling.lap_to("inspect_and_full_decode", lap)
+            except (imagepolicy.Rejected, ImageRejected) as exc:
+                code = exc.code if isinstance(exc, imagepolicy.Rejected) else "corrupt_image"
+                asset.status = "quarantined"
+                asset.failure_code = code
+                asset.failure_reason = (
+                    exc.message if isinstance(exc, imagepolicy.Rejected) else str(exc)
+                )[:300]
+                raise JobTerminal(code, code) from exc
+            if not jobs.heartbeat(db, job):
+                raise Abandoned  # our lease was taken over: let the new holder do the work
+            asset.width, asset.height = im.size
+            asset.captured_at = facts.captured_at
+            asset.camera_make, asset.camera_model = facts.camera_make, facts.camera_model
+            asset.exif_orientation, asset.image_format = facts.exif_orientation, facts.format
+            thumb = make_derivative(
+                im,
+                settings.thumb_px,
+                settings.thumb_quality,
+                target_bytes=settings.thumb_target_bytes,
+            )
+            lap = profiling.lap_to("thumb_encode", lap)
+            self._store_derivative(db, asset, orig, store, "thumb", thumb)
+            lap = profiling.lap_to("thumb_store", lap)
+            preview = make_derivative(
+                im,
+                settings.preview_px,
+                settings.preview_quality,
+                target_bytes=settings.preview_target_bytes,
+                min_quality=72,
+            )
+            lap = profiling.lap_to("preview_encode", lap)
+            self._store_derivative(db, asset, orig, store, "preview", preview)
+            lap = profiling.lap_to("preview_store", lap)
+            event = db.get(Event, asset.event_id)
+            if event is not None and event.face_search_enabled:
+                self._index_faces(db, asset, im)
+            # Lock the asset row LAST. Lock order everywhere is event row, then photo row (switching
+            # face search off updates the event first, then the photos), so taking the photo lock
+            # before the face step above could deadlock with it. A delete/trash that happens while
+            # we work either waits for this transaction (and then sees our derivatives) or has
+            # already won (and we stop here, removing what we wrote).
+            locked = db.execute(
+                select(MediaAsset.id, MediaAsset.deleted_at)
+                .where(MediaAsset.id == asset.id)
+                .with_for_update()
+            ).first()
+            if locked is None or locked.deleted_at is not None:
+                raise Abandoned
+            asset.status = "ready"
+            asset.failure_reason = None
+            asset.failure_code = None
+        finally:
+            scratch.unlink(missing_ok=True)
 
     def _index_faces_job(self, db: Session, job: ProcessingJob) -> None:
         asset = db.get(MediaAsset, job.asset_id)
-        if asset is None or asset.status != "ready":
+        if asset is None or asset.status != "ready" or asset.deleted_at is not None:
             return
+        orig = self._original(db, asset)
+        scratch = self._download(resolve_obj(self.storage, orig), orig)
         try:
-            im = load_pil(self._load_original(db, asset))
-        except ImageRejected as exc:
-            raise JobTerminal(str(exc)) from exc
-        self._index_faces(db, asset, im)
+            try:
+                im = load_pil(scratch)
+            except ImageRejected as exc:
+                raise JobTerminal(str(exc), "corrupt_image") from exc
+            self._index_faces(db, asset, im)
+        finally:
+            scratch.unlink(missing_ok=True)
 
     def _index_faces(self, db: Session, asset: MediaAsset, im) -> None:
         """Detect + embed, then store - but only if face search is STILL wanted for this photo.
@@ -172,7 +311,7 @@ class Pipeline:
             .with_for_update(read=True)
             .execution_options(populate_existing=True)
         ).scalar_one_or_none()
-        if locked is None or locked.faces_excluded_at is not None:
+        if locked is None or locked.faces_excluded_at is not None or locked.deleted_at is not None:
             return
         removed = [
             (b.box_x, b.box_y, b.box_w, b.box_h)
@@ -210,37 +349,86 @@ class Pipeline:
 
 
 def run_one(session_factory: sessionmaker, pipeline: Pipeline, worker_id: str) -> bool:
-    """Process at most one job. Returns False when the queue had nothing due."""
+    """Process at most one job. Returns False when the queue had nothing due.
+
+    Fencing: right before committing, the worker checks it still holds the job's lease (and keeps
+    the row locked while it commits). If the lease was taken over, everything this attempt did is
+    rolled back, so a slow or paused worker can never commit over the worker that replaced it."""
     with session_factory() as db:
         job = jobs.lease_next(db, worker_id)
         if job is None:
             return False
         job_id, kind, asset_id = job.id, job.kind, job.asset_id
         try:
-            pipeline.handle(db, job)
+            with profiling.record("worker_job", job_kind=kind):
+                pipeline.handle(db, job)
+            if not jobs.holds_lease(db, job):
+                db.rollback()
+                pipeline.after_rollback()
+                log.warning(
+                    "job %s %s: lease was taken over; discarding this attempt", job_id, kind
+                )
+                return True
             jobs.succeed(db, job)
             db.commit()
+            pipeline.after_commit()
             log.info("job %s %s ok", job_id, kind)
+        except Abandoned:
+            # deleted/trashed (or lease lost) while running: leave no trace of this attempt
+            db.rollback()
+            pipeline.after_rollback()
+            _finish_abandoned(db, job_id)
+            log.info("job %s %s abandoned (asset gone, trashed or lease lost)", job_id, kind)
         except JobTerminal as exc:
+            if not jobs.holds_lease(db, job):
+                db.rollback()
+                pipeline.after_rollback()
+                return True
             # keep the asset changes made before the failure (e.g. status=quarantined)
-            jobs.fail(db, job, str(exc), retryable=False)
+            jobs.fail(db, job, str(exc), retryable=False, code=exc.code)
             db.commit()
-            log.warning("job %s %s terminal: %s", job_id, kind, exc)
+            pipeline.after_rollback()
+            log.warning("job %s %s terminal: %s", job_id, kind, exc.code)
         except Exception as exc:
             db.rollback()
+            pipeline.after_rollback()
             job = db.get(ProcessingJob, job_id, populate_existing=True)
-            retry = jobs.fail(db, job, f"{type(exc).__name__}: {exc}", retryable=True)
+            code = getattr(exc, "code", "processing_error")  # StorageError carries a stable code
+            retry = jobs.fail(db, job, f"{type(exc).__name__}: {exc}", retryable=True, code=code)
             if not retry and kind == jobs.PROCESS_ASSET:
                 db.execute(
                     update(MediaAsset)
-                    .where(MediaAsset.id == asset_id)
-                    .values(status="failed", failure_reason="processing_error")
+                    .where(
+                        MediaAsset.id == asset_id,
+                        MediaAsset.deleted_at.is_(None),
+                        MediaAsset.status != "ready",  # a live photo keeps the derivatives it has
+                    )
+                    .values(status="failed", failure_reason="processing_error", failure_code=code)
                 )
             db.commit()
             log.exception(
                 "job %s %s failed (%s)", job_id, kind, "will retry" if retry else "terminal"
             )
         return True
+
+
+def _finish_abandoned(db: Session, job_id: int) -> None:
+    """Close a job whose asset no longer wants it (only if we still hold the lease). When the asset
+    was deleted its job rows went with it, so there may be nothing left to close."""
+    job = db.get(ProcessingJob, job_id, populate_existing=True)
+    if job is not None and job.state == "leased":
+        jobs.succeed(db, job)
+        db.commit()
+
+
+def _expire_uploads(db: Session, storage) -> dict[str, int]:
+    """Free the reservations and staging objects of uploads that were never finished."""
+    registry = (
+        storage
+        if isinstance(storage, StorageRegistry)
+        else StorageRegistry({storage.name: storage}, default=storage.name)
+    )
+    return {"uploads_expired": uploads.expire_stale(db, registry)}
 
 
 def _with_db(fn, storage):
@@ -281,6 +469,7 @@ def main(argv: list[str] | None = None) -> int:
             last_cleanup = time.monotonic()
             _guarded("file deletion retries", lambda: _with_db(tombstones.sweep, storage))
             _guarded("expired downloads", lambda: _with_db(exports.sweep, storage))
+            _guarded("expired uploads", lambda: _with_db(_expire_uploads, storage))
         if time.monotonic() - last_sweep >= SWEEP_EVERY_SECONDS:
             last_sweep = time.monotonic()
             _guarded(

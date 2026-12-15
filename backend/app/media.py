@@ -19,16 +19,39 @@ def sniff_image_type(head: bytes) -> str | None:
     return None
 
 
-def make_derivative(im: Image.Image, max_side: int, quality: int = 85) -> bytes:
+def make_derivative(
+    im: Image.Image,
+    max_side: int,
+    quality: int = 85,
+    *,
+    target_bytes: int | None = None,
+    min_quality: int = 70,
+) -> bytes:
     """Downscaled JPEG rebuilt from pixels only: EXIF (GPS, camera serial, ...) is NOT carried over.
-    The colour profile is kept so colours stay right."""
+    The colour profile is kept so colours stay right. Progressive JPEGs use a soft byte
+    budget: lower quality in bounded steps, never below the quality floor just to hit
+    an arbitrary size. Detailed photos/large colour profiles may exceed that target.
+    The source image and the immutable uploaded original are not modified.
+    """
+    if max_side < 1 or not 1 <= quality <= 95 or not 1 <= min_quality <= 95:
+        raise ValueError("Invalid derivative dimensions or quality")
+    if target_bytes is not None and target_bytes < 1:
+        raise ValueError("Derivative target must be positive")
     out = im.convert("RGB")
     out.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
-    buf = io.BytesIO()
     icc = im.info.get("icc_profile")
     save_kwargs = {"icc_profile": icc} if icc else {}
-    out.save(buf, "JPEG", quality=quality, optimize=True, **save_kwargs)
-    return buf.getvalue()
+    floor = min(quality, min_quality)
+    qualities = list(range(quality, floor - 1, -6))
+    if qualities[-1] != floor:
+        qualities.append(floor)
+    for candidate in qualities:
+        buf = io.BytesIO()
+        out.save(buf, "JPEG", quality=candidate, optimize=True, progressive=True, **save_kwargs)
+        result = buf.getvalue()
+        if target_bytes is None or len(result) <= target_bytes:
+            return result
+    return result
 
 
 def read_capture_time(data: bytes) -> datetime | None:

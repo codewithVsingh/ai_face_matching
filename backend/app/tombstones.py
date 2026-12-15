@@ -24,11 +24,23 @@ from sqlalchemy.orm import Session
 
 from app.models import DeletionTombstone
 from app.storage.base import StorageAdapter
+from app.storage.registry import resolve
 
 log = logging.getLogger("afm.tombstones")
 
 _BACKOFF_FIRST = timedelta(minutes=1)
 _BACKOFF_MAX = timedelta(hours=6)
+
+
+def entry(backend: str | None, key: str) -> str:
+    """One manifest line. Legacy local files stay a bare key; anything else is `backend|key`, so
+    the file is deleted from the provider it was written to (never from the current default)."""
+    return key if backend in (None, "local") else f"{backend}|{key}"
+
+
+def parse(item: str) -> tuple[str, str]:
+    backend, sep, key = item.partition("|")
+    return (backend, key) if sep else ("local", item)
 
 
 def record(
@@ -64,11 +76,14 @@ def run(db: Session, storage: StorageAdapter, tombstone: DeletionTombstone) -> b
         return True
     remaining: list[str] = []
     last_error: str | None = None
-    for key in list(tombstone.storage_keys):
+    for item in list(tombstone.storage_keys):
+        backend, key = parse(item)
         try:
-            storage.delete(key)  # deleting a file that is already gone is not an error
+            # deleting a file that is already gone is not an error; an unknown/disabled provider
+            # raises ProviderUnavailable and the entry simply stays until it is available again
+            resolve(storage, backend).delete(key)
         except Exception as exc:  # noqa: BLE001 - any storage failure means "try again later"
-            remaining.append(key)
+            remaining.append(item)
             last_error = type(exc).__name__
             log.warning("could not delete a stored file (%s); will retry", last_error)
     now = datetime.now(UTC)

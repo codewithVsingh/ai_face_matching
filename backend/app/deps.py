@@ -95,14 +95,16 @@ def load_folder(db: Session, user: User, folder_id: uuid.UUID) -> Folder:
     return folder
 
 
-def load_asset(db: Session, user: User, asset_id: uuid.UUID) -> MediaAsset:
+def load_asset(
+    db: Session, user: User, asset_id: uuid.UUID, roles: tuple[str, ...] = WRITE_ROLES
+) -> MediaAsset:
     asset = db.scalar(
         select(MediaAsset)
         .join(Membership, Membership.org_id == MediaAsset.org_id)
         .where(
             MediaAsset.id == asset_id,
             Membership.user_id == user.id,
-            Membership.role.in_(WRITE_ROLES),
+            Membership.role.in_(roles),
         )
     )
     if asset is None:

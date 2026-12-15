@@ -11,7 +11,8 @@ from pydantic import BaseModel
 
 from app.api.assets import CHUNK
 from app.models import ExportJob
-from app.storage.base import StorageAdapter
+from app.storage.base import ProviderUnavailable, StorageAdapter
+from app.storage.registry import resolve
 
 
 class ExportOut(BaseModel):
@@ -56,9 +57,16 @@ def zip_response(storage: StorageAdapter, e: ExportJob, filename: str) -> Stream
             else status.HTTP_404_NOT_FOUND,
             "This download is not ready" if e.state in ("queued", "running") else "Not available",
         )
-    if not storage.exists(e.storage_key):
+    try:
+        store = resolve(
+            storage, e.storage_backend or "local"
+        )  # the provider the ZIP was written to
+        present = store.exists(e.storage_key)
+    except ProviderUnavailable:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Storage is unavailable") from None
+    if not present:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Not available")
-    f = storage.open(e.storage_key)
+    f = store.open(e.storage_key)
 
     def stream():
         try:
