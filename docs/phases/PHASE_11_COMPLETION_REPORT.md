@@ -1,6 +1,6 @@
 # Phase 11 - Premium guest-facing portal and event experience: completion report
 
-Date: 2026-12-15. Local only: **nothing was pushed, merged or deployed, and nothing is committed yet** (the Phase 11 prompt did not authorise a commit; the work is in the working tree on top of `624f62b`, which is what origin/main holds).
+Date: 2026-12-15. Local only: committed as `5c6285a` and pushed to origin/main on the owner's instruction after this report was written; nothing was merged or deployed.
 Backlog: `docs/roadmap/MASTER_PENDING_ITEMS.md` (Phase 11 limits are P11-1 to P11-9).
 
 ## Verdicts (given separately)
