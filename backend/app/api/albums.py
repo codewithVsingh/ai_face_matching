@@ -9,6 +9,7 @@ from pydantic import BaseModel, StringConstraints
 from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.orm import Session
 
+from app import proofing
 from app.audit import audit
 from app.deps import CurrentUser, DbSession, load_album, load_event, load_folder
 from app.models import MAX_FOLDER_DEPTH, Album, Folder, MediaAsset
@@ -338,6 +339,12 @@ def rename_album(
 def delete_album(album_id: uuid.UUID, user: CurrentUser, db: DbSession) -> None:
     """Deletes the album and its folders. Photos are NOT deleted: they become unfiled."""
     album = load_album(db, user, album_id, "albums.write")
+    in_use = proofing.title_using(db, album_id=album.id)
+    if in_use:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"The proofing \u201c{in_use}\u201d uses this album. Delete that proofing first.",
+        )
     db.execute(
         update(MediaAsset)
         .where(MediaAsset.album_id == album.id)

@@ -130,6 +130,11 @@ export default function EventSharing() {
                   <tr key={g.id}>
                     <td className="px-4 py-3">
                       <span className="font-medium">{g.label ?? 'Untitled link'}</span>
+                      {g.proof_client && (
+                        <span className="ml-2 align-middle">
+                          <Badge tone="accent">Proofing: {g.proofing_title}</Badge>
+                        </span>
+                      )}
                       <span className="mt-0.5 block text-sm text-muted">
                         {g.kind === 'password' ? 'Link + password' : 'Anyone with the link'}
                         {g.can_download

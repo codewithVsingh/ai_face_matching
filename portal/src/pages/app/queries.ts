@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { albums, assets, collectionsApi, drive, eventTeam, events, grants, removalRequests } from '../../api/photographer'
+import { albums, assets, collectionsApi, drive, eventTeam, events, grants, proofings, removalRequests } from '../../api/photographer'
 import type { Processing } from '../../api/types'
 import type { AssetFilter, AssetSort } from '../../api/photographer'
 
@@ -25,6 +25,9 @@ export function useAssets(eventId: string, filter: AssetFilter, sort: AssetSort 
   })
 }
 
+export const useProofings = (eventId: string, enabled = true) =>
+  useQuery({ queryKey: ['proofings', eventId], queryFn: () => proofings.list(eventId), enabled: enabled && !!eventId })
+export const useProofing = (id: string) => useQuery({ queryKey: ['proofing', id], queryFn: () => proofings.get(id), enabled: !!id })
 export const useEventTeam = (eventId: string) => useQuery({ queryKey: ['event-team', eventId], queryFn: () => eventTeam.get(eventId) })
 export const useGrants = (eventId: string) => useQuery({ queryKey: ['grants', eventId], queryFn: () => grants.list(eventId) })
 export const pendingCount = (p?: Processing) => (p?.assets.uploaded ?? 0) + (p?.assets.processing ?? 0)

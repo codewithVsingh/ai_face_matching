@@ -28,9 +28,11 @@ from app.api import (
     guest_exports,
     guest_extras,
     guest_preview,
+    guest_proofing,
     highlights,
     notifications,
     people,
+    proofing,
     removal_requests,
     uploads,
     workspaces,
@@ -105,6 +107,8 @@ app.include_router(collections.router)
 app.include_router(guest_preview.router)
 app.include_router(guest.router)
 app.include_router(guest_extras.router)
+app.include_router(guest_proofing.router)
+app.include_router(proofing.router)
 app.include_router(guest_exports.router)
 app.include_router(event_exports.router)
 app.include_router(people.router)

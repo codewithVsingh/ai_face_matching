@@ -13,6 +13,14 @@ type Item = { to: string; label: string; icon: IconName; end?: boolean }
 
 /** What the guest can actually use on this link: nothing is listed unless it works. */
 export function guestNav(s: NonNullable<ReturnType<typeof useGuestSession>['data']>): Item[] {
+  // a client's proofing link is for choosing photos: the selection comes first and the session-only heart is not offered
+  if (s.proofing) {
+    const items: Item[] = [{ to: '/guest/proofing', label: 'My selection', icon: 'check' }]
+    if (s.can_download) items.push({ to: '/guest/downloads', label: 'Downloads', icon: 'download' })
+    if (s.access.kind === 'password') items.push({ to: '/guest/access', label: 'Private access', icon: 'lock' })
+    items.push({ to: '/guest/help', label: 'Help & privacy', icon: 'help' })
+    return items
+  }
   const items: Item[] = [{ to: '/guest', label: 'Event home', icon: 'home', end: true }]
   if (s.face_search.available && !s.access.preview) items.push({ to: '/guest/find', label: 'My photos', icon: 'user' })
   items.push({ to: '/guest/albums', label: 'Albums', icon: 'folder' })

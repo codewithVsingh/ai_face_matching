@@ -320,10 +320,16 @@ def _prefs(c, **body):
 def test_preferences_expose_the_e_mail_choices_and_their_defaults(client, owner, mailbox):
     p = client.get("/api/account/preferences").json()
     assert p["email_configured"] is True
-    assert p["email"] == {"team": True, "uploads": False, "system": True, "guests": True}
+    assert p["email"] == {
+        "team": True,
+        "uploads": False,
+        "system": True,
+        "guests": True,
+        "proofing": True,  # Phase 16: a client submitted their selection
+    }
     # the portal lists the keys and shows the labels: an object (code -> label), never a list
     assert isinstance(p["categories"], dict)
-    assert set(p["categories"]) == {"team", "uploads", "system", "guests"}
+    assert set(p["categories"]) == {"team", "uploads", "system", "guests", "proofing"}
     assert all(isinstance(label, str) and label for label in p["categories"].values())
     assert _prefs(client, email={"uploads": True})["email"]["uploads"] is True
     assert (

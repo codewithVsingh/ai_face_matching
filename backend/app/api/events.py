@@ -168,6 +168,8 @@ _FULL_ACCESS = (
     "people.manage",
     "exports",
     "settings.manage",
+    "proofing.view",
+    "proofing.manage",
 )
 
 

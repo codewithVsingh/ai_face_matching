@@ -55,6 +55,16 @@ import type {
   EmailTestResult,
   RemovalAction,
   RemovalRequestPage,
+  ProofClient,
+  ProofClientCreated,
+  ProofExportCheck,
+  ProofExportFormat,
+  ProofExportInclude,
+  ProofReviewFilter,
+  ProofReviewPage,
+  Proofing,
+  ProofingInput,
+  ProofingPatch,
 } from './types'
 
 export const auth = {
@@ -407,4 +417,34 @@ export const collectionsApi = {
     api<ItemsResult>(`/api/collections/${id}/items`, { method: 'PUT', json: { asset_ids: assetIds } }),
   removeItems: (id: string, assetIds: string[]) =>
     api<ItemsResult>(`/api/collections/${id}/items/remove`, { method: 'POST', json: { asset_ids: assetIds } }),
+}
+
+/** Phase 16: client proofing, the studio's side. Exports are plain downloads: the URL is built here and opened by the browser. */
+export const proofings = {
+  list: (eventId: string) => api<Proofing[]>(`/api/events/${eventId}/proofings`),
+  get: (id: string) => api<Proofing>(`/api/proofings/${id}`),
+  create: (eventId: string, b: ProofingInput) => api<Proofing>(`/api/events/${eventId}/proofings`, { method: 'POST', json: b }),
+  patch: (id: string, b: ProofingPatch) => api<Proofing>(`/api/proofings/${id}`, { method: 'PATCH', json: b }),
+  remove: (id: string) => api(`/api/proofings/${id}`, { method: 'DELETE' }),
+  addClient: (id: string, b: { name: string; email?: string | null; kind?: 'invite' | 'password'; password?: string }) =>
+    api<ProofClientCreated>(`/api/proofings/${id}/clients`, { method: 'POST', json: b }),
+  removeClient: (id: string, clientId: string) => api(`/api/proofings/${id}/clients/${clientId}`, { method: 'DELETE' }),
+  approve: (id: string, clientId: string) => api<ProofClient>(`/api/proofings/${id}/clients/${clientId}/approve`, { method: 'POST' }),
+  reopen: (id: string, clientId: string, note?: string) =>
+    api<ProofClient>(`/api/proofings/${id}/clients/${clientId}/reopen`, { method: 'POST', json: note?.trim() ? { note: note.trim() } : {} }),
+  review: (id: string, q: { client: string; choice: ProofReviewFilter; q?: string; offset?: number; limit?: number }) => {
+    const p = new URLSearchParams({ client: q.client, choice: q.choice, offset: String(q.offset ?? 0), limit: String(q.limit ?? 60) })
+    if (q.q?.trim()) p.set('q', q.q.trim())
+    return api<ProofReviewPage>(`/api/proofings/${id}/review?${p}`)
+  },
+  exportQuery: (q: { format: ProofExportFormat; client: string; include: ProofExportInclude; ext?: boolean }) => {
+    const p = new URLSearchParams({ format: q.format, client: q.client, include: q.include })
+    if (q.ext !== undefined) p.set('ext', String(q.ext))
+    return p
+  },
+  exportCheck: (id: string, q: { format: ProofExportFormat; client: string; include: ProofExportInclude; ext?: boolean }) =>
+    api<ProofExportCheck>(`/api/proofings/${id}/export/check?${proofings.exportQuery(q)}`),
+  /** the address the browser opens to download the file (same site, signed in by the cookie) */
+  exportUrl: (id: string, q: { format: ProofExportFormat; client: string; include: ProofExportInclude; ext?: boolean }) =>
+    `/api/proofings/${id}/export?${proofings.exportQuery(q)}`,
 }

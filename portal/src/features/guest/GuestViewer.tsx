@@ -3,6 +3,9 @@ import type { PointerEvent as RPointerEvent } from 'react'
 import type { GuestAsset } from '../../api/types'
 import { Icon } from '../../components/ui/Icon'
 import { canShareFiles, DownloadError, fetchPhoto, saveBlob, sharePhoto } from './download'
+import { toggledChoice } from '../proofing/guestHooks'
+import { ProofViewerBar } from '../proofing/ProofControls'
+import type { ProofApi } from '../proofing/ProofControls'
 
 type Props = {
   items: GuestAsset[]
@@ -19,6 +22,8 @@ type Props = {
   slideshowSeconds?: number | null
   /** false hides the Share button (it does not, and cannot, stop a screenshot) */
   allowSharing?: boolean
+  /** a client's proofing: choice buttons, a note and the S / M / X / F keys replace the favourite heart */
+  proof?: ProofApi
 }
 
 const MIN = 1
@@ -29,7 +34,7 @@ const MAX = 5
  * fullscreen, favourite, download (with progress) and share. It only ever shows what the guest API
  * returned: no file names, no metadata, and "download" appears only when the link allows it.
  */
-export function GuestViewer({ items, index, onIndexChange, onClose, onNearEnd, onFavorite, title, onAskRemoval, slideshowSeconds, allowSharing = true }: Props) {
+export function GuestViewer({ items, index, onIndexChange, onClose, onNearEnd, onFavorite, title, onAskRemoval, slideshowSeconds, allowSharing = true, proof }: Props) {
   const ref = useRef<HTMLDialogElement>(null)
   const open = index !== null && items[index] !== undefined
   const item = index !== null ? items[index] : undefined
@@ -110,16 +115,31 @@ export function GuestViewer({ items, index, onIndexChange, onClose, onNearEnd, o
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return
       if (document.querySelectorAll('dialog[open]').length > 1) return
+      // typing a note must not zoom, page or mark the photo
+      if (e.target instanceof HTMLElement && e.target.closest('input, textarea, select, [contenteditable]')) return
+      const current = index !== null ? items[index] : undefined
+      if (proof && current && !proof.locked) {
+        const k = e.key.toLowerCase()
+        const mark = proof.markOf(current.id)
+        if (k === 's' || k === 'm' || k === 'x') {
+          proof.onMark(current.id, { choice: toggledChoice(mark, k === 's' ? 'selected' : k === 'm' ? 'maybe' : 'rejected') })
+          return
+        }
+        if (k === 'f') {
+          proof.onMark(current.id, { favorite: !mark?.favorite })
+          return
+        }
+      }
       if (e.key === 'ArrowRight') go(1)
       else if (e.key === 'ArrowLeft') go(-1)
       else if (e.key === '+' || e.key === '=') setZ(zoom * 1.4)
       else if (e.key === '-') setZ(zoom / 1.4)
       else if (e.key === '0') setZ(1)
-      else if (e.key.toLowerCase() === 'f') void toggleFullscreen()
+      else if (e.key.toLowerCase() === 'f' && !proof) void toggleFullscreen()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [open, go, setZ, zoom])
+  }, [open, go, setZ, zoom, proof, index, items])
 
   // warm the neighbours so paging feels instant
   useEffect(() => {
@@ -242,9 +262,13 @@ export function GuestViewer({ items, index, onIndexChange, onClose, onNearEnd, o
             </button>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-2 px-3 py-3" style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
-            <button type="button" className="guest-viewer-btn" aria-pressed={item.favorite} onClick={() => onFavorite(item)}>
-              <span aria-hidden="true">{item.favorite ? '♥' : '♡'}</span> {item.favorite ? 'Favourite' : 'Add to favourites'}
-            </button>
+            {proof ? (
+              <ProofViewerBar assetId={item.id} proof={proof} />
+            ) : (
+              <button type="button" className="guest-viewer-btn" aria-pressed={item.favorite} onClick={() => onFavorite(item)}>
+                <span aria-hidden="true">{item.favorite ? '♥' : '♡'}</span> {item.favorite ? 'Favourite' : 'Add to favourites'}
+              </button>
+            )}
             {item.download_url && (
               <button type="button" className="guest-viewer-btn" disabled={!!busy} onClick={() => void download(false)}>
                 <Icon name="download" className="size-5" />

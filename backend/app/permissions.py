@@ -65,9 +65,20 @@ ACTIVITY_ROLES = CAPABILITIES["activity.view"]
 EVENT_SCOPED_ROLES = ("collaborator", "organizer")
 EVENT_CAPABILITIES: dict[str, frozenset[str]] = {
     # works on the material: sees the event, views and uploads photos, organises albums and folders
-    "collaborator": frozenset({"event.view", "assets.read", "assets.write", "albums.write"}),
+    "collaborator": frozenset(
+        {"event.view", "assets.read", "assets.write", "albums.write", "proofing.view"}
+    ),
     # coordinates: sees the event and photos, edits its details and client information, manages guest links
-    "organizer": frozenset({"event.view", "assets.read", "event.edit", "sharing.manage"}),
+    "organizer": frozenset(
+        {
+            "event.view",
+            "assets.read",
+            "event.edit",
+            "sharing.manage",
+            "proofing.view",
+            "proofing.manage",
+        }
+    ),
 }
 EVENT_ASSIGNABLE_ROLES = (
     "photographer",

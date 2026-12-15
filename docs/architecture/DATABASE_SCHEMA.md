@@ -159,3 +159,18 @@ Three new tables and three new columns; nothing is renamed or removed and every 
 | `access_grant.preview_draft` | boolean, default false: a photographer's preview that shows the unpublished design. |
 
 Downgrade drops the three tables and the three columns with their constraints (collections, draft and published designs, gallery kinds and collection-only links are lost; photos, events and event-wide links are untouched; a standalone gallery becomes an ordinary event).
+
+## Phase 16 changes (migration `0012`, additive; applied to `afm` on 2026-12-16 after a verified backup)
+
+Four new tables; nothing existing is renamed, removed or changed (`access_grant` is untouched: a client link is an ordinary link). Tested in `tests/test_migration_0012.py` (up from 0011 with data, down, up again, models == migrations, constraints) on a disposable database; the backup of `afm` was restored into a scratch database first and the migration proven there before it was applied.
+
+| Table | Purpose and key points |
+|---|---|
+| `proofing` (new) | event-scoped: `title`, `instructions` (<= 1000), scope = whole event, one `album_id` or one `collection_id` (composite foreign keys, **no cascade**: an album or collection a proofing uses cannot be deleted, the delete endpoints answer 409 first; `ck_proofing_one_scope`), `min_select`, `max_select` (`>= 1`, `min <= max`), `deadline_at`, `can_download`, `download_quality`, `link_expires_at`, `created_by`. Unique `(id, event_id)`; index on `event_id`. At most 20 per event (application rule). |
+| `proof_client` (new) | one invited client; **identity survives link replacement**: `name`, `email` (the studio's own note, nothing is ever sent to it), `grant_id` (foreign key to `access_grant`, `SET NULL`, unique), `state` (`open`, `submitted`, `approved`), `round` (>= 1), `opened_at`, `last_activity_at`, `submitted_at`, `approved_at`, `reopened_at`, `reopen_note`, `client_note`. Composite foreign key to `proofing(id, event_id)` (cascade). At most 20 per proofing (application rule). |
+| `proof_selection` (new) | what one client decided about one photo. **Primary key `(client_id, asset_id)` where `asset_id` is the canonical photo id, never the file name.** Composite foreign keys to `proof_client` and to `media_asset(id, event_id)` (both cascade, so a photo of another event cannot be marked). `choice` (`selected`, `maybe`, `rejected` or none), `favorite`, `note` (1 to 500 characters), `updated_at`; check `carries_something` (a row has a choice, a favourite or a note, otherwise it is deleted). At most 5,000 marked photos per client (application rule). Indexes `(client_id, choice)` and `asset_id`. |
+| `proof_submission` (new) | the frozen record of one submit: `round`, `submitted_at`, `selected_count`, `snapshot` (`jsonb`, `[{asset_id, filename, note}]` as they were then), `client_note`, `resolution` (`approved` or `reopened`), `resolved_at/by`. Unique `(client_id, round)`. The review page compares the snapshot with the live photo to show "file name changed since submission" and "no longer available". |
+
+What is deliberately **not** stored: no e-mail is ever sent to `proof_client.email`, no selfie or face data is involved, and the export files are built when downloaded and never stored.
+
+Downgrade drops the four tables (proofings, clients, selections and submissions are lost; photos, events and links are untouched, a client link simply becomes an ordinary link).

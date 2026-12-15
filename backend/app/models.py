@@ -1238,3 +1238,164 @@ class CollectionItem(Base):
         ),
         Index("ix_collection_item_asset_id", "asset_id"),
     )
+
+
+PROOF_STATES = ("open", "submitted", "approved")
+PROOF_CHOICES = ("selected", "maybe", "rejected")
+MAX_PROOF_NOTE = 500
+
+
+class Proofing(Base):
+    """Phase 16: a client photo selection round for one event (or one album / collection of it).
+    Every invited client gets their own link and their own selection (`ProofClient`)."""
+
+    __tablename__ = "proofing"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    event_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    title: Mapped[str] = mapped_column(sa.Text)
+    instructions: Mapped[str | None] = mapped_column(sa.Text)
+    # the photos the clients may choose from: the whole event, or one album, or one collection
+    album_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid)
+    collection_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid)
+    min_select: Mapped[int | None] = mapped_column(sa.Integer)
+    max_select: Mapped[int | None] = mapped_column(sa.Integer)
+    deadline_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    # applied to every client link made for this proofing
+    can_download: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("false"))
+    download_quality: Mapped[str] = mapped_column(sa.Text, server_default="web")
+    link_expires_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("app_user.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = created()
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["event_id", "org_id"], ["event.id", "event.org_id"], ondelete="CASCADE"
+        ),
+        # no ondelete on the two scope keys: an album or collection that a proofing uses cannot be
+        # deleted behind its back (the delete endpoints answer 409 first)
+        ForeignKeyConstraint(["album_id", "event_id"], ["album.id", "album.event_id"]),
+        ForeignKeyConstraint(
+            ["collection_id", "event_id"], ["collection.id", "collection.event_id"]
+        ),
+        UniqueConstraint("id", "event_id", name="uq_proofing_id_event_id"),
+        CheckConstraint("length(trim(title)) > 0", name="title_not_blank"),
+        CheckConstraint("album_id IS NULL OR collection_id IS NULL", name="one_scope"),
+        CheckConstraint("min_select IS NULL OR min_select >= 1", name="min_positive"),
+        CheckConstraint("max_select IS NULL OR max_select >= 1", name="max_positive"),
+        CheckConstraint(
+            "min_select IS NULL OR max_select IS NULL OR min_select <= max_select",
+            name="min_le_max",
+        ),
+        CheckConstraint(_in("download_quality", DOWNLOAD_QUALITIES), name="download_quality_valid"),
+        Index("ix_proofing_event_id", "event_id"),
+    )
+
+
+class ProofClient(Base):
+    """One invited client of a proofing. The client, not the link, owns the selection: replacing a
+    lost link repoints `grant_id`, so nothing the client chose is lost."""
+
+    __tablename__ = "proof_client"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    event_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    proofing_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    name: Mapped[str] = mapped_column(sa.Text)
+    email: Mapped[str | None] = mapped_column(sa.Text)  # the studio's note; nothing is ever sent to it
+    grant_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("access_grant.id", ondelete="SET NULL")
+    )
+    state: Mapped[str] = mapped_column(sa.Text, server_default="open")
+    round: Mapped[int] = mapped_column(sa.Integer, server_default=text("1"))
+    opened_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    last_activity_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    submitted_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    approved_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    reopened_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    reopen_note: Mapped[str | None] = mapped_column(sa.Text)
+    client_note: Mapped[str | None] = mapped_column(sa.Text)
+    created_at: Mapped[datetime] = created()
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["event_id", "org_id"], ["event.id", "event.org_id"], ondelete="CASCADE"
+        ),
+        ForeignKeyConstraint(
+            ["proofing_id", "event_id"],
+            ["proofing.id", "proofing.event_id"],
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint("id", "event_id", name="uq_proof_client_id_event_id"),
+        UniqueConstraint("grant_id"),
+        CheckConstraint("length(trim(name)) > 0", name="name_not_blank"),
+        CheckConstraint(_in("state", PROOF_STATES), name="state_valid"),
+        CheckConstraint("round >= 1", name="round_positive"),
+        Index("ix_proof_client_proofing_id", "proofing_id"),
+    )
+
+
+class ProofSelection(Base):
+    """What one client decided about one photo. Keyed by the photo's id (never its file name), so a
+    rename or a re-upload cannot silently detach an approval."""
+
+    __tablename__ = "proof_selection"
+    client_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid, primary_key=True)
+    asset_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid, primary_key=True)
+    event_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    choice: Mapped[str | None] = mapped_column(sa.Text)
+    favorite: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("false"))
+    note: Mapped[str | None] = mapped_column(sa.Text)
+    created_at: Mapped[datetime] = created()
+    updated_at: Mapped[datetime] = created()
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["client_id", "event_id"],
+            ["proof_client.id", "proof_client.event_id"],
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["asset_id", "event_id"], ["media_asset.id", "media_asset.event_id"], ondelete="CASCADE"
+        ),
+        CheckConstraint("choice IS NULL OR " + _in("choice", PROOF_CHOICES), name="choice_valid"),
+        CheckConstraint(
+            f"note IS NULL OR length(note) BETWEEN 1 AND {MAX_PROOF_NOTE}", name="note_length"
+        ),
+        CheckConstraint(
+            "choice IS NOT NULL OR favorite OR note IS NOT NULL", name="carries_something"
+        ),
+        Index("ix_proof_selection_client_choice", "client_id", "choice"),
+        Index("ix_proof_selection_asset_id", "asset_id"),
+    )
+
+
+class ProofSubmission(Base):
+    """The frozen record of one submitted selection: which photos (by id, with the file name they had
+    then) and the client's note. The review page compares it with the live photos."""
+
+    __tablename__ = "proof_submission"
+    id: Mapped[uuid.UUID] = pk()
+    client_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    event_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    round: Mapped[int] = mapped_column(sa.Integer)
+    submitted_at: Mapped[datetime] = created()
+    selected_count: Mapped[int] = mapped_column(sa.Integer)
+    snapshot: Mapped[list] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    client_note: Mapped[str | None] = mapped_column(sa.Text)
+    resolution: Mapped[str | None] = mapped_column(sa.Text)  # approved | reopened
+    resolved_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    resolved_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("app_user.id", ondelete="SET NULL")
+    )
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["client_id", "event_id"],
+            ["proof_client.id", "proof_client.event_id"],
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint("client_id", "round", name="uq_proof_submission_client_id_round"),
+        CheckConstraint(
+            "resolution IS NULL OR resolution IN ('approved', 'reopened')",
+            name="resolution_valid",
+        ),
+    )

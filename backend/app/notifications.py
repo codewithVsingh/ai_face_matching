@@ -21,9 +21,10 @@ CATEGORIES = {
     "uploads": "Photos and uploads",
     "system": "Workspace and system",
     "guests": "Guest requests",
+    "proofing": "Client selections",
 }
 # E-mail copies: on unless the person turns them off, except the noisy category (upload problems).
-EMAIL_DEFAULTS = {"team": True, "uploads": False, "system": True, "guests": True}
+EMAIL_DEFAULTS = {"team": True, "uploads": False, "system": True, "guests": True, "proofing": True}
 EMAIL_MIN_GAP_SECONDS = 60  # one e-mail per person per category per minute; the rest stay in-app
 
 

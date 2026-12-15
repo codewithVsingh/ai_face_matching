@@ -15,6 +15,9 @@ import EventHighlights from './pages/app/EventHighlights'
 import EventLayout from './pages/app/EventLayout'
 import EventAIDelivery from './pages/app/EventAIDelivery'
 import EventPhotos from './pages/app/EventPhotos'
+import EventProofing from './pages/app/EventProofing'
+import ProofingDetail from './pages/app/ProofingDetail'
+import ProofingReview from './pages/app/ProofingReview'
 import EventRequests from './pages/app/EventRequests'
 import EventTrash from './pages/app/EventTrash'
 import EventSettings from './pages/app/EventSettings'
@@ -47,6 +50,7 @@ import GuestDownloadsPage from './pages/guest/GuestDownloadsPage'
 import GuestHelp from './pages/guest/GuestHelp'
 import GuestHighlights from './pages/guest/GuestHighlights'
 import GuestHome from './pages/guest/GuestHome'
+import GuestProofing from './pages/guest/GuestProofing'
 
 function NotFound() {
   return (
@@ -115,6 +119,9 @@ export function AppRoutes() {
           <Route path="design" element={<EventDesign />} />
           <Route path="people" element={<EventAIDelivery />} />
           <Route path="sharing" element={<EventSharing />} />
+          <Route path="proofing" element={<EventProofing />} />
+          <Route path="proofing/:proofingId" element={<ProofingDetail />} />
+          <Route path="proofing/:proofingId/review" element={<ProofingReview />} />
           <Route path="highlights" element={<EventHighlights />} />
           <Route path="preview" element={<EventGuestPreview />} />
           <Route path="requests" element={<EventRequests />} />
@@ -149,6 +156,7 @@ export function AppRoutes() {
         <Route path="help" element={<GuestHelp />} />
         <Route path="find" element={<GuestFind />} />
         <Route path="favorites" element={<GuestFavorites />} />
+        <Route path="proofing" element={<GuestProofing />} />
       </Route>
     </Routes>
   )

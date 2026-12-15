@@ -1,5 +1,5 @@
 import { api } from './http'
-import type { ConsentNotice, ExportItem, GuestAlbum, GuestAssetPage, GuestCollection, GuestExportScope, GuestPulse, GuestSession, GuestTree, SearchResult } from './types'
+import type { ConsentNotice, ExportItem, GuestAlbum, GuestAssetPage, GuestCollection, GuestExportScope, GuestProofMark, GuestProofMarkInput, GuestProofMarkResult, GuestProofState, GuestPulse, GuestSession, GuestTree, SearchResult } from './types'
 
 export const guest = {
   notice: () => api<ConsentNotice>('/api/guest/consent-notice'),
@@ -53,4 +53,13 @@ export const guestExports = {
   create: (scope: GuestExportScope, albumId?: string, assetIds?: string[]) =>
     api<ExportItem>('/api/guest/exports', { method: 'POST', json: { scope, album_id: albumId, asset_ids: assetIds } }),
   remove: (id: string) => api(`/api/guest/exports/${id}`, { method: 'DELETE' }),
+}
+
+/** The client's side of a proofing: the selection belongs to the link, and the server finds it from the session. */
+export const guestProofing = {
+  state: () => api<GuestProofState>('/api/guest/proofing'),
+  marks: () => api<GuestProofMark[]>('/api/guest/proofing/marks'),
+  mark: (assetId: string, b: GuestProofMarkInput) =>
+    api<GuestProofMarkResult>(`/api/guest/proofing/marks/${assetId}`, { method: 'PUT', json: b }),
+  submit: (note?: string) => api<GuestProofState>('/api/guest/proofing/submit', { method: 'POST', json: note?.trim() ? { note: note.trim() } : {} }),
 }

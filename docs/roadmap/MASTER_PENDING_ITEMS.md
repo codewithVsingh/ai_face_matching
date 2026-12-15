@@ -4,7 +4,7 @@ One backlog for everything that is unfinished, deferred or waiting for a decisio
 reports. **Each item has a future phase.** Update this file at the end of every phase instead of writing a new pending-items document.
 Severity = impact on the roadmap: **High** blocks a claim you will want to make, **Med** should be solved before real users, **Low** polish or measurement.
 
-Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (done), 11 guest portal (done), 12 AI delivery and accuracy (done, D1 labelling pending), 14 e-mail, notifications, removal requests and guest alerts (done), 15 premium galleries and event customization (done), 16 proofing, 17 invitations and poster designs, 22 billing, 23 final certification and production, 24 website.
+Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (done), 11 guest portal (done), 12 AI delivery and accuracy (done, D1 labelling pending), 14 e-mail, notifications, removal requests and guest alerts (done), 15 premium galleries and event customization (done), 16 client proofing and album selection (done), 17 invitations and poster designs, 22 billing, 23 final certification and production, 24 website.
 
 ## A. Waiting for the owner
 
@@ -22,6 +22,7 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | P6-B26/R1 | Retention policy (nothing expires by itself today) | Med | with D3 |
 | P8-1 | Support e-mail address (`AFM_SUPPORT_EMAIL`): **Phase 14 uses it as the Reply-To of every system e-mail (verified locally)**; the owner still has to set it for the real installation. Until set, Help & Support says honestly that no contact is configured | Low | owner |
 | P14-1 | **Choose the SMTP provider and sending domain, set `AFM_SMTP_*` + `AFM_MAIL_FROM_ADDRESS`, publish SPF/DKIM/DMARC.** Until then e-mail is honestly shown as "not set up" and nothing is sent. Phase 14 was verified against a local test mail server only (never a real provider, never a real address) | High for commercial | owner, before 23 |
+| D13 | **Try the Lightroom file-name list in your own Lightroom (Phase 16, new).** The proofing export can write the chosen photos as one line (`IMG_0001, IMG_0002, ...`, no extension by default) for Lightroom Classic's Library Filter > Text > File Name > **Contains**. It follows what Adobe Community posts describe; **no Lightroom is installed here, so it has not been tried**. Please paste a real list into your Lightroom and tell me whether it selects the right photos (and with or without the extension) | Med | owner, before 17 |
 | P14-9 | **`.env.local` on this PC sets `AFM_MATCH_THRESHOLD` to 0.45, which overrides the 0.40 default you chose.** Your running API therefore matches at 0.45 (stricter) until you remove or change that line. Found when the full test run failed on it; the tests now pin 0.40 themselves. Not changed by the assistant (your file) | Med | owner, now |
 
 ## B. Engineering follow-ups
@@ -78,7 +79,7 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | P11-5 | Real-phone test of the guest portal, selfie camera and install is not done (D6) | Med | owner |
 | P11-6 | Highlights are limited to 60, managed by workspace writers only (not collaborators or organisers) | Low | - |
 | P11-7 | Face discovery was not exercised with real faces in the browser walkthrough (synthetic photos have none); backend discovery tests unchanged. **Still true in Phase 12** (see P12-1) | Low | 13 |
-| P11-8 | Collaborator uploads become visible to guests as soon as they are processed (existing policy); publishing a *hidden* photo is now writer-only, but there is no "needs approval" queue for new uploads | Low | 16 |
+| P11-8 | Collaborator uploads become visible to guests as soon as they are processed (existing policy); publishing a *hidden* photo is now writer-only, but there is no "needs approval" queue for new uploads | Low | 17 |
 | P11-9 | Phase 10 follow-ups accepted by the owner: HEIC/RAW support deferred to **Phase 20**; Groq stays optional and parked (P9-2) | - | 20 |
 
 ## B4. New in Phase 12 (known limits)
@@ -125,15 +126,34 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 
 | ID | Item | Sev | Phase |
 |---|---|---|---|
-| P15-1 | **Watermark position and opacity are not built.** The existing text watermark stays an event setting that applies to guest images immediately; it is not part of the draft/publish design and the editor only shows its status | Low | 16 |
+| P15-1 | **Watermark position and opacity are not built.** The existing text watermark stays an event setting that applies to guest images immediately; it is not part of the draft/publish design and the editor only shows its status | Low | 17 |
 | P15-2 | The bundled fonts cover Latin, Latin Extended, Cyrillic and Vietnamese (Greek too for Source Serif) only; Devanagari and other scripts use the phone's own font. Licence check is yours (D12) | Low | owner (D12) |
 | P15-3 | The unsaved-changes guard in the design editor is the browser's leave-page warning only; there is no in-app blocker when you click another tab of the portal | Low | - |
-| P15-4 | A **standalone gallery is an event record** (`kind = gallery`) with the same storage, links and guest portal. It has no separate delivery or proofing model, no face search (turning it on answers 409) and no AI Delivery tab | Low | 16 |
+| P15-4 | A **standalone gallery is an event record** (`kind = gallery`) with the same storage, links and guest portal. It has no separate delivery model, no face search (turning it on answers 409) and no AI Delivery tab. **Proofing works for galleries since Phase 16** | Low | - |
 | P15-5 | No collection **cover picker** in the portal (the first visible photo is used). The API already accepts `cover_asset_id` | Low | - |
 | P15-6 | No ZIP of a whole *public collection* from an event-wide link (a collection-scoped link can use "download all") | Low | - |
 | P15-7 | **No social link previews** (links are private, so there is no public preview page), and hiding the Share button is not protection: anyone who can see a photo can still copy it or its link. The editor says so | Low | - |
 | P15-8 | The editor preview draws the shared components in a scaled frame; it is not the real guest page (that page cannot be framed: `frame-ancestors 'none'`). Use *Open draft as a guest* for the real thing | Low | - |
 | P15-9 | The themes were checked in a desktop browser at 390 / 820 / 1280 px, not on a real phone or on paper (D6) | Med | owner (D6) |
+
+## B8. New in Phase 16 (known limits)
+
+| ID | Item | Sev | Phase |
+|---|---|---|---|
+| P16-1 | **Nothing is e-mailed to clients.** The studio sends each client's private link themselves (copy, WhatsApp, mail app); the client e-mail field is only a note. No invitation, reminder or "deadline is near" e-mail exists. Needs D10 (SMTP) and a decision on what a client may be mailed | Med | after D10 |
+| P16-2 | **Lightroom list not verified in Lightroom (D13).** The one-line list and its how-to follow Adobe Community descriptions. Very long lists (over 300 names) are flagged because Lightroom can stall; Lightroom matches partially, so the extension setting and the studio's own file names matter | Med | owner (D13) |
+| P16-3 | Selections are **separate per client**. There is no shared single selection for a couple or a family (the studio's review shows all clients together and "chosen by everyone") | Low | - |
+| P16-4 | No "Preview as this client" (the studio sees a client's marks on the Review page, and the gallery itself in Guest preview). A photographer's guest preview cannot change a selection (403) | Low | - |
+| P16-5 | No album page-spread / layout design, no print sales or payments, no automatic Lightroom collection or catalogue write-back | Low | - |
+| P16-6 | A passed deadline only locks the client (read-only, with a plain message); the studio gets no notice when a deadline passes and must extend it or reopen the client | Low | - |
+| P16-7 | The proofing grid is a fixed grid (not the gallery's masonry / editorial layout), and the filters other than All load every photo in the browser (fine for hundreds of photos, not tuned for thousands) | Low | - |
+| P16-8 | Each submitted round is stored as a frozen list (used for the "file name changed since submission" and "no longer available" flags), but there is no page that lists earlier rounds | Low | - |
+| P16-9 | Checked in a desktop Chromium at 1280 px and a touch-emulated 390 px phone, not on a real phone and not with a screen reader (D6) | Med | owner (D6) |
+
+## C-7. Closed in Phase 16
+
+- **Client proofing and album selection**: a proofing per event or gallery (whole event, one album or one collection), one private link per client (optional password, expiry, download rule), min / max, deadline, per-client selection with Selected / Maybe / Rejected, favourites and notes tied to the canonical photo id, progress ("186 / 250 selected, 64 more selections required") and **Submit final selection**, approve / reopen with a note (rounds), Replace link keeps the selection, studio notification, review per client or combined with filters, and exports (CSV, file names, Lightroom one-line list). Closes the proofing part of **P15-4**. Migration **0012** (additive) applied to `afm` on 2026-12-16 after a verified backup (restored into a scratch database first). **P15-1** and **P11-8** are re-phased to 17.
+- Found and fixed on the way: the replace-link response lacked the proofing fields; two older tests asserted the exact notification categories; tile buttons were 41 px wide on a phone (now 44 px); the progress read "5 / 3 selected" once the minimum was passed (now counts towards the maximum); review tiles cut file names at 1280 px; `grant.replace` was missing from the Activity labels.
 
 ## C-6. Closed in Phase 15
 

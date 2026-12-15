@@ -1,4 +1,4 @@
-import { Link } from 'react-router'
+import { Link, Navigate } from 'react-router'
 import { Icon } from '../../components/ui'
 import { FeaturedCollections } from '../../features/gallery/FeaturedCollections'
 import { GalleryHero } from '../../features/gallery/GalleryHero'
@@ -18,6 +18,8 @@ export default function GuestHome() {
   const look = useGalleryLook()
   const sets = useGuestCollections()
   if (!s) return null
+  // a client's proofing link opens straight into choosing photos
+  if (s.proofing) return <Navigate to="/guest/proofing" replace />
   const canFind = s.face_search.available && !s.access.preview
   const when = look.show_date && s.event.event_date ? formatDate(s.event.event_date) : null
   const where = look.show_location ? s.event.location : null

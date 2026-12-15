@@ -63,6 +63,8 @@ DEFAULT_LIMITS: dict[str, tuple[int, int]] = {
     "guest.mail_link": (60, 3600),  # confirm / unsubscribe pages, per client IP
     "guest.return": (30, 3600),  # per client IP (the token is the secret; this stops guessing)
     "guest.pulse": (240, 3600),  # "anything new?" polls, per guest session
+    # Phase 16: a client marking photos taps quickly (one call per tap), per guest session
+    "guest.proof": (3000, 3600),
 }
 
 _PRUNE_PROBABILITY = 0.02

@@ -21,6 +21,8 @@ from app.models import (
     ConsentRecord,
     GuestMatch,
     GuestSession,
+    ProofClient,
+    Proofing,
 )
 from app.security import hash_password, new_token, token_hash
 from app.storage import get_storage
@@ -62,6 +64,9 @@ class GrantOut(BaseModel):
     visits: int = 0
     searches: int = 0
     last_visit_at: datetime | None = None
+    # Phase 16: this link belongs to a proofing client (manage it on the Proofing tab)
+    proofing_title: str | None = None
+    proof_client: str | None = None
 
 
 class GrantCreated(GrantOut):
@@ -97,6 +102,55 @@ def _out(
     )
 
 
+def build_grant(
+    db,
+    event,
+    user,
+    *,
+    kind: str,
+    label: str | None,
+    album_id: uuid.UUID | None,
+    collection_id: uuid.UUID | None,
+    can_download: bool,
+    download_quality: str,
+    expires_at: datetime | None,
+    password: str | None,
+) -> tuple[AccessGrant, str]:
+    """Make one secret link (kind rules and password rules in one place). Returns the grant and its
+    secret, which exists only here: only its hash is stored. Does not commit."""
+    password_hash = None
+    if kind == "password":
+        minimum = get_settings().min_grant_password_length
+        if not password or len(password) < minimum:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                f"A password link needs a password of at least {minimum} characters",
+            )
+        password_hash = hash_password(password)
+    elif password:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "password is only for kind=password"
+        )
+    token = new_token()
+    grant = AccessGrant(
+        org_id=event.org_id,
+        event_id=event.id,
+        album_id=album_id,
+        collection_id=collection_id,
+        kind=kind,
+        label=label,
+        token_hash=token_hash(token),
+        password_hash=password_hash,
+        can_download=can_download,
+        download_quality=download_quality,
+        expires_at=expires_at,
+        created_by=user.id,
+    )
+    db.add(grant)
+    db.flush()
+    return grant, token
+
+
 @router.post(
     "/events/{event_id}/grants", response_model=GrantCreated, status_code=status.HTTP_201_CREATED
 )
@@ -128,37 +182,19 @@ def create_grant(
         )
     ):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Collection not found")
-    password_hash = None
-    if body.kind == "password":
-        if not body.password or len(body.password) < settings.min_grant_password_length:
-            raise HTTPException(
-                status.HTTP_422_UNPROCESSABLE_CONTENT,
-                f"A password link needs a password of at least "
-                f"{settings.min_grant_password_length} characters",
-            )
-        password_hash = hash_password(body.password)
-    elif body.password:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, "password is only for kind=password"
-        )
-
-    token = new_token()
-    grant = AccessGrant(
-        org_id=event.org_id,
-        event_id=event.id,
-        album_id=body.album_id,
-        collection_id=body.collection_id,
+    grant, token = build_grant(
+        db,
+        event,
+        user,
         kind=body.kind,
         label=body.label,
-        token_hash=token_hash(token),
-        password_hash=password_hash,
+        album_id=body.album_id,
+        collection_id=body.collection_id,
         can_download=body.can_download,
         download_quality=body.download_quality,
         expires_at=body.expires_at,
-        created_by=user.id,
+        password=body.password,
     )
-    db.add(grant)
-    db.flush()
     audit(
         db,
         "grant.create",
@@ -216,7 +252,21 @@ def list_grants(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> list[G
         .where(AccessGrant.event_id == event.id, AccessGrant.preview.is_(False))
         .order_by(AccessGrant.created_at.desc())
     )
-    return [_out(g, sessions.get(g.id, 0), *usage.get(g.id, (0, 0, None))) for g in grants]
+    proof = {
+        gid: (title, name)
+        for gid, title, name in db.execute(
+            select(ProofClient.grant_id, Proofing.title, ProofClient.name)
+            .join(Proofing, Proofing.id == ProofClient.proofing_id)
+            .where(ProofClient.event_id == event.id, ProofClient.grant_id.is_not(None))
+        ).all()
+    }
+    out = []
+    for g in grants:
+        o = _out(g, sessions.get(g.id, 0), *usage.get(g.id, (0, 0, None)))
+        if g.id in proof:
+            o.proofing_title, o.proof_client = proof[g.id]
+        out.append(o)
+    return out
 
 
 def _load_grant(db, user, grant_id: uuid.UUID) -> AccessGrant:
@@ -334,12 +384,22 @@ def replace_grant(
     )
     db.add(new)
     db.flush()
+    # a proofing client keeps their selection: they simply get the new link (Phase 16)
+    db.execute(update(ProofClient).where(ProofClient.grant_id == old.id).values(grant_id=new.id))
     leftovers = _revoke(db, old, user, audit_action="grant.replace", replaced_by=str(new.id))
     db.commit()
     tombstones.run_and_commit(db, storage, leftovers)
     path = f"/g/{token}"
+    out = _out(new)
+    belongs = db.execute(
+        select(Proofing.title, ProofClient.name)
+        .join(ProofClient, ProofClient.proofing_id == Proofing.id)
+        .where(ProofClient.grant_id == new.id)
+    ).first()
+    if belongs is not None:
+        out.proofing_title, out.proof_client = belongs
     return GrantCreated(
-        **_out(new).model_dump(),
+        **out.model_dump(),
         token=token,
         path=path,
         url=get_settings().public_url.rstrip("/") + path,

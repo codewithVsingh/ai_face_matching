@@ -60,6 +60,8 @@ from app.models import (
     GuestSession,
     MediaAsset,
     ProcessingJob,
+    ProofClient,
+    Proofing,
     StorageObject,
 )
 from app.ratelimit import (
@@ -117,6 +119,14 @@ class FaceSearchState(BaseModel):
     photos_pending: int = 0
 
 
+class ProofingBrief(BaseModel):
+    """This link belongs to a client of a proofing (Phase 16): the portal opens the selection page."""
+
+    id: uuid.UUID
+    title: str
+    state: str  # open | submitted | approved
+
+
 class GuestSessionOut(BaseModel):
     event: GuestEventOut
     album_id: uuid.UUID | None
@@ -133,6 +143,7 @@ class GuestSessionOut(BaseModel):
     # Phase 14: "tell me when more photos are added" needs an SMTP server; a preview can not send
     alerts_available: bool = False
     removal_available: bool = True
+    proofing: ProofingBrief | None = None
 
 
 class GuestAssetOut(BaseModel):
@@ -224,6 +235,11 @@ def _session_out(db, ctx: GuestContext) -> GuestSessionOut:
     kind = grant.preview_of_kind if grant.preview and grant.preview_of_kind else grant.kind
     sets = guest_view.guest_collections(db, ctx)
     design, design_cover = guest_view.design_for(db, ctx, {c.id for c in sets})
+    mine = db.execute(
+        select(Proofing.id, Proofing.title, ProofClient.state)
+        .join(ProofClient, ProofClient.proofing_id == Proofing.id)
+        .where(ProofClient.grant_id == grant.id)
+    ).first()
     return GuestSessionOut(
         event=GuestEventOut(
             id=ctx.event.id,
@@ -248,6 +264,7 @@ def _session_out(db, ctx: GuestContext) -> GuestSessionOut:
         design=design,
         alerts_available=mailer.configured() and not grant.preview,
         removal_available=not grant.preview,
+        proofing=ProofingBrief(id=mine[0], title=mine[1], state=mine[2]) if mine else None,
         album_id=ctx.grant.album_id,
         can_download=ctx.grant.can_download,
         download_quality=ctx.grant.download_quality,

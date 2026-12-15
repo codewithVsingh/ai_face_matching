@@ -689,3 +689,271 @@
 .gallery-preview-frame .guest-root {
   min-height: 0;
 }
+
+
+/* ---- Phase 16: client proofing ---------------------------------------------------------------- */
+.proof-bar-track {
+  height: 0.4rem;
+  border-radius: 999px;
+  background: var(--color-line);
+  overflow: hidden;
+}
+.proof-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-brand-600);
+  transition: width 0.25s ease;
+}
+.proof-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.5rem;
+  padding: 0 0.9rem;
+  border-radius: 999px;
+  border: 1px solid var(--color-line-strong);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-size: 0.9rem;
+}
+.proof-chip.is-on {
+  background: var(--color-brand-600);
+  border-color: var(--color-brand-600);
+  color: #fff;
+}
+.proof-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 1rem 0;
+}
+/* the progress bar and the Submit button stay in reach while the photos scroll */
+.proof-sticky {
+  position: sticky;
+  top: 3.4rem;
+  z-index: 15;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1rem;
+  margin: 1rem -1rem 0;
+  padding: 0.7rem 1rem;
+  background: color-mix(in srgb, var(--color-paper) 96%, transparent);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--color-line);
+}
+@media (min-width: 64rem) {
+  .proof-sticky {
+    top: 0;
+    margin-inline: 0;
+    border: 1px solid var(--color-line);
+    border-radius: 1rem;
+  }
+}
+.proof-count {
+  font-size: 1.15rem;
+}
+.proof-need {
+  color: var(--color-brand-700);
+  font-weight: 500;
+}
+.proof-submitted {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0 1.1rem;
+  border-radius: 999px;
+  background: var(--color-sage-50, #e8f3ec);
+  color: var(--color-sage-700, #2c6a46);
+  font-weight: 600;
+}
+.proof-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.proof-grid {
+  align-items: start;
+}
+.proof-item .guest-tile {
+  width: 100%;
+  aspect-ratio: 1;
+}
+.proof-item[data-choice='selected'] .guest-tile {
+  outline: 3px solid var(--color-brand-600);
+  outline-offset: -3px;
+}
+.proof-item[data-choice='rejected'] .guest-tile img {
+  opacity: 0.4;
+}
+.proof-flag {
+  position: absolute;
+  left: 0.35rem;
+  bottom: 0.35rem;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #fff;
+  background: rgb(0 0 0 / 0.6);
+  pointer-events: none;
+}
+.proof-flag[data-choice='selected'] {
+  background: var(--color-brand-600);
+}
+.proof-noted {
+  position: absolute;
+  left: 0.35rem;
+  top: 0.35rem;
+  display: grid;
+  place-items: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  color: #fff;
+  background: rgb(0 0 0 / 0.6);
+  pointer-events: none;
+}
+/* four equal buttons under a photo; each at least 44px tall so a thumb hits the right one */
+.proof-actions {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.25rem;
+}
+.proof-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-height: 2.75rem;
+  min-width: 2.5rem;
+  border-radius: 0.6rem;
+  border: 1px solid var(--color-line-strong);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-size: 1.05rem;
+}
+.proof-actions button:disabled {
+  opacity: 0.55;
+}
+.proof-actions button[aria-pressed='true'][data-choice='selected'] {
+  background: var(--color-brand-600);
+  border-color: var(--color-brand-600);
+  color: #fff;
+}
+.proof-actions button[aria-pressed='true'][data-choice='maybe'] {
+  background: #f5c542;
+  border-color: #c99a14;
+  color: #3b2d00;
+}
+.proof-actions button[aria-pressed='true'][data-choice='rejected'] {
+  background: #5a5f6b;
+  border-color: #5a5f6b;
+  color: #fff;
+}
+.proof-actions button[aria-pressed='true'][data-choice='favorite'] {
+  background: #fff;
+  border-color: #b4233a;
+  color: #b4233a;
+}
+.proof-btn-text {
+  font-size: 0.85rem;
+}
+/* the same buttons inside the dark photo viewer */
+.proof-viewer-bar {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.6rem;
+  width: min(32rem, 100%);
+}
+.proof-viewer-bar .proof-actions {
+  width: 100%;
+}
+.proof-viewer-bar .proof-actions button {
+  background: rgb(255 255 255 / 0.12);
+  border-color: rgb(255 255 255 / 0.35);
+  color: #fff;
+}
+.proof-viewer-bar .proof-actions button[aria-pressed='true'][data-choice='selected'] {
+  background: var(--color-brand-600);
+}
+.proof-viewer-bar kbd {
+  padding: 0 0.3rem;
+  border-radius: 0.25rem;
+  border: 1px solid rgb(255 255 255 / 0.4);
+  font-size: 0.75rem;
+}
+.proof-note {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  width: 100%;
+  color: #fff;
+}
+.proof-note textarea {
+  width: 100%;
+  padding: 0.5rem 0.65rem;
+  border-radius: 0.6rem;
+  border: 1px solid rgb(255 255 255 / 0.35);
+  background: rgb(255 255 255 / 0.1);
+  color: #fff;
+  font-size: 1rem; /* 16px: iOS does not zoom the page when it gets focus */
+}
+.proof-note textarea::placeholder {
+  color: rgb(255 255 255 / 0.55);
+}
+.proof-note textarea:read-only {
+  opacity: 0.8;
+}
+
+/* ---- the studio's review of a client's choices ---------------------------------------------- */
+.proof-review-tile {
+  display: flex;
+  gap: 0.75rem;
+  overflow: hidden;
+  border-radius: 1rem;
+  border: 1px solid var(--color-line);
+  background: var(--color-surface);
+}
+.proof-review-thumb {
+  flex: none;
+  width: 7rem;
+  min-height: 7rem;
+  background: var(--color-line);
+}
+.proof-review-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.proof-actions[data-cols='3'] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.proof-actions[data-cols='3'] button {
+  min-width: 2.75rem;
+}
+/* the heart sits on the photo, 44px square */
+.proof-heart {
+  position: absolute;
+  top: 0.25rem;
+  right: 0.25rem;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 999px;
+  border: 0;
+  font-size: 1.2rem;
+  color: #fff;
+  background: rgb(0 0 0 / 0.4);
+}
+.proof-heart[aria-pressed='true'] {
+  background: #fff;
+  color: #b4233a;
+}
+.proof-heart:disabled {
+  opacity: 0.7;
+}

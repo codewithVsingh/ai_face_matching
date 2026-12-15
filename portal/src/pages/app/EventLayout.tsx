@@ -20,6 +20,7 @@ const ITEMS: Item[] = [
   { to: 'collections', label: 'Collections', icon: 'panel', needs: 'assets.read' },
   { to: 'design', label: 'Gallery design', icon: 'brand', needs: 'settings.manage' },
   { to: 'sharing', label: 'Sharing', icon: 'qr', needs: 'sharing.manage' },
+  { to: 'proofing', label: 'Proofing', icon: 'check', needs: 'proofing.view' },
   { to: 'highlights', label: 'Highlights', icon: 'star', needs: 'settings.manage' },
   { to: 'preview', label: 'Guest preview', icon: 'eye', needs: 'sharing.manage' },
   { to: 'team', label: 'Team & Clients', icon: 'users', needs: 'event.view' },

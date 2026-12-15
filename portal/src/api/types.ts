@@ -400,6 +400,9 @@ export type Grant = {
   visits: number
   searches: number
   last_visit_at: string | null
+  /** Phase 16: set when this link is a proofing client's own link (manage it on the Proofing tab) */
+  proofing_title?: string | null
+  proof_client?: string | null
 }
 export type DownloadQuality = 'web' | 'original'
 export type GrantCreated = Grant & { token: string; path: string; url: string }
@@ -449,6 +452,8 @@ export type GuestSession = {
   can_download: boolean
   download_quality: DownloadQuality
   expires_at: string
+  /** Phase 16: this link is a client's proofing link (a selection to make, not just a gallery to browse) */
+  proofing?: GuestProofingBrief | null
   /** e-mail alerts need an SMTP server on the platform; a photographer's preview cannot sign anybody up */
   alerts_available: boolean
   removal_available: boolean
@@ -650,3 +655,125 @@ export type Deletion = {
   files_remaining: number
   attempts: number
 }
+
+// ---- Phase 16: client proofing ----
+export type ProofChoice = 'selected' | 'maybe' | 'rejected'
+export type ProofCounts = { selected: number; maybe: number; rejected: number; favorites: number; noted: number }
+/** what the client row says in the database */
+export type ProofClientState = 'open' | 'submitted' | 'approved'
+/** the one word the studio sees */
+export type ProofDisplayState = 'not_opened' | 'in_progress' | 'reopened' | 'submitted' | 'approved'
+export type ProofLock = 'submitted' | 'approved' | 'deadline_passed' | null
+export type ProofClient = {
+  id: string
+  proofing_id: string
+  name: string
+  email: string | null
+  state: ProofClientState
+  display_state: ProofDisplayState
+  round: number
+  lock_reason: ProofLock
+  grant_id: string | null
+  link: 'active' | 'ended' | 'expired' | 'none'
+  counts: ProofCounts
+  /** more photos needed before they may submit (null = no minimum) */
+  needed: number | null
+  percent: number | null
+  opened_at: string | null
+  last_activity_at: string | null
+  submitted_at: string | null
+  approved_at: string | null
+  reopened_at: string | null
+  reopen_note: string | null
+  client_note: string | null
+}
+/** The secret appears here once and nowhere else. */
+export type ProofClientCreated = ProofClient & { token: string; path: string; url: string }
+export type Proofing = {
+  id: string
+  event_id: string
+  title: string
+  instructions: string | null
+  album_id: string | null
+  album_title: string | null
+  collection_id: string | null
+  collection_title: string | null
+  min_select: number | null
+  max_select: number | null
+  deadline_at: string | null
+  deadline_passed: boolean
+  can_download: boolean
+  download_quality: DownloadQuality
+  link_expires_at: string | null
+  created_at: string
+  total_photos: number
+  clients: ProofClient[]
+  completion_percent: number | null
+}
+export type ProofingInput = {
+  title: string
+  instructions?: string | null
+  album_id?: string | null
+  collection_id?: string | null
+  min_select?: number | null
+  max_select?: number | null
+  deadline_at?: string | null
+  can_download?: boolean
+  download_quality?: DownloadQuality
+  link_expires_at?: string | null
+}
+export type ProofingPatch = Partial<Omit<ProofingInput, 'album_id' | 'collection_id'>>
+export type ProofReviewFilter = 'selected' | 'maybe' | 'rejected' | 'favorite' | 'noted' | 'all' | 'selected_all' | 'unavailable'
+export type ProofReviewMark = { client_id: string; client_name: string; choice: ProofChoice | null; favorite: boolean; note: string | null }
+export type ProofReviewItem = {
+  asset_id: string
+  filename: string
+  thumb_url: string
+  available: boolean
+  renamed_since_submission: boolean
+  album: string | null
+  marks: ProofReviewMark[]
+}
+export type ProofReviewPage = { total: number; items: ProofReviewItem[]; clients: { id: string; name: string }[] }
+export type ProofExportFormat = 'csv' | 'filenames' | 'lightroom'
+export type ProofExportInclude = 'selected' | 'maybe' | 'rejected' | 'favorites' | 'noted' | 'all'
+export type ProofExportCheck = {
+  photos: number
+  unavailable: number
+  duplicates: string[]
+  with_spaces: string[]
+  with_commas: string[]
+  with_line_breaks: string[]
+  long_list: boolean
+  extension_included: boolean
+}
+
+// the client's side
+export type GuestProofingBrief = { id: string; title: string; state: ProofClientState }
+export type GuestProofProgress = {
+  counts: ProofCounts
+  needed: number | null
+  percent: number | null
+  can_submit: boolean
+  lock_reason: ProofLock
+}
+export type GuestProofState = GuestProofProgress & {
+  id: string
+  title: string
+  instructions: string | null
+  client_name: string
+  state: ProofClientState
+  round: number
+  min_select: number | null
+  max_select: number | null
+  deadline_at: string | null
+  total_photos: number
+  reopen_note: string | null
+  submitted_at: string | null
+  approved_at: string | null
+  can_download: boolean
+}
+export type GuestProofMark = { asset_id: string; choice: ProofChoice | null; favorite: boolean; note: string | null }
+export type GuestProofMarkResult = { mark: GuestProofMark | null; progress: GuestProofProgress }
+/** only the fields that are sent change; `choice: null` clears the choice */
+export type GuestProofMarkInput = { choice?: ProofChoice | null; favorite?: boolean; note?: string }

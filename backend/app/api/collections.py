@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from app import collections, drive, tombstones
+from app import collections, drive, proofing, tombstones
 from app.api.assets import Storage
 from app.api.grants import _revoke
 from app.audit import audit
@@ -350,6 +350,12 @@ def delete_collection(
     """Delete the collection (never its photos). Links made for it end first - recorded like any
     revoked link - and so do the alert sign-ups made through them."""
     c, _event = _load(db, user, collection_id, writer=True)
+    in_use = proofing.title_using(db, collection_id=c.id)
+    if in_use:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"The proofing \u201c{in_use}\u201d uses this collection. Delete that proofing first.",
+        )
     leftovers: list = []
     for g in db.scalars(select(AccessGrant).where(AccessGrant.collection_id == c.id)):
         leftovers += _revoke(db, g, user, audit_action="grant.revoke", reason="collection_deleted")

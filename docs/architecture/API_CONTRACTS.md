@@ -269,3 +269,39 @@ Design fields: `theme` (`classic`, `fine_art`, `cinematic`, `modern_corporate`, 
 * **Guest** (`/api/guest`): `GET /api/guest/collections` lists only collections with at least one visible photo for **this link** (`[{id, title, description, photo_count, cover_url}]`); `GET /api/guest/assets?collection_id=` answers 404 for a collection that is not in that list (a guest never learns that a private collection exists). `GET /api/guest/session` adds `design` (the published look, or the draft in a draft preview), `collections_count`, `access.collection_scoped`, `access.collection_title` and `access.design_draft`.
 
 **Visibility rule (one place, `app/guest_deps.py` + `app/collections.py`)**: a photo that is in any *private* collection is visible only through a link made for a private collection that holds it. Event-wide links, album links and public-collection links never see it, in lists, thumbnails, previews, downloads, ZIPs, favourites, search, highlights, counts, the "new photos" pulse and alert e-mails.
+
+## Phase 16 changes (client proofing and album selection)
+
+All routes are under `/api`. Migration `0012` adds the data (see `DATABASE_SCHEMA.md`).
+
+**Studio** (`proofing.view` to read and export: owner, admin, photographer, organizer and assigned collaborators; `proofing.manage` to change anything: owner, admin, photographer, organizer; a collaborator is read-only (403 on changes), other workspaces and unassigned events answer 404)
+
+| Endpoint | Notes |
+|---|---|
+| `GET /api/events/{id}/proofings` | `[ProofingOut]`: settings, scope title, `total_photos`, `deadline_passed`, `completion_percent` (clients submitted or approved / invited) and the clients with their state, counts, `needed`, `percent` and link status |
+| `POST /api/events/{id}/proofings` | `{title, instructions?, album_id? \| collection_id?, min_select?, max_select?, deadline_at?, can_download, download_quality, link_expires_at?}`; 201; at most 20 per event (409); a past deadline on create is refused (422); unknown fields 422; works for events and standalone galleries |
+| `GET/PATCH/DELETE /api/proofings/{id}` | PATCH changes only what is sent and **cannot change the photo scope**; a deadline in the past closes selection now; DELETE ends every client link through the shared revoke path (the deletion register records it) |
+| `POST /api/proofings/{id}/clients` | `{name, email?, kind: invite \| password, password?}` -> 201 with the link secret **once** (same shape as a created share link) plus the client; the link is an ordinary access grant carrying `proof_client`; at most 20 per proofing (409) |
+| `DELETE /api/proofings/{id}/clients/{cid}` | removes the client, their selection and ends the link |
+| `POST /api/proofings/{id}/clients/{cid}/approve` | only from submitted (409 otherwise); locks the selection |
+| `POST /api/proofings/{id}/clients/{cid}/reopen` `{note?}` | from submitted or approved; starts a new round and shows the note to the client |
+| `GET /api/proofings/{id}/review?client=all\|<id>&choice=&q=&limit=&offset=` | what the chosen client (or all together) marked, photo by photo; `choice` is `selected`, `maybe`, `rejected`, `favorite`, `noted`, `all`, `selected_all` (chosen by every client) or `unavailable`; each item carries the thumbnail, album, per-client marks and the flags `available` and `renamed_since_submission` |
+| `GET /api/proofings/{id}/export/check?format=&client=&include=&ext=` | what to know before downloading a list: duplicates, spaces, commas, line breaks, a very long list, photos no longer available |
+| `GET /api/proofings/{id}/export?format=csv\|filenames\|lightroom&client=&include=selected\|maybe\|rejected\|favorites\|noted\|all&ext=0\|1` | streamed as a file, **never stored**, audited with counts only (`proofing.export`) |
+
+`POST /api/grants/{id}/replace` is proofing-aware: the new link is repointed to the same client, so **the selection is kept**; its response also carries `proofing_title` and `proof_client`. `GET /api/events/{id}/grants` returns `proofing_title` and `proof_client` for client links (the Sharing tab shows a "Proofing: title - client" badge). `DELETE` of an album or a collection that a proofing uses answers 409.
+
+**Client** (`/api/guest/proofing`, the ordinary guest cookie; the client is found **from the session's own grant**, never from a request field, so one client can never read or write another's selection; a photographer's guest preview gets 403 on writes)
+
+| Endpoint | Notes |
+|---|---|
+| `GET /api/guest/proofing` | title, instructions, min/max, deadline, state, `lock_reason` (`submitted`, `approved`, `deadline_passed` or none), `counts`, `needed`, `percent`, `can_submit`, reopen note, round, `total_photos`, `can_download` |
+| `GET /api/guest/proofing/marks` | every mark this client has made (small; the grid fetches all pages when a filter is used) |
+| `PUT /api/guest/proofing/marks/{asset_id}` | partial `{choice?: selected \| maybe \| rejected \| null, favorite?, note?}`; only sent fields change; 404 for a photo this link may not see; **max enforced under a row lock on the client**, so two tabs cannot exceed it |
+| `POST /api/guest/proofing/submit` `{note?}` | needs `min <= selected <= max` counted over photos still visible; freezes a snapshot; notifies the studio |
+
+Error codes (409 unless noted): `locked`, `deadline_passed`, `max_reached`, `below_minimum`, `above_maximum`, `nothing_selected`, `too_many_marks`, `not_submitted`. `GET /api/guest/session` adds `proofing {title, state}`; the portal then lands a proofing link on **My selection**.
+
+**Notifications and audit**: new category `proofing` ("Client selections", e-mail copy on by default) with `proofing.submitted`, titled generically ("A client submitted their photo selection", no client name). Audit actions carry ids and counts only: `proofing.create|update|delete`, `proofing.client_add|client_remove`, `proofing.submit|approve|reopen`, `proofing.export`; they show on the Activity page. New guest rate limit `guest.proof` (3000 per hour).
+
+**Export formats** (pure functions in `app/proofing_export.py`): **CSV** (UTF-8 with BOM, CRLF; columns `client, state, choice, favourite, filename, asset_id, album, folder, note, still_available, captured_at, marked_at`; cells starting with `= + - @`, a tab or a carriage return are prefixed with `'` so a client's note cannot run as a spreadsheet formula); **file names** (one per line, extension on by default); **Lightroom** (one line, names separated by comma and space, no quotes, extension off by default). The Lightroom list follows what Adobe Community posts describe (Library Filter > Text > File Name > Contains) and has **not been tried in Lightroom here (owner item D13)**.
