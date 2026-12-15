@@ -27,6 +27,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 
+from app import collections as collection_sets
 from app import consent as consent_notice
 from app import exports, guest_view, jobs, mailer, register, tombstones, watermark
 from app.api.assets import bytes_response, file_response
@@ -44,6 +45,7 @@ from app.guest_deps import (
     GuestContext,
     ensure_gate_open,
     load_visible_asset,
+    scope_filter,
     visible_asset_filter,
 )
 from app.mediastrip import StripError, strip_metadata
@@ -101,6 +103,9 @@ class GuestAccessOut(BaseModel):
     kind: str  # "link" | "password"
     album_scoped: bool
     preview: bool = False  # a photographer previewing: not a real guest visit
+    collection_scoped: bool = False
+    collection_title: str | None = None  # the collection this link was made for
+    design_draft: bool = False  # a photographer's preview that shows the unpublished design
 
 
 class FaceSearchState(BaseModel):
@@ -123,6 +128,8 @@ class GuestSessionOut(BaseModel):
     access: GuestAccessOut
     albums_count: int = 0
     highlights_count: int = 0
+    collections_count: int = 0
+    design: guest_view.GuestDesignOut
     # Phase 14: "tell me when more photos are added" needs an SMTP server; a preview can not send
     alerts_available: bool = False
     removal_available: bool = True
@@ -215,6 +222,8 @@ def _searches_remaining(ctx: GuestContext) -> int:
 def _session_out(db, ctx: GuestContext) -> GuestSessionOut:
     grant = ctx.grant
     kind = grant.preview_of_kind if grant.preview and grant.preview_of_kind else grant.kind
+    sets = guest_view.guest_collections(db, ctx)
+    design, design_cover = guest_view.design_for(db, ctx, {c.id for c in sets})
     return GuestSessionOut(
         event=GuestEventOut(
             id=ctx.event.id,
@@ -222,16 +231,21 @@ def _session_out(db, ctx: GuestContext) -> GuestSessionOut:
             event_date=ctx.event.event_date,
             location=ctx.event.location or None,
             description=ctx.event.description or None,
-            cover_url=guest_view.preview(guest_view.event_cover_id(db, ctx)),
+            cover_url=guest_view.preview(guest_view.event_cover_id(db, ctx, design_cover)),
         ),
         studio=guest_view.studio(db, ctx.event.org_id),
         access=GuestAccessOut(
             kind="password" if kind == "password" else "link",
             album_scoped=grant.album_id is not None,
             preview=bool(grant.preview),
+            collection_scoped=grant.collection_id is not None,
+            collection_title=sets[0].title if grant.collection_id is not None and sets else None,
+            design_draft=bool(grant.preview and grant.preview_draft),
         ),
         albums_count=guest_view.album_count(db, ctx),
         highlights_count=guest_view.highlight_count(db, ctx),
+        collections_count=len(sets),
+        design=design,
         alerts_available=mailer.configured() and not grant.preview,
         removal_available=not grant.preview,
         album_id=ctx.grant.album_id,
@@ -249,13 +263,7 @@ def _session_out(db, ctx: GuestContext) -> GuestSessionOut:
 
 def _photos_pending(db, ctx: GuestContext) -> int:
     """Photos this guest can (or soon will) see that face search has not covered yet."""
-    scope = [
-        MediaAsset.event_id == ctx.event.id,
-        MediaAsset.hidden_at.is_(None),
-        MediaAsset.deleted_at.is_(None),
-    ]
-    if ctx.grant.album_id is not None:
-        scope.append(MediaAsset.album_id == ctx.grant.album_id)
+    scope = scope_filter(ctx.event.id, ctx.grant.album_id, ctx.grant.collection_id)
     being_scanned = MediaAsset.id.in_(
         select(ProcessingJob.asset_id).where(
             ProcessingJob.event_id == ctx.event.id,
@@ -507,6 +515,11 @@ def get_tree(ctx: Guest, db: DbSession) -> guest_view.GuestTreeOut:
     return guest_view.tree(db, ctx)
 
 
+@router.get("/collections", response_model=list[guest_view.GuestCollectionItemOut])
+def list_collections(ctx: Guest, db: DbSession) -> list[guest_view.GuestCollectionItemOut]:
+    return guest_view.guest_collections(db, ctx)
+
+
 @router.get("/highlights", response_model=GuestAssetPage)
 def list_highlights(ctx: Guest, db: DbSession) -> GuestAssetPage:
     """The photographer's chosen highlights, in their order, limited to what this guest may see."""
@@ -554,12 +567,19 @@ def list_assets(
     db: DbSession,
     album_id: uuid.UUID | None = None,
     folder_id: uuid.UUID | None = None,
+    collection_id: uuid.UUID | None = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 60,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> GuestAssetPage:
     where = visible_asset_filter(ctx)
     if album_id is not None:
         where.append(MediaAsset.album_id == album_id)
+    if collection_id is not None:
+        # only a collection this guest can open: anything else is "not found" (a private collection
+        # never reveals that it exists to a link that is not made for it)
+        if collection_id not in {c.id for c in guest_view.guest_collections(db, ctx)}:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Collection not found")
+        where.append(collection_sets.member_of(collection_id))
     if folder_id is not None:
         # that folder and everything below it, inside the event this guest is in
         ids = _folder_subtree(db, ctx.event.id, folder_id)

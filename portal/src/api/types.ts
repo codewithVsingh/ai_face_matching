@@ -172,6 +172,8 @@ export type EventItem = {
   event_date: string | null
   state: 'active' | 'archived'
   face_search_enabled: boolean
+  /** "gallery" = a standalone gallery (no face matching); absent on older servers = event */
+  kind?: 'event' | 'gallery'
   /** text stamped over the photos guests see; null = none */
   watermark_text: string | null
   created_at: string
@@ -220,6 +222,7 @@ export type EventTeamMember = {
 export type EventTeam = { members: EventTeamMember[]; candidates: EventTeamMember[]; can_manage: boolean }
 
 export type DashboardData = {
+  galleries_total?: number
   events_total: number
   events_active: number
   events_archived: number
@@ -366,6 +369,8 @@ export type BulkAction =
   | 'unfavorite'
   | 'tag_add'
   | 'tag_remove'
+  | 'collection_add'
+  | 'collection_remove'
   | 'trash'
   | 'restore'
   | 'purge'
@@ -383,6 +388,8 @@ export type Grant = {
   kind: 'invite' | 'password'
   label: string | null
   album_id: string | null
+  /** Phase 15: a link made for one collection (never together with an album) */
+  collection_id?: string | null
   can_download: boolean
   download_quality: DownloadQuality
   expires_at: string | null
@@ -423,9 +430,21 @@ export type GuestSession = {
   }
   studio: GuestStudio
   /** how this visit was granted; a preview is a photographer looking, not a guest */
-  access: { kind: 'link' | 'password'; album_scoped: boolean; preview: boolean }
+  access: {
+    kind: 'link' | 'password'
+    album_scoped: boolean
+    preview: boolean
+    collection_scoped?: boolean
+    collection_title?: string | null
+    /** a photographer's preview that shows the unpublished design */
+    design_draft?: boolean
+  }
   albums_count: number
   highlights_count: number
+  /** collections this link can open (a private one is never counted for a link that cannot open it) */
+  collections_count?: number
+  /** the published look of this gallery (Phase 15); absent on older servers = classic */
+  design?: GalleryLook
   album_id: string | null
   can_download: boolean
   download_quality: DownloadQuality
@@ -452,6 +471,7 @@ export type GuestAsset = {
   favorite: boolean
 }
 export type GuestAssetPage = { total: number; items: GuestAsset[] }
+export type GuestCollection = { id: string; title: string; description: string | null; photo_count: number; cover_url: string | null }
 export type GuestPulse = { photos: number; photos_pending: number }
 export type GuestAlbum = { id: string; title: string; photo_count: number; cover_url: string | null }
 export type GuestFolder = {
@@ -466,6 +486,61 @@ export type GuestFolder = {
 export type GuestTree = { albums: GuestAlbum[]; folders: GuestFolder[]; unfiled_count: number }
 export type SearchResult = { count: number; matches: GuestAsset[] }
 export type ConsentNotice = { version: string; purpose: string; text: string }
+
+// ---- galleries, collections and design (Phase 15) ----
+export type ThemeId = 'classic' | 'fine_art' | 'cinematic' | 'modern_corporate' | 'wedding_editorial'
+export type CoverLayout = 'full' | 'split' | 'centered' | 'minimal'
+export type PhotoLayoutId = 'grid' | 'masonry' | 'editorial'
+export type ModeId = 'theme' | 'light' | 'dark'
+export type HeadingFontId = 'theme' | 'playfair' | 'cormorant' | 'oswald' | 'source_serif' | 'inter'
+export type BodyFontId = 'theme' | 'inter' | 'source_serif'
+/** What a guest's browser gets: only allow-listed choices, never free HTML or CSS. */
+export type GalleryLook = {
+  theme: ThemeId
+  cover_layout: CoverLayout
+  headline: string | null
+  description: string | null
+  heading_font: HeadingFontId
+  body_font: BodyFontId
+  accent: string | null
+  mode: ModeId
+  photo_layout: PhotoLayoutId
+  allow_layout_switch: boolean
+  show_date: boolean
+  show_location: boolean
+  slideshow: boolean
+  slideshow_seconds: number
+  allow_sharing: boolean
+  featured_collection_ids: string[]
+}
+/** What the editor loads and saves (a draft). */
+export type DesignConfig = GalleryLook & { v: 1; cover_asset_id: string | null }
+export type DesignStatus = 'never_published' | 'published' | 'draft'
+export type DesignState = {
+  status: DesignStatus
+  working: DesignConfig
+  published: DesignConfig | null
+  has_draft: boolean
+  has_previous: boolean
+  version: number
+  published_at: string | null
+  draft_updated_at: string | null
+}
+export type Collection = {
+  id: string
+  event_id: string
+  title: string
+  description: string | null
+  kind: 'manual' | 'tag'
+  tag: string | null
+  private: boolean
+  position: number
+  asset_count: number
+  visible_count: number
+  cover_asset_id: string | null
+  cover_url: string | null
+  link_count: number
+}
 
 // ---- downloads (ZIP) ----
 export type ExportState = 'queued' | 'running' | 'ready' | 'failed' | 'expired'
@@ -499,6 +574,8 @@ export type PreviewStarted = {
   path: string
   expires_at: string
   album_id: string | null
+  collection_id?: string | null
+  design?: 'published' | 'draft'
   can_download: boolean
   download_quality: DownloadQuality
   protected: boolean

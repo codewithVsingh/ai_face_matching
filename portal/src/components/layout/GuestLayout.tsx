@@ -2,7 +2,8 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { guest } from '../../api/guest'
-import { accentVars } from '../../features/guest/theme'
+import { useGalleryFonts } from '../../features/gallery/fonts'
+import { galleryStyle, resolveBody, resolveHeading } from '../../features/gallery/themes'
 import { NewPhotosBanner } from '../../features/guest/NewPhotosBanner'
 import { registerGuestShell, useGuestManifest } from '../../features/guest/pwa'
 import { useGuestSession } from '../../lib/session'
@@ -16,9 +17,11 @@ export function guestNav(s: NonNullable<ReturnType<typeof useGuestSession>['data
   if (s.face_search.available && !s.access.preview) items.push({ to: '/guest/find', label: 'My photos', icon: 'user' })
   items.push({ to: '/guest/albums', label: 'Albums', icon: 'folder' })
   if (s.highlights_count > 0) items.push({ to: '/guest/highlights', label: 'Highlights', icon: 'star' })
+  // a link made for one collection opens straight into it: the list is only for wider links
+  if ((s.collections_count ?? 0) > 0 && !s.access.collection_scoped) items.push({ to: '/guest/collections', label: 'Collections', icon: 'panel' })
   items.push({ to: '/guest/favorites', label: 'Favourites', icon: 'eye' })
   if (s.can_download) items.push({ to: '/guest/downloads', label: 'Downloads', icon: 'download' })
-  if (s.access.kind === 'password' || s.access.album_scoped) items.push({ to: '/guest/access', label: 'Private access', icon: 'lock' })
+  if (s.access.kind === 'password' || s.access.album_scoped || s.access.collection_scoped) items.push({ to: '/guest/access', label: 'Private access', icon: 'lock' })
   items.push({ to: '/guest/help', label: 'Help & privacy', icon: 'help' })
   return items
 }
@@ -71,26 +74,30 @@ export function GuestLayout() {
   }, [more])
 
   const nav = useMemo(() => (s ? guestNav(s) : []), [s])
-  const style = useMemo(() => (s ? accentVars(s.studio.brand_color) : undefined), [s])
+  const look = useMemo(() => (s ? galleryStyle(s.design, s.studio.brand_color) : undefined), [s])
+  // the families this gallery's design asks for are fetched from our own server, only when used
+  useGalleryFonts(s?.design ? resolveHeading(s.design) : null, s?.design ? resolveBody(s.design) : null)
   if (!s) return null
   const primary = nav.slice(0, 4)
   const rest = nav.slice(4)
   const studioName = s.studio.name
 
   return (
-    <div className="guest-root" style={style}>
+    <div className="guest-root" style={look?.style} {...look?.attrs}>
       {s.access.preview && (
         <div className="guest-preview-bar" role="status">
           <span>
-            <strong>Preview.</strong> This is how guests see the event
-            {s.access.album_scoped ? ' through an album link' : ''}. Nothing you do here counts as guest activity.
+            <strong>{s.access.design_draft ? 'Draft preview.' : 'Preview.'}</strong>{' '}
+            {s.access.design_draft ? 'This is the unpublished design: guests do not see it until you publish' : 'This is how guests see the event'}
+            {s.access.album_scoped ? ' through an album link' : ''}
+            {s.access.collection_scoped ? ' through a collection link' : ''}. Nothing you do here counts as guest activity.
           </span>
           <button type="button" className="underline" onClick={() => leave.mutate()}>
             Close preview
           </button>
         </div>
       )}
-      <a href="#main" className="sr-only-focusable fixed left-3 top-3 z-50 rounded bg-ink px-3 py-2 text-white">
+      <a href="#main" className="sr-only-focusable guest-on-ink fixed left-3 top-3 z-50 rounded px-3 py-2">
         Skip to content
       </a>
       <div className="guest-shell">

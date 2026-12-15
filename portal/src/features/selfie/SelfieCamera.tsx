@@ -77,7 +77,7 @@ export function SelfieCamera({ onCapture, onCancel }: Props) {
     )
   return (
     <div className="space-y-3">
-      <div className="relative mx-auto aspect-square w-full max-w-sm overflow-hidden rounded-2xl bg-ink">
+      <div className="relative mx-auto aspect-square w-full max-w-sm overflow-hidden rounded-2xl bg-[#1f1b16]">
         {/* mirrored like a mirror, so it feels natural; the captured photo is not mirrored */}
         <video ref={video} playsInline muted autoPlay aria-label="Camera preview" className="size-full -scale-x-100 object-cover" />
         {state === 'starting' && (

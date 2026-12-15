@@ -8,7 +8,19 @@ importers:
 
   .:
     dependencies:
+      '@fontsource-variable/cormorant-garamond':
+        specifier: ^5.3.1
+        version: 5.3.1
       '@fontsource-variable/inter':
+        specifier: ^5.3.2
+        version: 5.3.2
+      '@fontsource-variable/oswald':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource-variable/playfair-display':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource-variable/source-serif-4':
         specifier: ^5.3.2
         version: 5.3.2
       '@tanstack/react-query':
@@ -108,8 +120,20 @@ packages:
       '@noble/hashes':
         optional: true
 
+  '@fontsource-variable/cormorant-garamond@5.3.1':
+    resolution: {integrity: sha512-mcwrbdrss8zp9pRnunmOWJfzKG5ePN2HCkpe+TWYXT5vGx036wfUskaZn/DNQbqzU/9JLWC2J/3xNSsZNGUFeQ==}
+
   '@fontsource-variable/inter@5.3.2':
     resolution: {integrity: sha512-uCZvVMkXSHx/ZIfx4ahVFFH1iyI+Lm2utPI5X12NXXfoAjWBm50tC6N9clm5vBrAl0Fm0sa5Vrnr1qYGcEs67A==}
+
+  '@fontsource-variable/oswald@5.3.1':
+    resolution: {integrity: sha512-UDeUPQDpMDP9V1PKDAcbP7YOtdy/9Uu3Zardqx9ZOXsqEnlM2zPO0eMyN9M/OTJEGb8M4vkNGyWA63SigYvHhA==}
+
+  '@fontsource-variable/playfair-display@5.3.1':
+    resolution: {integrity: sha512-mdMgIReoDsChVlJ+HMEVLtSV0TdeMA0mCQxmMuBZhPQvJ2Cz92swOUx7L+f7tgZBj+iJF51auwTsAoItvL+ehw==}
+
+  '@fontsource-variable/source-serif-4@5.3.2':
+    resolution: {integrity: sha512-Ln8jJcT7PsLnzDs2t3VdebJxi6VLGaRdHSpeuKq5rAj3i4hBLloJtC66t087eMi3SolETmmXKEh8XsmdmLopAg==}
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
@@ -1279,7 +1303,15 @@ snapshots:
 
   '@exodus/bytes@1.16.0': {}
 
+  '@fontsource-variable/cormorant-garamond@5.3.1': {}
+
   '@fontsource-variable/inter@5.3.2': {}
+
+  '@fontsource-variable/oswald@5.3.1': {}
+
+  '@fontsource-variable/playfair-display@5.3.1': {}
+
+  '@fontsource-variable/source-serif-4@5.3.2': {}
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:

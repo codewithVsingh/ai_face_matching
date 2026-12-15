@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { useOutletContext } from 'react-router'
+import { useOutletContext, useSearchParams } from 'react-router'
 import { grants as grantsApi } from '../../api/photographer'
 import type { EventItem, Grant, GrantCreated } from '../../api/types'
 import {
@@ -15,7 +15,7 @@ import {
 } from '../../components/ui'
 import { LinkReadyDialog, NewLinkDialog } from '../../features/sharing/ShareLinkDialogs'
 import { formatDateTime } from '../../lib/format'
-import { useAlbums, useGrants } from './queries'
+import { useAlbums, useCollections, useGrants } from './queries'
 
 function statusOf(g: Grant): { label: string; tone: 'good' | 'warn' | 'bad' } {
   if (g.revoked_at) return { label: 'Revoked', tone: 'bad' }
@@ -29,8 +29,12 @@ export default function EventSharing() {
   const toast = useToast()
   const grants = useGrants(event.id)
   const albums = useAlbums(event.id)
+  const collections = useCollections(event.id)
+  const [params, setParams] = useSearchParams()
+  const forCollection = params.get('collection') ?? ''
   const activity = useQuery({ queryKey: ['activity', event.id], queryFn: () => grantsApi.activity(event.id) })
-  const [creating, setCreating] = useState(false)
+  // "Make a link for it" on the Collections tab arrives with ?collection=<id>
+  const [creating, setCreating] = useState(!!forCollection)
   const [created, setCreated] = useState<GrantCreated | null>(null)
   const [revoking, setRevoking] = useState<Grant | null>(null)
   const [replacing, setReplacing] = useState<Grant | null>(null)
@@ -52,8 +56,13 @@ export default function EventSharing() {
       toast.show('Link revoked. Guests using it were signed out.', 'success')
     },
   })
-  const albumTitle = (id: string | null) =>
-    id ? (albums.data?.find((a) => a.id === id)?.title ?? 'Album') : 'Whole event'
+  const scopeTitle = (g: Grant) => {
+    if (g.collection_id) {
+      const c = collections.data?.find((x) => x.id === g.collection_id)
+      return `Collection: ${c?.title ?? 'removed'}${c?.private ? ' (private)' : ''}`
+    }
+    return g.album_id ? (albums.data?.find((a) => a.id === g.album_id)?.title ?? 'Album') : 'Whole event'
+  }
   const a = activity.data
 
   return (
@@ -130,7 +139,7 @@ export default function EventSharing() {
                           : ''}
                       </span>
                     </td>
-                    <td className="px-4 py-3">{albumTitle(g.album_id)}</td>
+                    <td className="px-4 py-3">{scopeTitle(g)}</td>
                     <td className="px-4 py-3 text-sm">
                       {g.expires_at ? formatDateTime(g.expires_at) : 'Never'}
                     </td>
@@ -201,7 +210,11 @@ export default function EventSharing() {
       <NewLinkDialog
         event={event}
         open={creating}
-        onClose={() => setCreating(false)}
+        initialCollectionId={forCollection}
+        onClose={() => {
+          setCreating(false)
+          if (forCollection) setParams({}, { replace: true })
+        }}
         onCreated={(g) => {
           setCreating(false)
           setCreated(g)

@@ -9,12 +9,12 @@ import { Alert, Button, ConfirmDialog, EmptyState, ErrorState, Icon, PageSpinner
 import { can } from '../../lib/events'
 import { cn } from '../../lib/format'
 import { MoveDialog } from '../../pages/app/MoveDialog'
-import { driveKeys, useAssets, useDriveSummary, useDriveTree } from '../../pages/app/queries'
+import { driveKeys, useAssets, useCollections, useDriveSummary, useDriveTree } from '../../pages/app/queries'
 import { EventDownloadDialog } from '../exports/EventDownloadDialog'
 import { UploadProvider, useMaybeUploads, useUploads } from '../upload/UploadContext'
 import { ContextMenu } from './ContextMenu'
 import type { MenuEntry } from './ContextMenu'
-import { OutcomeDialog, TagDialog } from './DriveDialogs'
+import { CollectDialog, OutcomeDialog, TagDialog } from './DriveDialogs'
 import { DriveGrid } from './DriveGrid'
 import { DriveSidebar } from './DriveSidebar'
 import type { Collection } from './DriveSidebar'
@@ -46,6 +46,8 @@ const VERB: Record<BulkAction, string> = {
   unfavorite: 'Removed from favorites:',
   tag_add: 'Tagged',
   tag_remove: 'Removed tags from',
+  collection_add: 'Added to the collection:',
+  collection_remove: 'Removed from the collection:',
   trash: 'Moved to the trash:',
   restore: 'Restored',
   purge: 'Deleted for good:',
@@ -65,7 +67,7 @@ export default function PhotoDrive() {
 
 type Dest = { albumId: string | null; folderId: string | null; label: string }
 type Prompt = { kind: 'new-album' } | { kind: 'new-folder'; albumId: string; parentId: string | null } | { kind: 'rename'; target: Collection }
-type Pending = { kind: 'move' | 'tags' | 'trash'; ids?: string[] } | null
+type Pending = { kind: 'move' | 'tags' | 'trash' | 'collect'; ids?: string[] } | null
 type Where = { album_id: string | null; folder_id: string | null }
 const noFilters = () => Object.fromEntries(FILTER_KEYS.map((k) => [k, DEFAULT_STATE[k]])) as Partial<DriveState>
 
@@ -91,6 +93,7 @@ function DriveInner({ event }: { event: EventItem }) {
   const total = q.data?.pages[0]?.total ?? 0
   const pendingWork = items.some((a) => a.status === 'uploaded' || a.status === 'processing')
   const summary = useDriveSummary(event.id, pendingWork)
+  const collections = useCollections(event.id)
   const viewable = useMemo(() => items.filter((a) => a.status === 'ready'), [items])
   const byId = useMemo(() => new Map(items.map((a) => [a.id, a])), [items])
   const onNearEnd = useCallback(() => {
@@ -142,13 +145,14 @@ function DriveInner({ event }: { event: EventItem }) {
     for (const key of driveKeys(event.id)) qc.invalidateQueries({ queryKey: key })
   }
   const bulk = useMutation({
-    mutationFn: (req: { action: BulkAction; ids?: string[]; destination?: Where; tags?: string[] }) => {
+    mutationFn: (req: { action: BulkAction; ids?: string[]; destination?: Where; tags?: string[]; collection_id?: string }) => {
       const useScope = !req.ids && allMatching
       return driveApi.bulk(event.id, {
         action: req.action,
         ids: useScope ? undefined : (req.ids ?? [...picked]),
         scope: useScope ? (filter as AssetFilter) : undefined,
         destination: req.destination,
+        collection_id: req.collection_id,
         tags: req.tags,
       })
     },
@@ -313,6 +317,7 @@ function DriveInner({ event }: { event: EventItem }) {
       ...(writer && a.status === 'ready' ? [{ label: a.highlighted ? 'Remove from highlights' : many ? `Add ${ids.length} photos to highlights` : 'Add to highlights', onSelect: () => (a.highlighted ? removeHighlight.mutate(ids) : addHighlights.mutate(ids)) }] : []),
       { label: many ? `Move ${ids.length} photos…` : 'Move…', onSelect: () => setPending({ kind: 'move', ids }) },
       { label: 'Tags…', onSelect: () => setPending({ kind: 'tags', ids }) },
+      { label: 'Collection…', onSelect: () => setPending({ kind: 'collect', ids }) },
       ...(canCover && a.status === 'ready' ? [{ label: coverLabel, onSelect: () => setCover(a) }] : []),
       { label: 'Select', onSelect: () => toggle(a.id, items.indexOf(a), false) },
       ...(writer ? [{ label: many ? `Move ${ids.length} photos to trash…` : 'Move to trash…', onSelect: () => setPending({ kind: 'trash', ids }), danger: true, separatorBefore: true }] : []),
@@ -441,7 +446,7 @@ function DriveInner({ event }: { event: EventItem }) {
         </div>
 
         <div className="min-w-0">
-          <DriveToolbar state={state} summary={summary.data} onChange={update} onClearFilters={clearFilters} />
+          <DriveToolbar state={state} summary={summary.data} collections={collections.data} onChange={update} onClearFilters={clearFilters} />
 
           <p className="my-3 text-sm text-muted" role="status" aria-live="polite">
             {total} photo{total === 1 ? '' : 's'}
@@ -479,6 +484,9 @@ function DriveInner({ event }: { event: EventItem }) {
                     </Button>
                     <Button size="sm" variant="secondary" onClick={() => setPending({ kind: 'tags' })}>
                       Tags…
+                    </Button>
+                    <Button size="sm" variant="secondary" onClick={() => setPending({ kind: 'collect' })}>
+                      Collection…
                     </Button>
                     {state.library === 'failed' && !allMatching && (
                       <Button size="sm" variant="secondary" loading={retryAll.isPending} onClick={() => retryAll.mutate([...picked])}>
@@ -620,6 +628,16 @@ function DriveInner({ event }: { event: EventItem }) {
           setDestOverride({ albumId, folderId, label: album ? (fol ? `${album.title} / ${fol.name}` : album.title) : 'Not in an album' })
           setPicking(false)
         }}
+      />
+      <CollectDialog
+        open={pending?.kind === 'collect'}
+        count={pendingCount}
+        // a private collection decides who sees a photo: only workspace writers may change it (the server enforces this too)
+        collections={(collections.data ?? []).filter((c) => writer || !c.private)}
+        busy={bulk.isPending}
+        error={bulk.error?.message}
+        onClose={() => setPending(null)}
+        onSubmit={(collectionId, op) => bulk.mutate({ action: op === 'add' ? 'collection_add' : 'collection_remove', ids: pending?.ids, collection_id: collectionId })}
       />
       <TagDialog
         open={pending?.kind === 'tags'}

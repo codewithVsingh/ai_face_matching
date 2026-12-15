@@ -82,3 +82,15 @@ No new runtime dependency was added in Phase 7 (HMAC, hashing, sockets and Postg
 |---|---|---|---|
 | 2026-12-15 | Python `smtplib`, `email.message` (standard library) | PSF | sending and building the e-mails; **no new Python or portal dependency was added** |
 | 2026-12-15 | Mailpit v1.22 (the Supabase CLI's local image, `public.ecr.aws/supabase/mailpit`, already on this PC) | MIT | **development only**: a throw-away container that catches e-mail on loopback ports for the browser walkthrough; removed afterwards; not installed, bundled or distributed with the product |
+
+## Phase 15 dependencies (no code copied)
+
+| Date | Package | Licence | Use |
+|---|---|---|---|
+| 2026-12-16 | `@fontsource-variable/playfair-display` 5.3.1 (portal runtime) | SIL OFL 1.1 (font) / package metadata `OFL-1.1` | self-hosted variable font; heading font of the Wedding Editorial theme and a choice for any gallery heading; loaded lazily, only when a gallery uses it |
+| 2026-12-16 | `@fontsource-variable/cormorant-garamond` 5.3.1 (portal runtime) | SIL OFL 1.1 | self-hosted variable font; heading font of the Fine Art theme |
+| 2026-12-16 | `@fontsource-variable/oswald` 5.3.1 (portal runtime) | SIL OFL 1.1 | self-hosted variable font; heading font of the Cinematic theme |
+| 2026-12-16 | `@fontsource-variable/source-serif-4` 5.3.2 (portal runtime) | SIL OFL 1.1 | self-hosted variable font; optional heading or body font choice in the design editor |
+| 2026-12-14 | `@fontsource-variable/inter` (already listed above, D7) | SIL OFL 1.1 | default sans-serif for every gallery; heading font of the Modern Corporate theme |
+
+The OFL allows bundling and redistribution with software; the fonts are not sold on their own and keep their names. The packages ship the Latin, Latin Extended, Cyrillic and Vietnamese (Greek too for Source Serif) subsets (see D12 for other scripts). No new Python dependency was added in Phase 15.

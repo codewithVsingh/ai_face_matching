@@ -81,7 +81,14 @@ def test_event_home_shows_branding_and_event_information_but_nothing_private(
     assert s["event"]["description"] == "Three days of colour."
     assert s["studio"]["website"] == "https://studio.example.com"
     assert s["studio"]["social_links"] == {"instagram": "https://instagram.com/studio"}
-    assert s["access"] == {"kind": "link", "album_scoped": False, "preview": False}
+    assert s["access"] == {
+        "kind": "link",
+        "album_scoped": False,
+        "preview": False,
+        "collection_scoped": False,  # Phase 15
+        "collection_title": None,
+        "design_draft": False,
+    }
     blob = str(s)
     for private in (
         "Secret Client",

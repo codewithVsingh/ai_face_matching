@@ -1,7 +1,7 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
-import { auth } from '../../api/photographer'
+import { auth, events } from '../../api/photographer'
 import { APP_NAME, SITE_URL } from '../../lib/brand'
 import { cn, formatBytes } from '../../lib/format'
 import { initials, useAccountUsage } from '../../lib/account'
@@ -30,7 +30,7 @@ export const NAV: NavSection[] = [
     items: [
       { to: '/app', label: 'Home', icon: 'home', end: true },
       { to: '/app/events', label: 'Events', icon: 'grid' },
-      { label: 'Galleries', icon: 'photo', soon: true },
+      { to: '/app/galleries', label: 'Galleries', icon: 'photo' },
       { label: 'Studio CRM', icon: 'users', soon: true },
     ],
   },
@@ -55,6 +55,7 @@ export const NAV: NavSection[] = [
 
 const CRUMBS: Record<string, string> = {
   events: 'Events',
+  galleries: 'Galleries',
   team: 'Team',
   storage: 'Storage',
   brand: 'Brand',
@@ -68,21 +69,30 @@ const CRUMBS: Record<string, string> = {
   privacy: 'Privacy',
 }
 
-export function breadcrumbs(pathname: string): { label: string; to?: string }[] {
+export function breadcrumbs(pathname: string, gallery = false): { label: string; to?: string }[] {
   const parts = pathname.replace(/^\/app\/?/, '').split('/').filter(Boolean)
   const out: { label: string; to?: string }[] = [{ label: 'Home', to: '/app' }]
   let path = '/app'
   parts.forEach((part, i) => {
     path += `/${part}`
-    const known = CRUMBS[part]
-    // ids inside an event address are not shown; "Event" stands in for them
-    const label = known ?? (parts[i - 1] === 'events' ? 'Event' : null)
-    if (label) out.push({ label, to: i === parts.length - 1 ? undefined : path })
+    // a standalone gallery lives at /app/events/<id> too, but belongs under Galleries
+    const known = gallery && part === 'events' ? CRUMBS.galleries : CRUMBS[part]
+    // ids inside an event address are not shown; "Event" (or "Gallery") stands in for them
+    const label = known ?? (parts[i - 1] === 'events' ? (gallery ? 'Gallery' : 'Event') : null)
+    const to = gallery && part === 'events' ? '/app/galleries' : path
+    if (label) out.push({ label, to: i === parts.length - 1 ? undefined : to })
   })
   return out
 }
 
 const COLLAPSE_KEY = 'afm.sidebar.collapsed'
+
+/** Is the Events or the Galleries item the current one? A gallery's pages live under /app/events/<id>. */
+function navCurrent(to: string, pathname: string, galleryOpen: boolean): boolean {
+  const here = pathname === to || pathname.startsWith(`${to}/`)
+  if (to === '/app/galleries') return here || (galleryOpen && pathname.startsWith('/app/events/'))
+  return here && !galleryOpen
+}
 
 export function AppLayout() {
   const { me, memberships, active, can } = useActiveWorkspace()
@@ -90,6 +100,10 @@ export function AppLayout() {
   const location = useLocation()
   const qc = useQueryClient()
   const navigate = useNavigate()
+  // is the open /app/events/<id> page a standalone gallery? (shares the event query, so no extra request)
+  const openId = /^\/app\/events\/([^/]+)/.exec(location.pathname)?.[1] ?? ''
+  const openEvent = useQuery({ queryKey: ['event', openId], queryFn: () => events.get(openId), enabled: !!openId && openId !== 'new' })
+  const galleryOpen = openEvent.data?.kind === 'gallery'
   const [open, setOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(() => {
     try {
@@ -131,7 +145,7 @@ export function AppLayout() {
   }
 
   const name = me?.display_name ?? 'Your account'
-  const crumbs = breadcrumbs(location.pathname)
+  const crumbs = breadcrumbs(location.pathname, galleryOpen)
   const quota = usage.data?.organizations[0]?.quota_bytes
   const renderNav = () =>
     NAV.map((section) => {
@@ -142,7 +156,18 @@ export function AppLayout() {
           <ul role="list">
             {items.map((item) => (
               <li key={item.label}>
-                {item.to ? (
+                {item.to === '/app/events' || item.to === '/app/galleries' ? (
+                  // Events and Galleries share the /app/events/<id> address: the open record decides which is current
+                  <Link
+                    to={item.to}
+                    title={collapsed ? item.label : undefined}
+                    aria-current={navCurrent(item.to, location.pathname, galleryOpen) ? 'page' : undefined}
+                    className={cn('shell-nav-link', navCurrent(item.to, location.pathname, galleryOpen) && 'is-active')}
+                  >
+                    <Icon name={item.icon} />
+                    <span className="shell-nav-label">{item.label}</span>
+                  </Link>
+                ) : item.to ? (
                   <NavLink
                     to={item.to}
                     end={item.end}

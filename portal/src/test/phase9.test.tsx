@@ -225,7 +225,7 @@ describe('event control center', () => {
     mockFetch(eventRoutes(ev('e1', 'Assigned', { my_role: 'collaborator', access: COLLAB }), 'collaborator'))
     renderApp(<AppRoutes />, '/app/events/e1')
     const nav = await screen.findByRole('navigation', { name: 'Event sections' })
-    expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual(['Overview', 'Photo Drive', 'Processing', 'Albums', 'Team & Clients'])
+    expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual(['Overview', 'Photo Drive', 'Processing', 'Albums', 'Collections', 'Team & Clients'])
     expect(screen.queryByRole('link', { name: /Share gallery/ })).not.toBeInTheDocument()
   })
 

@@ -1,5 +1,5 @@
 import { api } from './http'
-import type { ConsentNotice, ExportItem, GuestAlbum, GuestAssetPage, GuestExportScope, GuestPulse, GuestSession, GuestTree, SearchResult } from './types'
+import type { ConsentNotice, ExportItem, GuestAlbum, GuestAssetPage, GuestCollection, GuestExportScope, GuestPulse, GuestSession, GuestTree, SearchResult } from './types'
 
 export const guest = {
   notice: () => api<ConsentNotice>('/api/guest/consent-notice'),
@@ -10,10 +10,12 @@ export const guest = {
   albums: () => api<GuestAlbum[]>('/api/guest/albums'),
   tree: () => api<GuestTree>('/api/guest/tree'),
   highlights: () => api<GuestAssetPage>('/api/guest/highlights'),
-  assets: (offset: number, albumId?: string, limit = 60, folderId?: string) => {
+  collections: () => api<GuestCollection[]>('/api/guest/collections'),
+  assets: (offset: number, albumId?: string, limit = 60, folderId?: string, collectionId?: string) => {
     const q = new URLSearchParams({ limit: String(limit), offset: String(offset) })
     if (albumId) q.set('album_id', albumId)
     if (folderId) q.set('folder_id', folderId)
+    if (collectionId) q.set('collection_id', collectionId)
     return api<GuestAssetPage>(`/api/guest/assets?${q}`)
   },
   favorites: () => api<GuestAssetPage>('/api/guest/favorites'),

@@ -61,9 +61,9 @@ describe('application shell', () => {
     expect(within(nav).getByRole('link', { name: 'Storage' })).toBeInTheDocument()
     expect(within(nav).queryByRole('link', { name: 'Team' })).not.toBeInTheDocument()
     expect(within(nav).queryByRole('link', { name: 'Activity' })).not.toBeInTheDocument()
-    // later-phase modules are listed but are not links
-    expect(within(nav).queryByRole('link', { name: /Galleries/ })).not.toBeInTheDocument()
-    expect(within(nav).getByText('Galleries').closest('[aria-disabled="true"]')).not.toBeNull()
+    // Galleries became real in Phase 15; later-phase modules are listed but are not links
+    expect(within(nav).getByRole('link', { name: 'Galleries' })).toHaveAttribute('href', '/app/galleries')
+    expect(within(nav).queryByRole('link', { name: /Studio CRM/ })).not.toBeInTheDocument()
     expect(within(nav).getByText('Studio CRM').closest('[aria-disabled="true"]')).not.toBeNull()
   })
 

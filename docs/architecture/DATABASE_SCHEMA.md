@@ -133,7 +133,7 @@ Album and folder names are unique per event (albums) and per parent folder (fold
 * Downgrade deletes `selected` export rows, restores the check and drops the columns and table. Tested in `tests/test_migration_0004.py::test_0009_*`.
 
 
-## Phase 14 changes (migration `0010`, additive; NOT yet applied to `afm`, see the Phase 14 report)
+## Phase 14 changes (migration `0010`, additive; applied to `afm` on 2026-12-15 after a verified backup)
 
 Three new tables, nothing existing is changed. Downgrade drops them (queued e-mail, removal requests and alert sign-ups are lost; photos, events and grants are untouched). Tested in `tests/test_migration_0010.py` (up, down, up again, data survival, models == migrations, constraints) on a disposable database.
 
@@ -144,3 +144,18 @@ Three new tables, nothing existing is changed. Downgrade drops them (queued e-ma
 | `guest_subscription` | A guest's optional "tell me when more photos are added" for **one event**. `grant_id` (cascade), `email`, `state` `pending/active`, `confirmed_at`, count watermark (`notified_count`, `seen_count`, `seen_at`), `last_notified_at`, `alerts_sent`. Unique `(event_id, lower(email))`. Deleted on unsubscribe, link revoke or replace, link expiry, event archive, event delete; pending sign-ups after 48 hours; no more than 10 alerts per subscription. The address is never used for another event and there is no face data in this table. |
 
 Mail links are **not stored**: confirm / unsubscribe / return tokens are derived on demand (`HMAC-SHA256(secret_key, purpose:id)`), so rotating `AFM_SECRET_KEY` invalidates every link already mailed (backlog P14-6).
+
+## Phase 15 changes (migration `0011`, additive; applied to `afm` on 2026-12-16 after a verified backup)
+
+Three new tables and three new columns; nothing is renamed or removed and every existing row keeps its meaning (`event.kind` defaults to `event`, the new grant columns to empty). Tested in `tests/test_migration_0011.py` (up, down, up again, data survival, models == migrations, constraints) on a disposable database; the backup of `afm` was restored into a scratch database first and the table row counts matched before the migration was applied.
+
+| Change | Purpose and key points |
+|---|---|
+| `gallery_design` (new, one row per event) | `draft`, `published` and `previous` as `jsonb` (each validated by the strict design model before it is stored), `version`, `draft_updated_at/by`, `published_at/by`. Composite foreign key to `event(id, org_id)` (cascade); the user columns are `SET NULL`. Created lazily: an event without a row looks exactly as before (Classic). |
+| `collection` (new) | `title`, `description`, `kind` (`manual` or `tag`), `tag` (<= 30 characters), `private`, `position`, `cover_asset_id` (`SET NULL`), `created_by`. Checks `ck_collection_kind_valid`, `ck_collection_tag_matches_kind` (a tag exactly when the kind is `tag`), `ck_collection_title_not_blank`, `ck_collection_tag_length`; unique `(id, event_id)`; index `ix_collection_event_id_position`. |
+| `collection_item` (new) | `collection_id`, `asset_id`, `event_id`, `created_at`. Composite foreign keys to `collection(id, event_id)` and `media_asset(id, event_id)`, both cascade, so a photo and a collection can only be joined inside one event; index `ix_collection_item_asset_id`. |
+| `event.kind` | text, default `'event'`, check `ck_event_kind_valid` (`event` or `gallery`). |
+| `access_grant.collection_id` | optional, composite foreign key to `collection(id, event_id)` (cascade, like albums). Check `ck_access_grant_one_scope`: a link is for an album **or** a collection, never both. |
+| `access_grant.preview_draft` | boolean, default false: a photographer's preview that shows the unpublished design. |
+
+Downgrade drops the three tables and the three columns with their constraints (collections, draft and published designs, gallery kinds and collection-only links are lost; photos, events and event-wide links are untouched; a standalone gallery becomes an ordinary event).

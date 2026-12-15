@@ -38,7 +38,10 @@ export default function Events() {
   const canWrite = can('events.write')
   const qc = useQueryClient()
   const toast = useToast()
-  const list = useQuery({ queryKey: ['events'], queryFn: events.list })
+  const all = useQuery({ queryKey: ['events'], queryFn: events.list })
+  // standalone galleries have their own page; this page is for events
+  const eventRows = useMemo(() => all.data?.filter((e) => (e.kind ?? 'event') === 'event'), [all.data])
+  const list = { data: eventRows, isPending: all.isPending, error: all.error }
   const usage = useAccountUsage()
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState<'all' | EventStatus>('all')

@@ -16,8 +16,10 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import distinct_on
 
+from app import collections as collection_sets
+from app import gallery_design
 from app.guest_deps import GuestContext, visible_asset_filter
-from app.models import Album, EventHighlight, Folder, MediaAsset, Organization
+from app.models import Album, Collection, EventHighlight, Folder, MediaAsset, Organization
 
 # the same order the guest photo list uses (shot time, then upload time)
 ORDER = (MediaAsset.captured_at.asc().nulls_last(), MediaAsset.created_at, MediaAsset.id)
@@ -47,6 +49,36 @@ class GuestCollectionOut(BaseModel):
     title: str
     photo_count: int
     cover_url: str | None
+
+
+class GuestCollectionItemOut(BaseModel):
+    id: uuid.UUID
+    title: str
+    description: str | None
+    photo_count: int
+    cover_url: str | None
+
+
+class GuestDesignOut(BaseModel):
+    """The published look of this gallery (or the draft, in a photographer's own preview). Only
+    allow-listed choices: the browser applies them through fixed themes, never as free CSS."""
+
+    theme: str
+    cover_layout: str
+    headline: str | None
+    description: str | None
+    heading_font: str
+    body_font: str
+    accent: str | None
+    mode: str
+    photo_layout: str
+    allow_layout_switch: bool
+    show_date: bool
+    show_location: bool
+    slideshow: bool
+    slideshow_seconds: int
+    allow_sharing: bool
+    featured_collection_ids: list[uuid.UUID]
 
 
 class GuestTreeOut(BaseModel):
@@ -101,11 +133,15 @@ def highlight_count(db, ctx: GuestContext) -> int:
     )
 
 
-def event_cover_id(db, ctx: GuestContext) -> uuid.UUID | None:
-    """The photographer's cover if a guest may see it; else the first highlight; else the first
-    photo of the gallery; else none (the page then shows a plain, photo-less header)."""
-    cover = ctx.event.cover_asset_id
-    if cover is not None:
+def event_cover_id(
+    db, ctx: GuestContext, preferred: uuid.UUID | None = None
+) -> uuid.UUID | None:
+    """The design's cover, else the photographer's cover, if a guest may see it; else the first
+    highlight; else the first photo of the gallery; else none (the page then shows a plain,
+    photo-less header)."""
+    for cover in (preferred, ctx.event.cover_asset_id):
+        if cover is None:
+            continue
         ok = db.scalar(
             select(MediaAsset.id).where(MediaAsset.id == cover, *visible_asset_filter(ctx))
         )
@@ -117,6 +153,50 @@ def event_cover_id(db, ctx: GuestContext) -> uuid.UUID | None:
     return db.scalar(
         select(MediaAsset.id).where(*visible_asset_filter(ctx)).order_by(*ORDER).limit(1)
     )
+
+
+def guest_collections(db, ctx: GuestContext) -> list[GuestCollectionItemOut]:
+    """Collections this guest can open: those with at least one photo they may see. A private
+    collection therefore never lists for an event-wide link (its photos are not visible there), and a
+    link made for one collection lists only that collection."""
+    q = select(Collection).where(Collection.event_id == ctx.event.id)
+    if ctx.grant.collection_id is not None:
+        q = q.where(Collection.id == ctx.grant.collection_id)
+    rows = list(db.scalars(q.order_by(Collection.position, Collection.created_at)))
+    out: list[GuestCollectionItemOut] = []
+    for c in rows:
+        where = [*visible_asset_filter(ctx), collection_sets.member_of(c.id)]
+        n = db.scalar(select(func.count()).select_from(MediaAsset).where(*where)) or 0
+        if n == 0:
+            continue
+        pick = None
+        if c.cover_asset_id is not None:
+            pick = db.scalar(select(MediaAsset.id).where(MediaAsset.id == c.cover_asset_id, *where))
+        if pick is None:
+            pick = db.scalar(select(MediaAsset.id).where(*where).order_by(*ORDER).limit(1))
+        out.append(
+            GuestCollectionItemOut(
+                id=c.id,
+                title=c.title,
+                description=c.description or None,
+                photo_count=n,
+                cover_url=thumb(pick),
+            )
+        )
+    return out
+
+
+def design_for(db, ctx: GuestContext, visible_collection_ids: set[uuid.UUID]):
+    """The design this session sees (published, or the draft for a photographer's draft preview), as
+    the browser gets it, plus the cover photo the design asks for."""
+    cfg = gallery_design.effective(
+        db, ctx.event.id, draft=bool(ctx.grant.preview and ctx.grant.preview_draft)
+    )
+    data = cfg.model_dump(mode="json", exclude={"v", "cover_asset_id"})
+    data["featured_collection_ids"] = [
+        i for i in cfg.featured_collection_ids if i in visible_collection_ids
+    ]
+    return GuestDesignOut(**data), cfg.cover_asset_id
 
 
 def album_count(db, ctx: GuestContext) -> int:

@@ -32,10 +32,17 @@ PENDING_TTL = timedelta(hours=48)
 CONFIRM_MIN_GAP_SECONDS = 15 * 60
 
 
-def visible_count(db: Session, event_id: uuid.UUID, album_id: uuid.UUID | None) -> int:
+def visible_count(
+    db: Session,
+    event_id: uuid.UUID,
+    album_id: uuid.UUID | None,
+    collection_id: uuid.UUID | None = None,
+) -> int:
     return int(
         db.scalar(
-            select(func.count()).select_from(MediaAsset).where(*visible_filter(event_id, album_id))
+            select(func.count())
+            .select_from(MediaAsset)
+            .where(*visible_filter(event_id, album_id, collection_id))
         )
         or 0
     )
@@ -144,7 +151,9 @@ def confirm(db: Session, sub_id: uuid.UUID, *, now: datetime | None = None):
         return None
     if sub.state == "pending":
         sub.state, sub.confirmed_at = "active", now
-        sub.notified_count = sub.seen_count = visible_count(db, event.id, grant.album_id)
+        sub.notified_count = sub.seen_count = visible_count(
+            db, event.id, grant.album_id, grant.collection_id
+        )
         sub.seen_at = now
     return sub, event
 
@@ -178,7 +187,7 @@ def sweep(db: Session, *, now: datetime | None = None) -> dict[str, int]:
         )
     ).rowcount
     sent = 0
-    counts: dict[tuple[uuid.UUID, uuid.UUID | None], int] = {}
+    counts: dict[tuple[uuid.UUID, uuid.UUID | None, uuid.UUID | None], int] = {}
     rows = db.execute(
         select(GuestSubscription, AccessGrant, Event)
         .join(AccessGrant, AccessGrant.id == GuestSubscription.grant_id)
@@ -190,9 +199,9 @@ def sweep(db: Session, *, now: datetime | None = None) -> dict[str, int]:
             db.delete(sub)
             dropped += 1
             continue
-        key = (event.id, grant.album_id)
+        key = (event.id, grant.album_id, grant.collection_id)
         if key not in counts:
-            counts[key] = visible_count(db, event.id, grant.album_id)
+            counts[key] = visible_count(db, event.id, grant.album_id, grant.collection_id)
         count = counts[key]
         if count != sub.seen_count:  # photos are still arriving (or leaving): wait for quiet
             sub.seen_count, sub.seen_at = count, now

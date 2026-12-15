@@ -10,9 +10,10 @@ from datetime import UTC, date, datetime, time, timedelta
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StringConstraints
-from sqlalchemy import func, select, text
+from sqlalchemy import exists, func, select, text
 
-from app.models import EventHighlight, MediaAsset
+from app import collections
+from app.models import Collection, EventHighlight, MediaAsset
 
 MAX_BULK = 2000  # photos one bulk action may touch
 MAX_TAGS = 20  # per photo
@@ -29,6 +30,7 @@ class AssetScope(BaseModel):
     """Which photos of one event. Every field is optional; all given fields must match."""
 
     album_id: uuid.UUID | None = None
+    collection_id: uuid.UUID | None = None  # photos in this collection (hand-picked or by its tag)
     folder_id: uuid.UUID | None = None
     include_subfolders: bool = False  # with folder_id: also the folders inside it
     unfiled: bool = False  # photos that are in no album
@@ -89,6 +91,16 @@ def where_for(db, event_id: uuid.UUID, s: AssetScope) -> list:
         w.append(MediaAsset.album_id.is_(None))
     if s.album_id:
         w.append(MediaAsset.album_id == s.album_id)
+    if s.collection_id:
+        # a collection of another event matches nothing
+        w.append(
+            exists(
+                select(Collection.id).where(
+                    Collection.id == s.collection_id, Collection.event_id == event_id
+                )
+            )
+        )
+        w.append(collections.member_of(s.collection_id))
     if s.folder_id:
         if s.include_subfolders:
             w.append(MediaAsset.folder_id.in_(folder_subtree_ids(db, s.folder_id)))

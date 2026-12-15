@@ -10,12 +10,14 @@ from typing import Literal
 
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select, text
+from sqlalchemy import delete, func, select, text
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from app import drive, storageops, tombstones
+from app import collections, drive, storageops, tombstones
 from app.api import assets as asset_api
 from app.api.albums import AlbumOut, FolderOut, tree
 from app.api.assets import Storage
+from app.audit import audit
 from app.deps import (
     OWNER_ONLY,
     WRITE_ROLES,
@@ -24,7 +26,7 @@ from app.deps import (
     event_role,
     load_event,
 )
-from app.models import Album, EventHighlight, Folder, MediaAsset
+from app.models import Album, Collection, CollectionItem, EventHighlight, Folder, MediaAsset
 
 router = APIRouter(prefix="/api/events/{event_id}", tags=["drive"])
 
@@ -36,12 +38,15 @@ Action = Literal[
     "unfavorite",
     "tag_add",
     "tag_remove",
+    "collection_add",
+    "collection_remove",
     "trash",
     "restore",
     "purge",
 ]
 # who may run which action: the same rules as the single-photo routes
 _ORGANISE = {"move", "hide", "unhide", "favorite", "unfavorite", "tag_add", "tag_remove"}
+_COLLECT = {"collection_add", "collection_remove"}
 MAX_REPORTED_FAILURES = 100
 
 
@@ -55,6 +60,7 @@ class BulkIn(BaseModel):
     ids: list[uuid.UUID] | None = Field(default=None, max_length=drive.MAX_BULK)
     scope: drive.AssetScope | None = None  # "everything matching these filters"
     destination: Destination | None = None
+    collection_id: uuid.UUID | None = None  # for collection_add / collection_remove
     tags: list[str] | None = None
     # permanent deletion only: must equal the number of photos about to be destroyed
     confirm_count: int | None = None
@@ -242,7 +248,18 @@ def bulk_assets(
     event_id: uuid.UUID, body: BulkIn, user: CurrentUser, db: DbSession, storage: Storage
 ) -> BulkOut:
     """Run one action over many photos of one event; report what happened to each one."""
-    if body.action == "unhide":
+    coll: Collection | None = None
+    if body.action in _COLLECT:
+        coll = db.get(Collection, body.collection_id) if body.collection_id else None
+        if coll is None or coll.event_id != event_id:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Collection not found")
+        if coll.kind != "manual":
+            raise HTTPException(
+                status.HTTP_409_CONFLICT, "A tag collection fills itself: tag the photos instead"
+            )
+        # a private collection decides who sees its photos: workspace writers only
+        event = load_event(db, user, event_id, need=None if coll.private else "albums.write")
+    elif body.action == "unhide":
         # Showing a hidden photo to guests is a publication decision: workspace writers only. A
         # scoped collaborator may still hide a photo (the safe direction) but cannot publish one.
         event = load_event(db, user, event_id)  # no `need`: closed to scoped roles
@@ -264,6 +281,16 @@ def bulk_assets(
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(e)) from None
         if not tags:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Give at least one tag")
+        if (
+            body.action == "tag_remove"
+            and set(tags) & collections.private_tags(db, event.id)
+            and event_role(db, user, event) not in WRITE_ROLES
+        ):
+            # that tag keeps photos in a private collection: removing it would publish them
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN,
+                "Your role does not allow taking photos out of a private collection.",
+            )
     ids = _targets(db, event, body)
     if body.action == "purge" and body.confirm_count != len(ids):
         raise HTTPException(
@@ -332,6 +359,18 @@ def bulk_assets(
             a.tags = merged
         elif act == "tag_remove":
             a.tags = [t for t in (a.tags or []) if t not in tags]
+        elif act == "collection_add":
+            db.execute(
+                pg_insert(CollectionItem)
+                .values(collection_id=coll.id, asset_id=a.id, event_id=event.id)
+                .on_conflict_do_nothing()
+            )
+        elif act == "collection_remove":
+            db.execute(
+                delete(CollectionItem).where(
+                    CollectionItem.collection_id == coll.id, CollectionItem.asset_id == a.id
+                )
+            )
         elif act == "trash":
             asset_api.trash_one(db, a, user.id)
         elif act == "restore":
@@ -339,6 +378,18 @@ def bulk_assets(
         elif act == "purge":
             tombstone_ids.append(storageops.purge_asset(db, a, actor=user.id))
         ok += 1
+    if coll is not None and ok:
+        audit(
+            db,
+            "collection.items_add" if body.action == "collection_add" else "collection.items_remove",
+            org_id=event.org_id,
+            event_id=event.id,
+            actor=user.id,
+            object_type="collection",
+            object_id=coll.id,
+            count=ok,
+            via="bulk",
+        )
     db.commit()
     if tombstone_ids:  # the files are removed after the manifest is safely committed
         tombstones.run_and_commit(db, storage, tombstone_ids)

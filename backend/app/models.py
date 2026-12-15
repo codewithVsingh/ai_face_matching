@@ -38,6 +38,9 @@ DOWNLOAD_QUALITIES = ("web", "original")
 EXPORT_STATES = ("queued", "running", "ready", "failed", "expired")
 EXPORT_SCOPES = ("all", "matches", "favorites", "event", "selected")
 MAX_WATERMARK_CHARS = 60
+EVENT_KINDS = ("event", "gallery")  # a standalone gallery is an event record with kind "gallery"
+COLLECTION_KINDS = ("manual", "tag")
+MAX_TAG_CHARS = 30
 MAX_FOLDER_DEPTH = 64
 UPLOAD_STATES = (
     "created",
@@ -213,6 +216,8 @@ class Event(Base):
     name: Mapped[str] = mapped_column(sa.Text)
     event_date: Mapped[date | None] = mapped_column(sa.Date)
     state: Mapped[str] = mapped_column(sa.Text, server_default="active")
+    # Phase 15: "gallery" = a standalone gallery (same engine, no face matching), "event" = everything else
+    kind: Mapped[str] = mapped_column(sa.Text, server_default="event")
     # Biometric processing is OFF unless the owner deliberately enables it for this event.
     face_search_enabled: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("false"))
     # Text stamped across guest-facing previews and web-size downloads (NULL = no watermark).
@@ -240,6 +245,7 @@ class Event(Base):
     __table_args__ = (
         UniqueConstraint("id", "org_id", name="uq_event_id_org_id"),  # target for composite FKs
         CheckConstraint(_in("state", ("active", "archived")), name="state_valid"),
+        CheckConstraint(_in("kind", EVENT_KINDS), name="kind_valid"),
         CheckConstraint(
             f"watermark_text IS NULL OR (length(trim(watermark_text)) BETWEEN 1 AND {MAX_WATERMARK_CHARS})",
             name="watermark_text_length",
@@ -530,6 +536,10 @@ class AccessGrant(Base):
     # are not guest activity. `preview_of_kind` is the access kind it imitates (e.g. "password").
     preview: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("false"))
     preview_of_kind: Mapped[str | None] = mapped_column(sa.Text)
+    # Phase 15: a link may be scoped to ONE collection instead of an album (never both). A preview
+    # with preview_draft shows the unpublished gallery design instead of the published one.
+    collection_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid)
+    preview_draft: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("false"))
     __table_args__ = (
         ForeignKeyConstraint(
             ["event_id", "org_id"], ["event.id", "event.org_id"], ondelete="CASCADE"
@@ -537,6 +547,12 @@ class AccessGrant(Base):
         ForeignKeyConstraint(
             ["album_id", "event_id"], ["album.id", "album.event_id"], ondelete="CASCADE"
         ),
+        ForeignKeyConstraint(
+            ["collection_id", "event_id"],
+            ["collection.id", "collection.event_id"],
+            ondelete="CASCADE",
+        ),
+        CheckConstraint("album_id IS NULL OR collection_id IS NULL", name="one_scope"),
         UniqueConstraint("token_hash"),
         CheckConstraint(_in("kind", ("invite", "password")), name="kind_valid"),
         CheckConstraint(_in("download_quality", DOWNLOAD_QUALITIES), name="download_quality_valid"),
@@ -1132,4 +1148,93 @@ class GuestSubscription(Base):
         ),
         Index("ix_guest_subscription_grant_id", "grant_id"),
         Index("ix_guest_subscription_state_created_at", "state", "created_at"),
+    )
+
+
+class GalleryDesign(Base):
+    """Phase 15: how an event's guest gallery looks, as a draft and a published snapshot.
+
+    Guests only ever read `published` (or the built-in default when it is NULL, which is exactly the
+    look every gallery had before this table existed). Editing changes `draft` only; publishing copies
+    it over `published` and keeps the old one in `previous` so one step can be undone. The JSON is
+    validated by `app.gallery_design.DesignConfig` (allow-listed values, no free HTML or CSS)."""
+
+    __tablename__ = "gallery_design"
+    event_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid, primary_key=True)
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    draft: Mapped[dict | None] = mapped_column(JSONB)
+    published: Mapped[dict | None] = mapped_column(JSONB)
+    previous: Mapped[dict | None] = mapped_column(JSONB)
+    version: Mapped[int] = mapped_column(sa.Integer, server_default=text("0"))
+    draft_updated_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    draft_updated_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("app_user.id", ondelete="SET NULL")
+    )
+    published_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    published_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("app_user.id", ondelete="SET NULL")
+    )
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["event_id", "org_id"], ["event.id", "event.org_id"], ondelete="CASCADE"
+        ),
+    )
+
+
+class Collection(Base):
+    """Phase 15: a named set of photos that can span albums. `manual` = the photographer picks the
+    photos; `tag` = every photo carrying `tag` (the tag itself is never shown to guests). A *private*
+    collection's photos are visible only through a link made for that collection (see
+    `app.collections`)."""
+
+    __tablename__ = "collection"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    event_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    title: Mapped[str] = mapped_column(sa.Text)
+    description: Mapped[str | None] = mapped_column(sa.Text)
+    kind: Mapped[str] = mapped_column(sa.Text, server_default="manual")
+    tag: Mapped[str | None] = mapped_column(sa.Text)
+    private: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("false"))
+    position: Mapped[int] = mapped_column(sa.Integer, server_default=text("0"))
+    cover_asset_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("media_asset.id", ondelete="SET NULL")
+    )
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("app_user.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = created()
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["event_id", "org_id"], ["event.id", "event.org_id"], ondelete="CASCADE"
+        ),
+        UniqueConstraint("id", "event_id", name="uq_collection_id_event_id"),
+        CheckConstraint("length(trim(title)) > 0", name="title_not_blank"),
+        CheckConstraint(_in("kind", COLLECTION_KINDS), name="kind_valid"),
+        CheckConstraint("(kind = 'tag') = (tag IS NOT NULL)", name="tag_matches_kind"),
+        CheckConstraint(
+            f"tag IS NULL OR length(tag) BETWEEN 1 AND {MAX_TAG_CHARS}", name="tag_length"
+        ),
+        Index("ix_collection_event_id_position", "event_id", "position"),
+    )
+
+
+class CollectionItem(Base):
+    """A photo the photographer put in a manual collection (tag collections have no rows)."""
+
+    __tablename__ = "collection_item"
+    collection_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid, primary_key=True)
+    asset_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid, primary_key=True)
+    event_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    created_at: Mapped[datetime] = created()
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["collection_id", "event_id"],
+            ["collection.id", "collection.event_id"],
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["asset_id", "event_id"], ["media_asset.id", "media_asset.event_id"], ondelete="CASCADE"
+        ),
+        Index("ix_collection_item_asset_id", "asset_id"),
     )

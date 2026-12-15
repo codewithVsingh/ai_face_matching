@@ -15,6 +15,10 @@ type Props = {
   title: string
   /** "ask the studio to remove this photo" (hidden when absent, e.g. in a photographer's preview) */
   onAskRemoval?: (a: GuestAsset) => void
+  /** seconds per photo; absent = the photographer switched the slideshow off */
+  slideshowSeconds?: number | null
+  /** false hides the Share button (it does not, and cannot, stop a screenshot) */
+  allowSharing?: boolean
 }
 
 const MIN = 1
@@ -25,7 +29,7 @@ const MAX = 5
  * fullscreen, favourite, download (with progress) and share. It only ever shows what the guest API
  * returned: no file names, no metadata, and "download" appears only when the link allows it.
  */
-export function GuestViewer({ items, index, onIndexChange, onClose, onNearEnd, onFavorite, title, onAskRemoval }: Props) {
+export function GuestViewer({ items, index, onIndexChange, onClose, onNearEnd, onFavorite, title, onAskRemoval, slideshowSeconds, allowSharing = true }: Props) {
   const ref = useRef<HTMLDialogElement>(null)
   const open = index !== null && items[index] !== undefined
   const item = index !== null ? items[index] : undefined
@@ -33,6 +37,8 @@ export function GuestViewer({ items, index, onIndexChange, onClose, onNearEnd, o
   const [pan, setPan] = useState({ x: 0, y: 0 })
   const [busy, setBusy] = useState<null | { label: string; fraction: number | null }>(null)
   const [error, setError] = useState<string | null>(null)
+  const [playing, setPlaying] = useState(false)
+  const [visibleTick, setVisibleTick] = useState(0)
   const pointers = useRef(new Map<number, { x: number; y: number }>())
   const gesture = useRef<{ x: number; y: number; zoom: number; dist: number; moved: boolean }>({ x: 0, y: 0, zoom: 1, dist: 0, moved: false })
 
@@ -50,14 +56,32 @@ export function GuestViewer({ items, index, onIndexChange, onClose, onNearEnd, o
     setBusy(null)
   }, [item?.id])
 
+  // a slideshow never outlives the viewer, and any hand on the photo (a swipe, a key, a zoom) stops it
+  useEffect(() => {
+    if (!open) setPlaying(false)
+  }, [open])
+  useEffect(() => {
+    const onVisible = () => !document.hidden && setVisibleTick((n) => n + 1)
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [])
+
   const go = useCallback(
     (delta: number) => {
       if (index === null) return
+      setPlaying(false)
       const next = index + delta
       if (next >= 0 && next < items.length) onIndexChange(next)
     },
     [index, items.length, onIndexChange],
   )
+
+  const stepping = playing && !!slideshowSeconds && zoom === 1 && !busy
+  useEffect(() => {
+    if (!stepping || index === null || document.hidden) return
+    const t = window.setTimeout(() => onIndexChange(index + 1 < items.length ? index + 1 : 0), (slideshowSeconds ?? 5) * 1000)
+    return () => window.clearTimeout(t)
+  }, [stepping, index, items.length, slideshowSeconds, onIndexChange, visibleTick])
 
   useEffect(() => {
     if (index !== null && onNearEnd && index >= items.length - 6) onNearEnd()
@@ -65,6 +89,7 @@ export function GuestViewer({ items, index, onIndexChange, onClose, onNearEnd, o
 
   const setZ = useCallback((z: number) => {
     const c = Math.min(MAX, Math.max(MIN, z))
+    if (c !== 1) setPlaying(false)
     setZoom(c)
     if (c === 1) setPan({ x: 0, y: 0 })
   }, [])
@@ -111,6 +136,7 @@ export function GuestViewer({ items, index, onIndexChange, onClose, onNearEnd, o
   const onButton = (e: RPointerEvent<HTMLDivElement>) => (e.target as HTMLElement).closest('button') !== null
   const onPointerDown = (e: RPointerEvent<HTMLDivElement>) => {
     if (onButton(e)) return
+    setPlaying(false)
     e.currentTarget.setPointerCapture?.(e.pointerId)
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
     gesture.current = { x: e.clientX, y: e.clientY, zoom, dist: dist(), moved: false }
@@ -175,6 +201,11 @@ export function GuestViewer({ items, index, onIndexChange, onClose, onNearEnd, o
               <button type="button" className="guest-viewer-btn" aria-label="Zoom in" onClick={() => setZ(zoom * 1.4)}>
                 +
               </button>
+              {slideshowSeconds && items.length > 1 && (
+                <button type="button" className="guest-viewer-btn" aria-pressed={playing} onClick={() => setPlaying((p) => !p)}>
+                  <span aria-hidden="true">{playing ? '❚❚' : '▶'}</span> {playing ? 'Pause' : 'Slideshow'}
+                </button>
+              )}
               <button type="button" className="guest-viewer-btn" aria-label="Full screen" onClick={() => void toggleFullscreen()}>
                 <Icon name="expand" className="size-5" />
               </button>
@@ -192,10 +223,14 @@ export function GuestViewer({ items, index, onIndexChange, onClose, onNearEnd, o
             onDoubleClick={() => setZ(zoom > 1 ? 1 : 2.5)}
             onWheel={(e) => setZ(zoom * (e.deltaY < 0 ? 1.12 : 1 / 1.12))}
           >
+            <span className="sr-only" role="status">
+              {playing ? 'Slideshow playing' : ''}
+            </span>
             <img
               key={item.id}
               src={item.preview_url}
               alt={`Photo ${index + 1} of ${items.length}`}
+              className={playing ? 'is-slide' : undefined}
               draggable={false}
               style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, cursor: zoom > 1 ? 'grab' : 'zoom-in' }}
             />
@@ -216,7 +251,7 @@ export function GuestViewer({ items, index, onIndexChange, onClose, onNearEnd, o
                 {busy && !busy.label.startsWith('Prep') ? `${busy.label}${busy.fraction !== null ? ` ${Math.round(busy.fraction * 100)}%` : '…'}` : 'Download'}
               </button>
             )}
-            {item.download_url && canShareFiles() && (
+            {item.download_url && allowSharing && canShareFiles() && (
               <button type="button" className="guest-viewer-btn" disabled={!!busy} onClick={() => void download(true)}>
                 <Icon name="share" className="size-5" />
                 {busy?.label === 'Preparing' ? 'Preparing…' : 'Share'}

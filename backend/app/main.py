@@ -15,7 +15,9 @@ from app.api import (
     albums,
     assets,
     auth,
+    collections,
     dashboard,
+    design,
     drive,
     email_status,
     event_exports,
@@ -98,6 +100,8 @@ app.include_router(assets.router)
 app.include_router(uploads.router)
 app.include_router(grants.router)
 app.include_router(highlights.router)
+app.include_router(design.router)
+app.include_router(collections.router)
 app.include_router(guest_preview.router)
 app.include_router(guest.router)
 app.include_router(guest_extras.router)

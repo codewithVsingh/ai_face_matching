@@ -17,6 +17,7 @@ from app.deps import WRITE_ROLES, CurrentUser, DbSession, load_event, load_scope
 from app.models import (
     AccessGrant,
     Album,
+    Collection,
     ConsentRecord,
     GuestMatch,
     GuestSession,
@@ -35,6 +36,7 @@ class GrantIn(BaseModel):
     kind: Literal["invite", "password"] = "invite"
     label: Label | None = None
     album_id: uuid.UUID | None = None  # None = the whole event
+    collection_id: uuid.UUID | None = None  # a link for ONE collection (not together with an album)
     can_download: bool = False
     # what a download gives the guest: the web-size photo (with the event's watermark, if any) or
     # the full-resolution original with its metadata (GPS, camera serial...) cut out
@@ -49,6 +51,7 @@ class GrantOut(BaseModel):
     kind: str
     label: str | None
     album_id: uuid.UUID | None
+    collection_id: uuid.UUID | None = None
     can_download: bool
     download_quality: str
     expires_at: datetime | None
@@ -81,6 +84,7 @@ def _out(
         kind=g.kind,
         label=g.label,
         album_id=g.album_id,
+        collection_id=g.collection_id,
         can_download=g.can_download,
         download_quality=g.download_quality,
         expires_at=g.expires_at,
@@ -114,6 +118,16 @@ def create_grant(
         select(Album.id).where(Album.id == body.album_id, Album.event_id == event.id)
     ):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Album not found")
+    if body.album_id is not None and body.collection_id is not None:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "Choose an album or a collection, not both"
+        )
+    if body.collection_id and not db.scalar(
+        select(Collection.id).where(
+            Collection.id == body.collection_id, Collection.event_id == event.id
+        )
+    ):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Collection not found")
     password_hash = None
     if body.kind == "password":
         if not body.password or len(body.password) < settings.min_grant_password_length:
@@ -133,6 +147,7 @@ def create_grant(
         org_id=event.org_id,
         event_id=event.id,
         album_id=body.album_id,
+        collection_id=body.collection_id,
         kind=body.kind,
         label=body.label,
         token_hash=token_hash(token),
@@ -154,6 +169,7 @@ def create_grant(
         object_id=grant.id,
         kind=body.kind,
         scoped_to_album=body.album_id is not None,
+        scoped_to_collection=body.collection_id is not None,
         can_download=body.can_download,
         download_quality=body.download_quality if body.can_download else None,
     )
@@ -306,6 +322,7 @@ def replace_grant(
         org_id=old.org_id,
         event_id=old.event_id,
         album_id=old.album_id,
+        collection_id=old.collection_id,
         kind=old.kind,
         label=old.label,
         token_hash=token_hash(token),

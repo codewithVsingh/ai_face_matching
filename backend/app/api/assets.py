@@ -28,7 +28,7 @@ from pydantic import BaseModel
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 
-from app import drive, jobs, profiling, storageops, tombstones, uploads, usage
+from app import collections, drive, jobs, profiling, storageops, tombstones, uploads, usage
 from app.audit import audit
 from app.config import get_settings
 from app.deps import (
@@ -542,6 +542,14 @@ def patch_asset(
         if len(tags) > drive.MAX_TAGS:
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_CONTENT, f"At most {drive.MAX_TAGS} tags per photo"
+            )
+        taken_off = set(asset.tags or []) - set(tags)
+        if taken_off & collections.private_tags(db, asset.event_id) and event_role(
+            db, user, asset
+        ) not in WRITE_ROLES:
+            # that tag keeps the photo in a private collection: removing it publishes the photo
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN, "Your role does not allow taking photos out of a private collection."
             )
         asset.tags = tags
         audit(

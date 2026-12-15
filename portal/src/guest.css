@@ -17,8 +17,10 @@
   --color-brand-700: var(--g-accent-strong, #5e3820);
   --g-serif: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, 'Times New Roman', serif;
   --g-tab-h: 3.75rem;
+  --g-radius: 0.6rem;
   background: var(--color-paper);
   color: var(--color-ink);
+  font-family: var(--g-body, inherit);
   min-height: 100dvh;
 }
 .guest-serif {
@@ -125,7 +127,7 @@
   gap: 0.5rem;
   padding: 0.45rem 1rem;
   font-size: 0.8125rem;
-  background: var(--color-ink);
+  background: #1f1b16;
   color: #fff;
 }
 
@@ -184,7 +186,7 @@
   align-items: flex-end;
   min-height: min(76svh, 38rem);
   overflow: hidden;
-  background: var(--color-ink);
+  background: #1f1b16;
   color: #fff;
 }
 .guest-hero-img {
@@ -260,7 +262,7 @@
 .guest-tile {
   position: relative;
   overflow: hidden;
-  border-radius: 0.6rem;
+  border-radius: var(--g-radius);
   background: var(--color-line);
   /* skip layout and paint of tiles far off screen: a long gallery stays smooth */
   content-visibility: auto;
@@ -330,7 +332,7 @@
   position: relative;
   display: block;
   overflow: hidden;
-  border-radius: 0.9rem;
+  border-radius: calc(var(--g-radius) * 1.5);
   background: var(--color-line);
   aspect-ratio: 4 / 3;
   color: #fff;
@@ -367,7 +369,7 @@
   margin-top: 0.75rem;
   padding: 0.6rem 0.75rem;
   border-radius: 0.9rem;
-  background: var(--color-ink);
+  background: #1f1b16;
   color: #fff;
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.25);
 }
@@ -473,4 +475,217 @@
       opacity: 1;
     }
   }
+}
+
+/* ==== Phase 15: gallery design ================================================================
+ * A design is a handful of allow-listed choices (theme, layouts, fonts, one accent). The theme
+ * palettes are applied as CSS variables on .guest-root (see features/gallery/themes.ts); the rules
+ * below only add what a palette cannot: shapes, cover layouts and the editorial photo rhythm.
+ * Layouts answer to the width of the page (a container), not of the window, so the editor can show
+ * a phone-sized and a tablet-sized preview on a desktop screen. */
+.guest-main,
+.gallery-stage {
+  container: gallery / inline-size;
+}
+.guest-on-ink {
+  background: var(--color-ink);
+  color: var(--g-on-ink, #fff);
+  border-color: var(--color-ink);
+}
+.guest-root[data-theme='fine_art'] {
+  --g-radius: 0;
+}
+.guest-root[data-theme='cinematic'] {
+  --g-radius: 0.2rem;
+}
+.guest-root[data-theme='modern_corporate'] {
+  --g-radius: 0.4rem;
+}
+.guest-root[data-theme='wedding_editorial'] {
+  --g-radius: 0.2rem;
+}
+.guest-root[data-theme='cinematic'] .guest-serif,
+.guest-root[data-theme='cinematic'] .gal-hero h1,
+.guest-root[data-theme='cinematic'] .guest-hero h1 {
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+.guest-root[data-theme='modern_corporate'] .guest-serif,
+.guest-root[data-theme='modern_corporate'] .gal-hero h1,
+.guest-root[data-theme='modern_corporate'] .guest-hero h1 {
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+.guest-root[data-theme='wedding_editorial'] .gal-hero h1,
+.guest-root[data-theme='wedding_editorial'] .guest-hero h1 {
+  font-style: italic;
+  font-weight: 400;
+}
+.guest-root[data-theme='fine_art'] .gal-hero h1,
+.guest-root[data-theme='fine_art'] .guest-hero h1 {
+  font-weight: 400;
+}
+
+/* cover layouts other than "full" (which keeps the original .guest-hero markup) */
+.gal-hero {
+  position: relative;
+  background: var(--color-paper);
+  color: var(--color-ink);
+}
+.gal-hero h1 {
+  font-family: var(--g-serif);
+  font-weight: 500;
+  font-size: clamp(1.9rem, 7cqi, 3.4rem);
+  line-height: 1.1;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+.gal-hero-photo {
+  position: relative;
+  overflow: hidden;
+  background: var(--color-line);
+}
+.gal-hero-photo img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.gal-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 1.25rem;
+}
+.gal-hero .guest-btn-light {
+  background: var(--color-brand-600);
+  border-color: var(--color-brand-600);
+  color: #fff;
+}
+.gal-hero .guest-btn-ghost-light {
+  background: transparent;
+  border-color: var(--color-line-strong);
+  color: var(--color-ink);
+}
+.gal-hero--split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.gal-hero--split .gal-hero-photo {
+  order: -1;
+  aspect-ratio: 4 / 3;
+}
+.gal-hero--split .gal-hero-copy {
+  align-self: center;
+  padding: 1.75rem 1.25rem 2rem;
+}
+.gal-hero--centered {
+  padding: 1.25rem 1rem 2rem;
+  text-align: center;
+}
+.gal-hero--centered .gal-hero-photo {
+  max-width: 54rem;
+  margin: 0 auto;
+  aspect-ratio: 3 / 2;
+  border-radius: calc(var(--g-radius) * 1.5);
+}
+.gal-hero--centered .gal-hero-copy {
+  max-width: 42rem;
+  margin: 1.5rem auto 0;
+}
+.gal-hero--centered .gal-hero-actions,
+.gal-hero--minimal .gal-hero-actions,
+.gal-hero--centered .gal-hero-copy > p,
+.gal-hero--minimal .gal-hero-copy > p {
+  justify-content: center; /* date and place sit under a centred title, not at the left edge */
+}
+.gal-hero--minimal {
+  padding: 3.25rem 1rem 2.75rem;
+  text-align: center;
+  border-bottom: 1px solid var(--color-line);
+}
+.gal-hero--minimal .gal-hero-copy {
+  max-width: 44rem;
+  margin: 0 auto;
+}
+@container gallery (min-width: 720px) {
+  .gal-hero--split {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+    min-height: 30rem;
+  }
+  .gal-hero--split .gal-hero-photo {
+    order: 0;
+    aspect-ratio: auto;
+  }
+  .gal-hero--split .gal-hero-copy {
+    padding: 3rem 2rem;
+  }
+  .gal-hero--centered {
+    padding: 2rem 2rem 2.5rem;
+  }
+  .gal-hero--minimal {
+    padding: 5rem 2rem 4rem;
+  }
+}
+
+/* featured collections on the gallery home */
+.gal-featured {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@container gallery (min-width: 720px) {
+  .gal-featured {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* "editorial": a magazine rhythm. Five photos make one spread (a large one, two small ones beside
+   it, two wide ones beneath). Photos are cropped to their cell: pick masonry to keep every shape. */
+.guest-editorial {
+  display: grid;
+  gap: 0.5rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: 9rem;
+  grid-auto-flow: dense;
+}
+.guest-editorial .guest-tile:nth-child(5n + 1) {
+  grid-column: span 2;
+  grid-row: span 2;
+}
+@container gallery (min-width: 640px) {
+  .guest-editorial {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-auto-rows: 11rem;
+  }
+  .guest-editorial .guest-tile:nth-child(5n + 1) {
+    grid-column: span 4;
+  }
+  .guest-editorial .guest-tile:nth-child(5n + 2),
+  .guest-editorial .guest-tile:nth-child(5n + 3) {
+    grid-column: span 2;
+  }
+  .guest-editorial .guest-tile:nth-child(5n + 4),
+  .guest-editorial .guest-tile:nth-child(5n) {
+    grid-column: span 3;
+  }
+}
+
+/* slideshow: a soft cross-fade between photos (none for people who ask for less motion) */
+@media (prefers-reduced-motion: no-preference) {
+  .guest-viewer-stage img.is-slide {
+    animation: guest-fade 0.7s ease both;
+  }
+}
+
+/* editor preview frames: the same components inside a fixed-width box, scaled to fit */
+.gallery-preview-frame {
+  overflow: hidden;
+  border: 1px solid var(--color-line-strong, #d6ccbd);
+  border-radius: 0.75rem;
+  background: #e9e4dc; /* a neutral "desk" behind a narrower phone or tablet screen */
+}
+.gallery-preview-frame .guest-root {
+  min-height: 0;
 }

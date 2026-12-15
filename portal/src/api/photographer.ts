@@ -11,6 +11,9 @@ import type {
   Album,
   Asset,
   AssetPage,
+  Collection,
+  DesignConfig,
+  DesignState,
   UploadSessionInfo,
   Deletion,
   DownloadQuality,
@@ -76,9 +79,12 @@ export const auth = {
 export const account = { usage: () => api<AccountUsage>('/api/account/usage') }
 
 export const events = {
+  /** every event and every standalone gallery of the workspace */
   list: () => api<EventItem[]>('/api/events'),
+  /** only events, or only standalone galleries */
+  listKind: (kind: 'event' | 'gallery') => api<EventItem[]>(`/api/events?kind=${kind}`),
   get: (id: string) => api<EventItem>(`/api/events/${id}`),
-  create: (b: { name: string; event_date?: string | null; assign_user_ids?: string[] } & EventDetailsInput) =>
+  create: (b: { name: string; kind?: 'event' | 'gallery'; event_date?: string | null; assign_user_ids?: string[] } & EventDetailsInput) =>
     api<EventItem>('/api/events', { method: 'POST', json: b }),
   patch: (
     id: string,
@@ -132,6 +138,7 @@ export const albums = {
 /** Everything the Photo Drive can narrow a listing by. The same object is sent as `scope` to a bulk action. */
 export type AssetFilter = {
   album_id?: string
+  collection_id?: string
   folder_id?: string
   include_subfolders?: boolean
   unfiled?: boolean
@@ -210,6 +217,7 @@ export const grants = {
       kind: 'invite' | 'password'
       label?: string | null
       album_id?: string | null
+      collection_id?: string | null
       can_download?: boolean
       download_quality?: DownloadQuality
       expires_at?: string | null
@@ -340,6 +348,7 @@ export const drive = {
       ids?: string[]
       scope?: AssetFilter
       destination?: { album_id?: string | null; folder_id?: string | null }
+      collection_id?: string
       tags?: string[]
       confirm_count?: number
     },
@@ -359,6 +368,43 @@ export const highlights = {
 
 /** "Preview as a guest": starts a short-lived preview session in this browser (no link secret involved). */
 export const guestPreview = {
-  start: (eventId: string, b: { grant_id?: string | null; album_id?: string | null; can_download?: boolean; download_quality?: DownloadQuality }) =>
+  start: (
+    eventId: string,
+    b: {
+      grant_id?: string | null
+      album_id?: string | null
+      collection_id?: string | null
+      can_download?: boolean
+      download_quality?: DownloadQuality
+      /** "draft" shows the unpublished gallery design instead of what guests see now */
+      design?: 'published' | 'draft'
+    },
+  ) =>
     api<PreviewStarted>(`/api/events/${eventId}/guest-preview`, { method: 'POST', json: b }),
+}
+
+/** The gallery's look, with a draft and a published version (workspace writers only). */
+export const designApi = {
+  get: (eventId: string) => api<DesignState>(`/api/events/${eventId}/design`),
+  saveDraft: (eventId: string, d: DesignConfig) => api<DesignState>(`/api/events/${eventId}/design`, { method: 'PUT', json: d }),
+  publish: (eventId: string) => api<DesignState>(`/api/events/${eventId}/design/publish`, { method: 'POST' }),
+  discard: (eventId: string) => api<DesignState>(`/api/events/${eventId}/design/discard`, { method: 'POST' }),
+  restorePrevious: (eventId: string) => api<DesignState>(`/api/events/${eventId}/design/restore-previous`, { method: 'POST' }),
+}
+
+type ItemsResult = { changed: number; skipped: { id: string; reason: string }[]; total: number }
+/** Named sets of photos that can span albums: by hand or by tag, public or private. */
+export const collectionsApi = {
+  list: (eventId: string) => api<Collection[]>(`/api/events/${eventId}/collections`),
+  create: (eventId: string, b: { title: string; description?: string | null; kind?: 'manual' | 'tag'; tag?: string | null; private?: boolean }) =>
+    api<Collection>(`/api/events/${eventId}/collections`, { method: 'POST', json: b }),
+  patch: (id: string, b: { title?: string; description?: string | null; private?: boolean; tag?: string; cover_asset_id?: string | null }) =>
+    api<Collection>(`/api/collections/${id}`, { method: 'PATCH', json: b }),
+  remove: (id: string) => api(`/api/collections/${id}`, { method: 'DELETE' }),
+  order: (eventId: string, ids: string[]) =>
+    api<Collection[]>(`/api/events/${eventId}/collections/order`, { method: 'POST', json: { ids } }),
+  addItems: (id: string, assetIds: string[]) =>
+    api<ItemsResult>(`/api/collections/${id}/items`, { method: 'PUT', json: { asset_ids: assetIds } }),
+  removeItems: (id: string, assetIds: string[]) =>
+    api<ItemsResult>(`/api/collections/${id}/items/remove`, { method: 'POST', json: { asset_ids: assetIds } }),
 }

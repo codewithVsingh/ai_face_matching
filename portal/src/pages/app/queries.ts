@@ -1,10 +1,12 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { albums, assets, drive, eventTeam, events, grants, removalRequests } from '../../api/photographer'
+import { albums, assets, collectionsApi, drive, eventTeam, events, grants, removalRequests } from '../../api/photographer'
 import type { Processing } from '../../api/types'
 import type { AssetFilter, AssetSort } from '../../api/photographer'
 
 export const useEvent = (id: string) => useQuery({ queryKey: ['event', id], queryFn: () => events.get(id) })
 export const useAlbums = (eventId: string) => useQuery({ queryKey: ['albums', eventId], queryFn: () => albums.list(eventId) })
+export const useCollections = (eventId: string, enabled = true) =>
+  useQuery({ queryKey: ['collections', eventId], queryFn: () => collectionsApi.list(eventId), enabled: enabled && !!eventId })
 export const useFolders = (albumId: string | null) =>
   useQuery({ queryKey: ['folders', albumId], queryFn: () => albums.folders(albumId as string), enabled: !!albumId })
 
@@ -76,6 +78,7 @@ export const useDriveSummary = (eventId: string, poll?: boolean) =>
 export const driveKeys = (eventId: string) => [
   ['assets', eventId],
   ['albums', eventId],
+  ['collections', eventId],
   ['folders'],
   ['drive-tree', eventId],
   ['drive-summary', eventId],

@@ -3,16 +3,17 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { guestExports } from '../../api/guest'
 import { ApiError } from '../../api/http'
-import type { GuestAsset } from '../../api/types'
+import type { GuestAsset, PhotoLayoutId } from '../../api/types'
 import { Button, useToast } from '../../components/ui'
 import { DownloadError, fetchPhoto, saveBlob } from '../../features/guest/download'
+import { LAYOUT_CLASS, useGalleryLook } from '../../features/gallery/layouts'
 import { GuestViewer } from '../../features/guest/GuestViewer'
 import { RemovalDialog } from '../../features/guest/RemovalDialog'
 import { cn } from '../../lib/format'
 import { useGuestSession } from '../../lib/session'
 import { useToggleFavorite } from './hooks'
 
-export type GuestLayoutMode = 'grid' | 'masonry'
+export type GuestLayoutMode = PhotoLayoutId
 type Props = {
   items: GuestAsset[]
   label: string
@@ -26,6 +27,7 @@ type Props = {
 /** Photo grid or masonry with lazy thumbnails, incremental loading, selection and the viewer. */
 export function GuestPhotos({ items, label, onNearEnd, layout = 'grid', selectable = true, tile }: Props) {
   const session = useGuestSession().data
+  const look = useGalleryLook()
   const [open, setOpen] = useState<number | null>(null)
   const [removalFor, setRemovalFor] = useState<string | null>(null)
   const [selecting, setSelecting] = useState(false)
@@ -108,7 +110,7 @@ export function GuestPhotos({ items, label, onNearEnd, layout = 'grid', selectab
           </Button>
         </div>
       )}
-      <div role="list" aria-label={label} className={layout === 'masonry' ? 'guest-masonry' : 'guest-grid'} style={tileStyle}>
+      <div role="list" aria-label={label} className={LAYOUT_CLASS[layout]} style={tileStyle}>
         {items.map((a, i) => {
           const ratio = a.width && a.height ? `${a.width} / ${a.height}` : undefined
           const chosen = picked.has(a.id)
@@ -171,6 +173,8 @@ export function GuestPhotos({ items, label, onNearEnd, layout = 'grid', selectab
         onFavorite={(a) => fav.mutate({ id: a.id, on: !a.favorite })}
         title={title}
         onAskRemoval={session?.removal_available ? (a) => setRemovalFor(a.id) : undefined}
+        slideshowSeconds={look.slideshow ? look.slideshow_seconds : null}
+        allowSharing={look.allow_sharing}
       />
       <RemovalDialog assetId={removalFor} studio={session?.studio.name ?? ''} onClose={() => setRemovalFor(null)} />
     </>

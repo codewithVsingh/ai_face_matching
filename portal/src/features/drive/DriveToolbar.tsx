@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { DriveSummary } from '../../api/types'
+import type { Collection as GalleryCollection, DriveSummary } from '../../api/types'
 import { Button, Icon, Menu } from '../../components/ui'
 import type { IconName } from '../../components/ui'
 import { cn } from '../../lib/format'
@@ -69,11 +69,13 @@ const selectCls = 'h-9 w-full rounded-lg border border-line-strong bg-surface px
 export function DriveToolbar({
   state,
   summary,
+  collections = [],
   onChange,
   onClearFilters,
 }: {
   state: DriveState
   summary?: DriveSummary
+  collections?: GalleryCollection[]
   onChange: (patch: Partial<DriveState>) => void
   onClearFilters: () => void
 }) {
@@ -131,6 +133,19 @@ export function DriveToolbar({
                 ))}
               </select>,
             )}
+            {collections.length > 0 &&
+              field(
+                'Collection',
+                <select className={selectCls} value={state.collection} onChange={(e) => onChange({ collection: e.target.value })}>
+                  <option value="">Any</option>
+                  {collections.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.title}
+                      {c.private ? ' (private)' : ''} ({c.asset_count})
+                    </option>
+                  ))}
+                </select>,
+              )}
             {field(
               'Tag',
               <select className={selectCls} value={state.tag} onChange={(e) => onChange({ tag: e.target.value })}>

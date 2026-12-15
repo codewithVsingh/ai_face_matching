@@ -17,6 +17,8 @@ const ITEMS: Item[] = [
   { to: 'processing', label: 'Processing', icon: 'activity', needs: 'assets.read' },
   { to: 'people', label: 'AI Delivery', icon: 'user', needs: 'people.manage' },
   { to: 'albums', label: 'Albums', icon: 'folder', needs: 'assets.read' },
+  { to: 'collections', label: 'Collections', icon: 'panel', needs: 'assets.read' },
+  { to: 'design', label: 'Gallery design', icon: 'brand', needs: 'settings.manage' },
   { to: 'sharing', label: 'Sharing', icon: 'qr', needs: 'sharing.manage' },
   { to: 'highlights', label: 'Highlights', icon: 'star', needs: 'settings.manage' },
   { to: 'preview', label: 'Guest preview', icon: 'eye', needs: 'sharing.manage' },
@@ -37,20 +39,22 @@ export default function EventLayout() {
   if (event.error || !event.data)
     return (
       <div className="space-y-4">
-        <Alert>We couldn’t open that event. It may not exist, or you are not assigned to it.</Alert>
+        <Alert>We couldn’t open that event or gallery. It may not exist, or you are not assigned to it.</Alert>
         <Link to="/app/events" className="text-brand-700 underline">
           Back to your events
         </Link>
       </div>
     )
   const ev = event.data
-  const items = ITEMS.filter((i) => !i.needs || can(ev, i.needs))
+  const gallery = ev.kind === 'gallery'
+  // a standalone gallery has no face matching, so no AI Delivery
+  const items = ITEMS.filter((i) => (!i.needs || can(ev, i.needs)) && !(gallery && i.to === 'people'))
   const range = dateRange(ev, formatDate)
   return (
     <UploadProvider eventId={eventId}>
       <nav aria-label="Breadcrumb" className="event-breadcrumb mb-2 text-sm text-muted">
-        <Link to="/app/events" className="hover:underline">
-          Events
+        <Link to={gallery ? '/app/galleries' : '/app/events'} className="hover:underline">
+          {gallery ? 'Galleries' : 'Events'}
         </Link>{' '}
         / <span aria-current="page">{ev.name}</span>
       </nav>
@@ -59,7 +63,7 @@ export default function EventLayout() {
           <Icon name="photo" />
         </span>
         <div className="event-heading-copy">
-          <p className="section-eyebrow">EVENT CONTROL CENTER</p>
+          <p className="section-eyebrow">{gallery ? 'GALLERY CONTROL CENTER' : 'EVENT CONTROL CENTER'}</p>
           <h1 className="font-display text-3xl font-semibold tracking-tight">{ev.name}</h1>
           <div className="event-heading-meta">
             {eventTypeLabel(ev.event_type) && <span>{eventTypeLabel(ev.event_type)}</span>}

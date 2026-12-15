@@ -28,7 +28,7 @@ from app import tombstones
 from app.api.guest import GUEST_COOKIE, _end_session_data, _set_cookie
 from app.audit import audit
 from app.deps import CurrentUser, DbSession, load_event
-from app.models import AccessGrant, Album, GuestSession
+from app.models import AccessGrant, Album, Collection, GuestSession
 from app.security import new_token, token_hash
 from app.storage import get_storage
 from app.storage.base import StorageAdapter
@@ -41,17 +41,22 @@ PREVIEW_HOURS = 2
 class PreviewIn(BaseModel):
     grant_id: uuid.UUID | None = None  # imitate this existing link's policy
     album_id: uuid.UUID | None = None  # or a custom policy: one album (None = whole event)
+    collection_id: uuid.UUID | None = None  # ... or one collection (not together with an album)
     can_download: bool = False
     download_quality: Literal["web", "original"] = "web"
+    # "draft" shows the unpublished gallery design instead of the one guests see now
+    design: Literal["published", "draft"] = "published"
 
 
 class PreviewOut(BaseModel):
     path: str
     expires_at: datetime
     album_id: uuid.UUID | None
+    collection_id: uuid.UUID | None = None
     can_download: bool
     download_quality: str
     protected: bool  # imitating a password-protected link (the preview skips the prompt)
+    design: str = "published"
 
 
 @router.post("/guest-preview", response_model=PreviewOut, status_code=status.HTTP_201_CREATED)
@@ -69,8 +74,13 @@ def start_preview(
         raise HTTPException(status.HTTP_409_CONFLICT, "Event is archived")
     now = datetime.now(UTC)
 
-    album_id, can_download, quality, kind = (
+    if body.album_id is not None and body.collection_id is not None:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "Choose an album or a collection, not both"
+        )
+    album_id, collection_id, can_download, quality, kind = (
         body.album_id,
+        body.collection_id,
         body.can_download,
         body.download_quality,
         "invite",
@@ -89,8 +99,9 @@ def start_preview(
             raise HTTPException(
                 status.HTTP_409_CONFLICT, "That link has expired or been switched off."
             )
-        album_id, can_download, quality, kind = (
+        album_id, collection_id, can_download, quality, kind = (
             src.album_id,
+            src.collection_id,
             src.can_download,
             src.download_quality,
             src.kind,
@@ -99,6 +110,10 @@ def start_preview(
         select(Album.id).where(Album.id == album_id, Album.event_id == event.id)
     ):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Album not found")
+    if collection_id is not None and not db.scalar(
+        select(Collection.id).where(Collection.id == collection_id, Collection.event_id == event.id)
+    ):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Collection not found")
 
     # one preview per person and event: a previous one (and any guest session this browser held) ends
     ended: list[uuid.UUID] = []
@@ -138,6 +153,8 @@ def start_preview(
         org_id=event.org_id,
         event_id=event.id,
         album_id=album_id,
+        collection_id=collection_id,
+        preview_draft=body.design == "draft",
         kind="invite",
         label="Preview",
         token_hash=token_hash(new_token()),  # random and discarded: nothing can open this grant
@@ -169,7 +186,9 @@ def start_preview(
         object_type="guest_session",
         object_id=session.id,
         scoped_to_album=album_id is not None,
+        scoped_to_collection=collection_id is not None,
         can_download=can_download,
+        design=body.design,
     )
     db.commit()
     tombstones.run_and_commit(db, storage, ended)
@@ -178,7 +197,9 @@ def start_preview(
         path="/guest",
         expires_at=expires,
         album_id=album_id,
+        collection_id=collection_id,
         can_download=can_download,
         download_quality=quality,
         protected=kind == "password",
+        design=body.design,
     )

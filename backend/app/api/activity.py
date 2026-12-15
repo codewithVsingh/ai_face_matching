@@ -22,7 +22,7 @@ router = APIRouter(prefix="/api", tags=["activity"])
 # what each filter chip in the website covers
 CATEGORIES: dict[str, tuple[str, ...]] = {
     "photos": ("asset.",),
-    "events": ("event.", "album.", "folder."),
+    "events": ("event.", "album.", "folder.", "collection.", "design."),
     "sharing": ("grant.",),
     "guests": ("guest.",),
     "downloads": ("export.", "guest.export."),

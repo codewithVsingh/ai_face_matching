@@ -6,15 +6,16 @@ import type { GuestAsset } from '../../api/types'
 export const useGuestAlbums = () => useQuery({ queryKey: ['guest', 'albums'], queryFn: guest.albums })
 export const useGuestTree = () => useQuery({ queryKey: ['guest', 'tree'], queryFn: guest.tree })
 export const useGuestHighlights = () => useQuery({ queryKey: ['guest', 'highlights'], queryFn: guest.highlights })
+export const useGuestCollections = () => useQuery({ queryKey: ['guest', 'collections'], queryFn: guest.collections })
 export const useGuestFavorites = () => useQuery({ queryKey: ['guest', 'favorites'], queryFn: guest.favorites })
 export const useGuestMatches = () => useQuery({ queryKey: ['guest', 'matches'], queryFn: guest.matches })
 
-export function useGuestAssets(albumId?: string, folderId?: string, enabled = true) {
+export function useGuestAssets(albumId?: string, folderId?: string, enabled = true, collectionId?: string) {
   return useInfiniteQuery({
-    queryKey: ['guest', 'assets', albumId ?? 'all', folderId ?? 'any'],
+    queryKey: ['guest', 'assets', albumId ?? 'all', folderId ?? 'any', collectionId ?? 'none'],
     enabled,
     initialPageParam: 0,
-    queryFn: ({ pageParam }) => guest.assets(pageParam, albumId, 60, folderId),
+    queryFn: ({ pageParam }) => guest.assets(pageParam, albumId, 60, folderId, collectionId),
     getNextPageParam: (last, all) => {
       const loaded = all.reduce((n, p) => n + p.items.length, 0)
       return loaded < last.total ? loaded : undefined

@@ -5,7 +5,7 @@ import { grants as grantsApi } from '../../api/photographer'
 import type { DownloadQuality, EventItem, GrantCreated } from '../../api/types'
 import { Alert, Button, CheckField, Dialog, SelectField, TextField, useToast } from '../../components/ui'
 import { QrStudioDialog } from '../qr/QrStudioDialog'
-import { useAlbums } from '../../pages/app/queries'
+import { useAlbums, useCollections } from '../../pages/app/queries'
 
 type NewLinkProps = {
   event: EventItem
@@ -13,6 +13,8 @@ type NewLinkProps = {
   onClose: () => void
   onCreated: (g: GrantCreated) => void
   initialAlbumId?: string
+  /** open with a collection already chosen (from the Collections tab) */
+  initialCollectionId?: string
 }
 
 export function NewLinkDialog({ open, onClose, ...rest }: NewLinkProps) {
@@ -20,7 +22,7 @@ export function NewLinkDialog({ open, onClose, ...rest }: NewLinkProps) {
     <Dialog
       open={open}
       onClose={onClose}
-      title={rest.initialAlbumId ? 'Share this album' : 'Create a share link'}
+      title={rest.initialAlbumId ? 'Share this album' : rest.initialCollectionId ? 'Share this collection' : 'Create a share link'}
       size="md"
     >
       <NewLinkForm onClose={onClose} {...rest} />
@@ -30,12 +32,17 @@ export function NewLinkDialog({ open, onClose, ...rest }: NewLinkProps) {
 
 // Mounted only while the dialog is open, so every new link starts from the safest defaults
 // (downloads off, whole-event invite) instead of inheriting the previous link's choices.
-function NewLinkForm({ event, onClose, onCreated, initialAlbumId = '' }: Omit<NewLinkProps, 'open'>) {
+function NewLinkForm({ event, onClose, onCreated, initialAlbumId = '', initialCollectionId = '' }: Omit<NewLinkProps, 'open'>) {
   const qc = useQueryClient()
   const albums = useAlbums(event.id)
+  const collections = useCollections(event.id)
   const [kind, setKind] = useState<'invite' | 'password'>('invite')
   const [label, setLabel] = useState('')
-  const [albumId, setAlbumId] = useState(initialAlbumId)
+  // what the link opens: nothing chosen = the whole event, else "album:<id>" or "collection:<id>"
+  const [scope, setScope] = useState(initialAlbumId ? `album:${initialAlbumId}` : initialCollectionId ? `collection:${initialCollectionId}` : '')
+  const albumId = scope.startsWith('album:') ? scope.slice(6) : ''
+  const collectionId = scope.startsWith('collection:') ? scope.slice(11) : ''
+  const chosenSet = collections.data?.find((c) => c.id === collectionId)
   const [expires, setExpires] = useState('')
   const [canDownload, setCanDownload] = useState(false)
   const [quality, setQuality] = useState<DownloadQuality>('web')
@@ -46,6 +53,7 @@ function NewLinkForm({ event, onClose, onCreated, initialAlbumId = '' }: Omit<Ne
         kind,
         label: label.trim() || null,
         album_id: albumId || null,
+        collection_id: collectionId || null,
         can_download: canDownload,
         download_quality: canDownload ? quality : 'web',
         expires_at: expires ? new Date(expires).toISOString() : null,
@@ -113,11 +121,28 @@ function NewLinkForm({ event, onClose, onCreated, initialAlbumId = '' }: Omit<Ne
         placeholder="Bride’s family"
         maxLength={100}
       />
-      <SelectField label="What they can see" value={albumId} onChange={(e) => setAlbumId(e.target.value)}>
+      <SelectField
+        label="What they can see"
+        value={scope}
+        onChange={(e) => setScope(e.target.value)}
+        hint={
+          chosenSet
+            ? chosenSet.private
+              ? 'A private collection: only this link shows these photos. Event and album links never do.'
+              : 'Photos that are also in a private collection stay hidden, even here.'
+            : undefined
+        }
+      >
         <option value="">Whole event</option>
         {albums.data?.map((a) => (
-          <option key={a.id} value={a.id}>
+          <option key={a.id} value={`album:${a.id}`}>
             Album: {a.title}
+          </option>
+        ))}
+        {collections.data?.map((c) => (
+          <option key={c.id} value={`collection:${c.id}`}>
+            Collection: {c.title}
+            {c.private ? ' (private)' : ''}
           </option>
         ))}
       </SelectField>

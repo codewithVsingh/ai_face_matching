@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useMemo } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 import type { GuestFolder } from '../../api/types'
-import { Alert, EmptyState, Icon, PageSpinner } from '../../components/ui'
+import { Alert, EmptyState, PageSpinner } from '../../components/ui'
 import { GuestDownloads } from '../../features/exports/GuestDownloads'
+import { LayoutToggle } from '../../features/gallery/LayoutToggle'
+import { useLayoutChoice } from '../../features/gallery/layouts'
 import { cn } from '../../lib/format'
 import { useGuestSession } from '../../lib/session'
-import { BackLink, GuestPhotos, type GuestLayoutMode } from './GuestPhotos'
+import { BackLink, GuestPhotos } from './GuestPhotos'
 import { useGuestAssets, useGuestTree } from './hooks'
 
 const plural = (n: number) => `${n} photo${n === 1 ? '' : 's'}`
@@ -65,8 +67,7 @@ function AlbumView({ albumId }: { albumId: string }) {
   const [params, setParams] = useSearchParams()
   const folderId = params.get('folder') ?? undefined
   const isAll = albumId === 'all'
-  const [layout, setLayout] = useState<GuestLayoutMode>(() => (localStorage.getItem('guest-layout') === 'masonry' ? 'masonry' : 'grid'))
-  useEffect(() => localStorage.setItem('guest-layout', layout), [layout])
+  const { layout, setLayout, canSwitch } = useLayoutChoice()
 
   const q = useGuestAssets(isAll ? undefined : albumId, isAll ? undefined : folderId)
   const items = useMemo(() => q.data?.pages.flatMap((p) => p.items) ?? [], [q.data])
@@ -114,20 +115,7 @@ function AlbumView({ albumId }: { albumId: string }) {
       </nav>
       <div className="mt-1 flex flex-wrap items-end justify-between gap-3">
         <h1 className="guest-serif text-3xl">{current?.name ?? title}</h1>
-        <div role="group" aria-label="Photo layout" className="flex gap-1">
-          {(['grid', 'masonry'] as const).map((m) => (
-            <button
-              key={m}
-              type="button"
-              aria-pressed={layout === m}
-              aria-label={m === 'grid' ? 'Grid layout' : 'Masonry layout'}
-              onClick={() => setLayout(m)}
-              className={cn('grid size-11 place-items-center rounded-lg border', layout === m ? 'border-ink bg-ink text-white' : 'border-line-strong bg-surface')}
-            >
-              <Icon name={m === 'grid' ? 'grid' : 'masonry'} className="size-5" />
-            </button>
-          ))}
-        </div>
+        {canSwitch && <LayoutToggle layout={layout} onChange={setLayout} />}
       </div>
       <p className="mt-1 text-sm text-muted" role="status" aria-live="polite">
         {q.isSuccess && plural(total)}

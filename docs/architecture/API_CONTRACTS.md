@@ -233,3 +233,39 @@ Posters, PDFs and share messages are made in the browser; the server never sees 
 `GET /api/guest/session` adds `alerts_available` (mail configured, not a preview) and `removal_available` (not a preview).
 
 Failure codes stored on a message: `not_configured, invalid_address, smtp_auth, recipient_refused, sender_refused, smtp_rejected, smtp_temporary, smtp_timeout, smtp_tls, smtp_connect, unknown`. Retries after 1, 5, 30 and 120 minutes, at most 5 attempts; a refused recipient fails at once; a connection failure pauses sending for a minute without using up attempts.
+
+## Phase 15 changes (premium galleries, collections, design draft and publish)
+
+All routes are under `/api`. Migration `0011` adds the data (see `DATABASE_SCHEMA.md`).
+
+**Gallery design, per event** (`settings.manage`; collaborators 403, other workspaces 404). A strict, allow-listed document: unknown fields are refused (422), and there is no HTML, CSS or URL in it.
+
+| Endpoint | Notes |
+|---|---|
+| `GET /api/events/{id}/design` | `DesignState` = `{status: never_published \| published \| draft, working, published, has_draft, has_previous, version, published_at, draft_updated_at}`; `working` is what the editor loads (the draft, else the published design, else the built-in Classic look) |
+| `PUT /api/events/{id}/design` (the whole design) | saves the **draft** only; nothing a guest sees changes; 422 when the cover or a featured collection does not belong to the event, or the cover is not a ready photo; audited `design.draft_saved` (no content in the audit row) |
+| `POST /api/events/{id}/design/publish` | the draft becomes what guests see now; the version it replaces is kept as `previous`; 409 when there is no draft; audited `design.publish` |
+| `POST /api/events/{id}/design/discard` | drops the draft |
+| `POST /api/events/{id}/design/restore-previous` | publishes the previous version again and keeps the current one as the new `previous` (so it can be undone too); 409 when there is none; a draft in progress is left alone |
+
+Design fields: `theme` (`classic`, `fine_art`, `cinematic`, `modern_corporate`, `wedding_editorial`), `cover_layout` (`full`, `split`, `centered`, `minimal`), `cover_asset_id`, `headline` (<= 120), `description` (<= 1500, plain text), `heading_font`, `body_font`, `accent` (`#rrggbb` or none, then the workspace brand colour), `mode` (`theme`, `light`, `dark`), `photo_layout` (`grid`, `masonry`, `editorial`), `allow_layout_switch`, `show_date`, `show_location`, `slideshow`, `slideshow_seconds` (3 to 10), `allow_sharing`, `featured_collection_ids` (at most 6, in order). Access rules (links, hidden, trashed, private) are **not** versioned: they apply immediately.
+
+**Collections, per event** (non-private operations need `albums.write`; **private** collections, and anything that changes which photos are visible through a private collection, need workspace writers; other workspaces 404)
+
+| Endpoint | Notes |
+|---|---|
+| `GET /api/events/{id}/collections` | `[{id, title, description, kind: manual \| tag, tag, private, position, asset_count, visible_count, cover_asset_id, cover_url, link_count}]`; `assets.read` |
+| `POST /api/events/{id}/collections` `{title, description?, kind, tag?, private}` | 201; a tag collection needs `tag` and fills itself from the photos that carry it; at most 50 per event (409); the tag text is never shown to guests |
+| `PATCH /api/collections/{id}` | title, description, `private`, `tag` (tag collections only), `cover_asset_id` (explicit `null` = automatic cover) |
+| `DELETE /api/collections/{id}` | 204; ends the links made for it (through the same revoke path as deleting an album, so the deletion register records it) |
+| `POST /api/events/{id}/collections/order` `{ids}` | reorders |
+| `PUT /api/collections/{id}/items` `{asset_ids}` / `POST /api/collections/{id}/items/remove` | idempotent, same-event photos only, at most 2,000 per call (409 on a tag collection: tag the photos instead) |
+
+**Changed endpoints**
+
+* **Links**: `POST /api/events/{id}/grants` accepts `collection_id` (not together with `album_id`: 422; a collection of another event: 404) and the grant list returns it. `POST /api/events/{id}/guest-preview` accepts `collection_id` and `design: published \| draft`; a draft preview needs a draft to exist and shows the "Draft preview" bar; the preview is never counted as guest activity.
+* **Photo Drive**: bulk actions `collection_add` and `collection_remove` (with `collection_id`; same per-photo outcome list as the other bulk actions) and a `collection_id` filter on the photo list.
+* **Events**: `kind` (`event` or `gallery`) on create and in every event response, chosen once and not changeable; `GET /api/events?kind=` filters; `PATCH face_search_enabled=true` on a gallery answers 409. `GET /api/dashboard` adds `galleries_total` (galleries are counted apart from events).
+* **Guest** (`/api/guest`): `GET /api/guest/collections` lists only collections with at least one visible photo for **this link** (`[{id, title, description, photo_count, cover_url}]`); `GET /api/guest/assets?collection_id=` answers 404 for a collection that is not in that list (a guest never learns that a private collection exists). `GET /api/guest/session` adds `design` (the published look, or the draft in a draft preview), `collections_count`, `access.collection_scoped`, `access.collection_title` and `access.design_draft`.
+
+**Visibility rule (one place, `app/guest_deps.py` + `app/collections.py`)**: a photo that is in any *private* collection is visible only through a link made for a private collection that holds it. Event-wide links, album links and public-collection links never see it, in lists, thumbnails, previews, downloads, ZIPs, favourites, search, highlights, counts, the "new photos" pulse and alert e-mails.

@@ -1,9 +1,12 @@
 import { Link } from 'react-router'
 import { Icon } from '../../components/ui'
+import { FeaturedCollections } from '../../features/gallery/FeaturedCollections'
+import { GalleryHero } from '../../features/gallery/GalleryHero'
+import { useGalleryLook } from '../../features/gallery/layouts'
 import { AlertsCard } from '../../features/guest/AlertsCard'
 import { formatDate } from '../../lib/format'
 import { useGuestSession } from '../../lib/session'
-import { useGuestHighlights } from './hooks'
+import { useGuestCollections, useGuestHighlights } from './hooks'
 
 const safeHref = (u: string) => (/^https?:\/\//i.test(u) ? u : null)
 const label = (k: string) => k.charAt(0).toUpperCase() + k.slice(1)
@@ -12,9 +15,17 @@ const label = (k: string) => k.charAt(0).toUpperCase() + k.slice(1)
 export default function GuestHome() {
   const s = useGuestSession().data
   const hl = useGuestHighlights()
+  const look = useGalleryLook()
+  const sets = useGuestCollections()
   if (!s) return null
   const canFind = s.face_search.available && !s.access.preview
-  const when = s.event.event_date ? formatDate(s.event.event_date) : null
+  const when = look.show_date && s.event.event_date ? formatDate(s.event.event_date) : null
+  const where = look.show_location ? s.event.location : null
+  const about = look.description ?? s.event.description
+  // featured collections: the photographer's order, only those this link can open (the server filters too)
+  const featured = look.featured_collection_ids
+    .map((id) => sets.data?.find((c) => c.id === id))
+    .filter((c): c is NonNullable<typeof c> => !!c)
   const links = Object.entries(s.studio.social_links).filter(([, v]) => safeHref(v))
   const site = s.studio.website && safeHref(s.studio.website)
   const steps = canFind
@@ -30,21 +41,15 @@ export default function GuestHome() {
       ]
   return (
     <div>
-      <section className="guest-hero" aria-labelledby="event-title">
-        {s.event.cover_url && <img src={s.event.cover_url} alt="" className="guest-hero-img" fetchPriority="high" />}
-        {s.event.cover_url && <div className="guest-hero-scrim" />}
-        <div className="guest-hero-body">
-          <p className="text-sm uppercase tracking-widest opacity-90">{s.studio.name}</p>
-          <h1 id="event-title" className="mt-2">{s.event.name}</h1>
-          <p className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[15px] opacity-95">
-            {when && (
-              <span className="inline-flex items-center gap-1.5">
-                <Icon name="calendar" className="size-4" /> {when}
-              </span>
-            )}
-            {s.event.location && <span>{s.event.location}</span>}
-          </p>
-          <div className="mt-5 flex flex-wrap gap-3">
+      <GalleryHero
+        layout={look.cover_layout}
+        studio={s.studio.name}
+        title={look.headline ?? s.event.name}
+        when={when}
+        where={where}
+        cover={s.event.cover_url}
+        actions={
+          <>
             {canFind ? (
               <Link to="/guest/find" className="guest-btn-light">
                 <Icon name="user" className="size-5" /> Find my photos
@@ -57,12 +62,17 @@ export default function GuestHome() {
             <Link to="/guest/albums" className="guest-btn-ghost-light">
               <Icon name="folder" className="size-5" /> Browse albums
             </Link>
-          </div>
-        </div>
-      </section>
+          </>
+        }
+      />
 
       <div className="guest-page space-y-10">
-        {s.event.description && <p className="guest-serif max-w-2xl whitespace-pre-line text-lg leading-relaxed">{s.event.description}</p>}
+        {s.access.collection_scoped && s.access.collection_title && (
+          <p className="text-sm text-muted">This link opens one collection: “{s.access.collection_title}”.</p>
+        )}
+        {about && <p className="guest-serif max-w-2xl whitespace-pre-line text-lg leading-relaxed">{about}</p>}
+
+        <FeaturedCollections items={featured} linkFor={(id) => `/guest/collections/${id}`} />
 
         {s.highlights_count > 0 && hl.data && hl.data.items.length > 0 && (
           <section aria-labelledby="hl-h">

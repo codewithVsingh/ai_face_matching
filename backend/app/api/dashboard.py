@@ -33,6 +33,7 @@ class FailedAsset(BaseModel):
 
 class Dashboard(BaseModel):
     events_total: int
+    galleries_total: int = 0
     events_active: int
     events_archived: int
     events_published: int
@@ -51,8 +52,10 @@ class Dashboard(BaseModel):
 @router.get("", response_model=Dashboard)
 def dashboard(user: CurrentUser, db: DbSession, active: ActiveWorkspace) -> Dashboard:
     rows = db.execute(visible_events(user, active)).all()
-    events = _enrich(db, [(e, r) for e, r in rows])
-    ids = [e.id for e in events]
+    everything = _enrich(db, [(e, r) for e, r in rows])
+    events = [e for e in everything if e.kind == "event"]  # standalone galleries are counted apart
+    galleries = [e for e in everything if e.kind == "gallery"]
+    ids = [e.id for e in everything]
     by_status: dict[str, int] = {}
     uploading = 0
     failed: list[FailedAsset] = []
@@ -74,7 +77,7 @@ def dashboard(user: CurrentUser, db: DbSession, active: ActiveWorkspace) -> Dash
             )
             or 0
         )
-        names = {e.id: e.name for e in events}
+        names = {e.id: e.name for e in everything}
         for a in db.scalars(
             select(MediaAsset)
             .where(
@@ -97,12 +100,13 @@ def dashboard(user: CurrentUser, db: DbSession, active: ActiveWorkspace) -> Dash
             )
     today = date.today()
     live_active = [e for e in events if e.state == "active"]
-    recent = sorted(events, key=lambda e: e.last_activity_at or e.created_at, reverse=True)[:5]
+    recent = sorted(everything, key=lambda e: e.last_activity_at or e.created_at, reverse=True)[:5]
     upcoming = sorted(
         (e for e in live_active if e.event_date and e.event_date >= today),
         key=lambda e: e.event_date,
     )[:5]
     return Dashboard(
+        galleries_total=len(galleries),
         events_total=len(events),
         events_active=len(live_active),
         events_archived=len(events) - len(live_active),

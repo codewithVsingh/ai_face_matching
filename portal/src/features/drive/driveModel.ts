@@ -13,6 +13,7 @@ export type DriveState = {
   q: string
   status: string
   tag: string
+  collection: string // a collection id
   format: string
   camera: string // "Make|Model"
   from: string // uploaded from (date)
@@ -31,6 +32,7 @@ export const DEFAULT_STATE: DriveState = {
   q: '',
   status: '',
   tag: '',
+  collection: '',
   format: '',
   camera: '',
   from: '',
@@ -54,6 +56,7 @@ export function parseState(sp: URLSearchParams): DriveState {
     q: sp.get('q') ?? '',
     status: sp.get('status') ?? '',
     tag: sp.get('tag') ?? '',
+    collection: sp.get('coll') ?? '',
     format: sp.get('format') ?? '',
     camera: sp.get('camera') ?? '',
     from: sp.get('from') ?? '',
@@ -76,6 +79,7 @@ export function serializeState(s: DriveState): URLSearchParams {
   set('q', s.q)
   set('status', s.status)
   set('tag', s.tag)
+  set('coll', s.collection)
   set('format', s.format)
   set('camera', s.camera)
   set('from', s.from)
@@ -106,6 +110,7 @@ export function stateToFilter(s: DriveState): AssetFilter {
   if (s.q.trim()) f.q = s.q.trim()
   if (s.status && !f.status) f.status = s.status
   if (s.tag) f.tag = s.tag
+  if (s.collection) f.collection_id = s.collection
   if (s.format) f.image_format = s.format
   if (s.camera) {
     const [make, model] = s.camera.split('|')
@@ -122,7 +127,7 @@ export const stateToSort = (s: DriveState): AssetSort => ({ sort: s.sort, dir: s
 /** A stable string for "the same set of photos": changing it drops a "select everything matching" choice. */
 export const filterKey = (f: AssetFilter) => JSON.stringify(Object.entries(f).sort())
 
-export const FILTER_KEYS: (keyof DriveState)[] = ['q', 'status', 'tag', 'format', 'camera', 'from', 'to', 'favorite']
+export const FILTER_KEYS: (keyof DriveState)[] = ['q', 'status', 'tag', 'collection', 'format', 'camera', 'from', 'to', 'favorite']
 export const activeFilterCount = (s: DriveState) => FILTER_KEYS.filter((k) => !!s[k]).length
 
 /** What an action will touch, in words (shown in the selection bar and in every confirmation). */

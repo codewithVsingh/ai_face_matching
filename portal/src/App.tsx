@@ -7,6 +7,9 @@ import { ToastProvider } from './components/ui'
 import { queryClient, RequireAuth, RequireGuest } from './lib/session'
 import { Login, Register } from './pages/Auth'
 import EventAlbums from './pages/app/EventAlbums'
+import EventCollections from './pages/app/EventCollections'
+import EventDesign from './pages/app/EventDesign'
+import Galleries from './pages/app/Galleries'
 import EventGuestPreview from './pages/app/EventGuestPreview'
 import EventHighlights from './pages/app/EventHighlights'
 import EventLayout from './pages/app/EventLayout'
@@ -39,6 +42,7 @@ import GuestFavorites from './pages/guest/GuestFavorites'
 import GuestFind from './pages/guest/GuestFind'
 import GuestAccess from './pages/guest/GuestAccess'
 import GuestAlbums from './pages/guest/GuestAlbums'
+import GuestCollections from './pages/guest/GuestCollections'
 import GuestDownloadsPage from './pages/guest/GuestDownloadsPage'
 import GuestHelp from './pages/guest/GuestHelp'
 import GuestHighlights from './pages/guest/GuestHighlights'
@@ -83,6 +87,7 @@ export function AppRoutes() {
       >
         <Route index element={<Home />} />
         <Route path="events" element={<Events />} />
+        <Route path="galleries" element={<Galleries />} />
         <Route path="events/new" element={<NewEvent />} />
         <Route path="team" element={<Team />} />
         <Route path="brand" element={<Brand />} />
@@ -106,6 +111,8 @@ export function AppRoutes() {
           <Route path="team" element={<EventTeamPage />} />
           <Route path="activity" element={<EventActivity />} />
           <Route path="albums" element={<EventAlbums />} />
+          <Route path="collections" element={<EventCollections />} />
+          <Route path="design" element={<EventDesign />} />
           <Route path="people" element={<EventAIDelivery />} />
           <Route path="sharing" element={<EventSharing />} />
           <Route path="highlights" element={<EventHighlights />} />
@@ -135,6 +142,8 @@ export function AppRoutes() {
         <Route path="albums" element={<GuestAlbums />} />
         <Route path="albums/:albumId" element={<GuestAlbums />} />
         <Route path="highlights" element={<GuestHighlights />} />
+        <Route path="collections" element={<GuestCollections />} />
+        <Route path="collections/:collectionId" element={<GuestCollections />} />
         <Route path="downloads" element={<GuestDownloadsPage />} />
         <Route path="access" element={<GuestAccess />} />
         <Route path="help" element={<GuestHelp />} />

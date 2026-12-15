@@ -4,13 +4,14 @@ One backlog for everything that is unfinished, deferred or waiting for a decisio
 reports. **Each item has a future phase.** Update this file at the end of every phase instead of writing a new pending-items document.
 Severity = impact on the roadmap: **High** blocks a claim you will want to make, **Med** should be solved before real users, **Low** polish or measurement.
 
-Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (done), 11 guest portal (done), 12 AI delivery and accuracy (done, D1 labelling pending), 14 e-mail, notifications, removal requests and guest alerts (done), 22 billing, 23 final certification and production, 24 website.
+Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (done), 11 guest portal (done), 12 AI delivery and accuracy (done, D1 labelling pending), 14 e-mail, notifications, removal requests and guest alerts (done), 15 premium galleries and event customization (done), 16 proofing, 17 invitations and poster designs, 22 billing, 23 final certification and production, 24 website.
 
 ## A. Waiting for the owner
 
 | ID | Item | Sev | Phase |
 |---|---|---|---|
 | D1 | **Accuracy test - labelled run done (Phase 12 follow-up, 2026-12-15)**: 21 people, 210 faces. At the current threshold (about 0.36) roughly 1.4% of same-person pairs are missed and 2.9% of different-person pairs are wrongly matched; 0.40 gives 2.7% / 0.84%, 0.45 gives 6.2% / 0.18%. **Owner chose 0.40 (applied, was 0.363); `people_threshold` and the quality gate remain untuned.** Small set, look-alike bias (P12-2) | High | owner, now |
+| D12 | **Web fonts for gallery design (Phase 15).** Four open-licence (SIL OFL 1.1) font families are bundled and self-hosted (Playfair Display, Cormorant Garamond, Oswald, Source Serif 4; Inter was already there). Please confirm you are happy with that, and say whether galleries in Devanagari or other scripts matter (the bundled files cover Latin, Latin Extended, Cyrillic and Vietnamese (Greek too for Source Serif); other scripts fall back to the phone's own font) | Low | owner, before 23 |
 | D3 | Legal review of the consent notice (draft `2026-12-v1`) **and, since Phase 14, the short wording for e-mail alert sign-up, unsubscribe and photo-removal requests** (guest pages and Help) | High | before any commercial use; 23 |
 | D5 | Is provider multipart enough, or is tus wanted? (Phase 10 kept multipart + classic fallback; no tus, no desktop sync) | Low | 23 |
 | D6 | Selfie camera on a real phone (HTTPS or localhost) **and a printed QR poster scanned by a real phone** (Phase 13) | Med | owner |
@@ -31,7 +32,7 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | P9-4 | No bulk assignment, per-event custom roles, time-limited assignment (assignment notices now also have an optional e-mail copy, Phase 14) | Low | - |
 | P8-5 | **Partly done in Phase 14**: notifications have an optional e-mail copy per category (in-app + e-mail only). No WhatsApp, SMS, digest or push (decided: not built) | Low | - |
 | P8-6 | **Billing and plans.** Subscription page shows real usage and quota only; no plans, prices, invoices or payment | High for commercial | 22 |
-| P8-7 | Galleries and Studio CRM appear in the sidebar as disabled "Soon" items | Low | per module phase |
+| P8-7 | **Galleries is built (Phase 15).** Studio CRM still appears in the sidebar as a disabled "Soon" item | Low | per module phase |
 | P8-8 | Workspace deletion, ownership transfer UI and workspace rename history are not built (the last owner cannot leave; create is limited to 10 owned workspaces) | Low | 09 |
 | P8-9 | Account-level e-mail change and account deletion are not available | Med | 09 / privacy workflow |
 | P8-10 | Studio logo is stored in the database (<= 512 px). Fine for a profile image; move to object storage if logos are reused in galleries or invitations | Low | 11 |
@@ -59,13 +60,12 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 
 | ID | Item | Sev | Phase |
 |---|---|---|---|
-| P10-1 | A photo lives in **one** album/folder (move semantics, as before); there is no multi-album membership or "smart album" (owner decision: Phase 15) | Low | 15 |
 | P10-2 | Masonry layout is not virtualised (grid and list are); fine for a few thousand thumbnails, measure before 10,000+. The guest grid/masonry (Phase 11) is not virtualised either: it relies on `content-visibility` and 60-photo pages | Low | 23 |
 | P10-3 | Album/folder name uniqueness is enforced by the application (under an advisory lock), not by a database unique index | Low | 23 |
 | P10-4 | The trash list and "Trash" count are for the workspace roles that may trash (owner, admin, photographer); collaborators and organisers get 403 and no count | Low | - |
 | P10-5 | Worker "alive" means a heartbeat within 45 s; there is one heartbeat table, not per-worker health or alerts | Low | 23 |
 | P10-6 | Bulk actions are capped at 2,000 photos per request (the portal says "Narrow the filters"); purge needs the exact count typed back | Low | 23 |
-| P10-7 | Tags are free text (<= 30 characters, 20 per photo) and are not shared with guests; suggestions are local templates, no AI | Low | 15 |
+| P10-7 | Tags are free text (<= 30 characters, 20 per photo). **Phase 15 reduced this:** a tag collection shows the tagged photos to guests, but the tag text itself is never shown to guests. Suggestions are still local templates, no AI | Low | - |
 | P10-8 | Classic (local-disk) uploads keep the folder hierarchy via the new `relative_path` field; older portal builds that omit it upload flat | Low | - |
 
 ## B3. New in Phase 11 (known limits)
@@ -99,7 +99,7 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | ID | Item | Sev | Phase |
 |---|---|---|---|
 | P13-1 | **A QR code cannot be made for an old link** (the secret is hashed and shown once, by design). The photographer uses *Replace & QR*, which ends the old link and signs its guests out. Revisit only if reprinting proves painful (an encrypted-secret option was considered and rejected for now) | Low | - |
-| P13-2 | Poster designs are provisional: three templates, system fonts, no uploaded backgrounds, no saved per-event design; the story size is PNG only | Low | 15 |
+| P13-2 | Poster designs are provisional: three templates, system fonts, no uploaded backgrounds, no saved per-event design; the story size is PNG only. **Re-phased in Phase 15:** the gallery design work did not touch posters | Low | 17 |
 | P13-3 | **Printed poster not scanned with a real phone**; print colour and size on paper unverified (QR decodes in software from every design and size) | Med | owner (D6) |
 | P13-4 | No per-poster scan tracking: one link printed many times counts together; use separate links per place | Low | 18 |
 | P13-5 | The QR holds the full-length link (dense at small sizes); a short-link redirect service would need a new public route and is not planned | Low | - |
@@ -120,6 +120,28 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | P14-10 | The guest "new photos" banner polls every 60 s while the tab is visible (no SSE/WebSocket). Alert digests: one per 6 hours at most, 10 per subscription, 500 subscriptions per event, after a 10-minute quiet period; a photo added and another hidden in the same period cancel out | Low | - |
 | P14-11 | The outbox page shows counts and the last test only; there is no per-message list of failures for the owner | Low | 23 |
 | P14-12 | Alert addresses are stored readable (needed to send) and are deleted by the rules above; no encryption at rest on top of the database | Low | 23 |
+
+## B7. New in Phase 15 (known limits)
+
+| ID | Item | Sev | Phase |
+|---|---|---|---|
+| P15-1 | **Watermark position and opacity are not built.** The existing text watermark stays an event setting that applies to guest images immediately; it is not part of the draft/publish design and the editor only shows its status | Low | 16 |
+| P15-2 | The bundled fonts cover Latin, Latin Extended, Cyrillic and Vietnamese (Greek too for Source Serif) only; Devanagari and other scripts use the phone's own font. Licence check is yours (D12) | Low | owner (D12) |
+| P15-3 | The unsaved-changes guard in the design editor is the browser's leave-page warning only; there is no in-app blocker when you click another tab of the portal | Low | - |
+| P15-4 | A **standalone gallery is an event record** (`kind = gallery`) with the same storage, links and guest portal. It has no separate delivery or proofing model, no face search (turning it on answers 409) and no AI Delivery tab | Low | 16 |
+| P15-5 | No collection **cover picker** in the portal (the first visible photo is used). The API already accepts `cover_asset_id` | Low | - |
+| P15-6 | No ZIP of a whole *public collection* from an event-wide link (a collection-scoped link can use "download all") | Low | - |
+| P15-7 | **No social link previews** (links are private, so there is no public preview page), and hiding the Share button is not protection: anyone who can see a photo can still copy it or its link. The editor says so | Low | - |
+| P15-8 | The editor preview draws the shared components in a scaled frame; it is not the real guest page (that page cannot be framed: `frame-ancestors 'none'`). Use *Open draft as a guest* for the real thing | Low | - |
+| P15-9 | The themes were checked in a desktop browser at 390 / 820 / 1280 px, not on a real phone or on paper (D6) | Med | owner (D6) |
+
+## C-6. Closed in Phase 15
+
+- **P10-1** collections: a photo can be in many collections (manual or by tag), with featured and private collections and collection-only links. Albums keep their one-folder behaviour on purpose.
+- New: gallery design (four themes plus Classic, cover layouts, grid / masonry / editorial, typography, brand colour, light/dark, slideshow, sharing switch, descriptions), **draft and published versions** (guests only ever see the published one; restore previous version), mobile / tablet / desktop previews, standalone galleries, Photo Drive "Add to collection".
+- **P10-7 reduced** (tag collections), **P8-7 reduced** (Galleries is real), **P13-2 re-phased** to 17.
+- Migration **0011** (additive) applied to `afm` on 2026-12-16 after a verified backup (restored into a scratch database first).
+- Found and fixed on the way: the shell showed a gallery as an "Event" with Events highlighted; a doubled full stop in the draft preview bar; centred hero text left-aligned.
 
 ## C-5. Closed in Phase 14
 

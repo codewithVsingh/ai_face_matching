@@ -1,10 +1,10 @@
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useOutletContext } from 'react-router'
-import { guestPreview } from '../../api/photographer'
+import { designApi, guestPreview } from '../../api/photographer'
 import type { DownloadQuality, EventItem, Grant } from '../../api/types'
 import { Alert, Button, Card, CheckField, useToast } from '../../components/ui'
-import { useAlbums, useGrants } from './queries'
+import { useAlbums, useCollections, useGrants } from './queries'
 
 const live = (g: Grant) => !g.revoked_at && (!g.expires_at || new Date(g.expires_at) > new Date())
 const selectCls = 'h-10 w-full rounded-lg border border-line-strong bg-surface px-2 text-sm'
@@ -15,19 +15,37 @@ export default function EventGuestPreview() {
   const toast = useToast()
   const grants = useGrants(event.id)
   const albums = useAlbums(event.id)
+  const collections = useCollections(event.id)
+  // only people who may design can see (or open) a draft; for everyone else this simply never shows
+  const design = useQuery({ queryKey: ['design', event.id], queryFn: () => designApi.get(event.id), retry: false })
   const links = (grants.data ?? []).filter(live)
   const [source, setSource] = useState<string>('custom') // a link id, or "custom"
-  const [album, setAlbum] = useState('')
+  const [scope, setScope] = useState('') // "", "album:<id>" or "collection:<id>"
+  const [draft, setDraft] = useState(false)
   const [download, setDownload] = useState(false)
   const [quality, setQuality] = useState<DownloadQuality>('web')
   const active = event.state === 'active'
+  const hasDraft = design.data?.has_draft ?? false
 
   const start = useMutation({
     mutationFn: ({ mobile }: { mobile: boolean }) => {
       // open the window now, inside the click, so the browser does not block it
       const w = window.open('', '_blank', mobile ? 'popup=yes,width=420,height=860' : undefined)
+      // the live design is the default: the field is only sent when the photographer asks for the draft
+      const which = draft && hasDraft ? ({ design: 'draft' } as const) : {}
       return guestPreview
-        .start(event.id, source === 'custom' ? { album_id: album || null, can_download: download, download_quality: quality } : { grant_id: source })
+        .start(
+          event.id,
+          source === 'custom'
+            ? {
+                album_id: scope.startsWith('album:') ? scope.slice(6) : null,
+                collection_id: scope.startsWith('collection:') ? scope.slice(11) : null,
+                can_download: download,
+                download_quality: quality,
+                ...which,
+              }
+            : { grant_id: source, ...which },
+        )
         .then((r) => {
           if (w) w.location.href = r.path
           else window.location.assign(r.path)
@@ -55,6 +73,7 @@ export default function EventGuestPreview() {
               <option key={g.id} value={g.id}>
                 Same as the link “{g.label || (g.kind === 'password' ? 'Password link' : 'Invite link')}”
                 {g.album_id ? ' (one album)' : ''}
+                {g.collection_id ? ' (one collection)' : ''}
               </option>
             ))}
             <option value="custom">Custom settings</option>
@@ -63,12 +82,18 @@ export default function EventGuestPreview() {
         {source === 'custom' && (
           <div className="mt-4 space-y-3">
             <label className="block text-sm font-medium">
-              Album
-              <select className={`${selectCls} mt-1`} value={album} onChange={(e) => setAlbum(e.target.value)}>
+              What the preview shows
+              <select className={`${selectCls} mt-1`} value={scope} onChange={(e) => setScope(e.target.value)}>
                 <option value="">Whole event</option>
                 {(albums.data ?? []).map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.title}
+                  <option key={a.id} value={`album:${a.id}`}>
+                    Album: {a.title}
+                  </option>
+                ))}
+                {(collections.data ?? []).map((c) => (
+                  <option key={c.id} value={`collection:${c.id}`}>
+                    Collection: {c.title}
+                    {c.private ? ' (private)' : ''}
                   </option>
                 ))}
               </select>
@@ -83,6 +108,16 @@ export default function EventGuestPreview() {
                 </select>
               </label>
             )}
+          </div>
+        )}
+        {hasDraft && (
+          <div className="mt-4">
+            <CheckField
+              label="Show the unpublished design"
+              hint="Opens the gallery with your draft design. Guests keep seeing the published one until you publish."
+              checked={draft}
+              onChange={(e) => setDraft(e.target.checked)}
+            />
           </div>
         )}
         <div className="mt-5 flex flex-wrap gap-2">

@@ -106,7 +106,7 @@ export default function Home() {
           <div className="workspace-metrics">
             {(
               [
-                ['Events', d.events_total, `${d.events_active} active · ${d.events_archived} archived`, 'grid'],
+                ['Events', d.events_total, `${d.events_active} active · ${d.events_archived} archived${d.galleries_total ? ` · ${d.galleries_total} galler${d.galleries_total === 1 ? 'y' : 'ies'} apart` : ''}`, 'grid'],
                 ['Published', d.events_published, `${d.events_unpublished} not published yet`, 'share'],
                 ['Photographs', d.photos_total, `${d.photos_ready} ready`, 'photo'],
                 [

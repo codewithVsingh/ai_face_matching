@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { Asset, BulkResult } from '../../api/types'
+import type { Asset, BulkResult, Collection as GalleryCollection } from '../../api/types'
 import { Alert, Button, Dialog } from '../../components/ui'
 import { cn } from '../../lib/format'
 
@@ -138,5 +138,82 @@ export function OutcomeDialog({ result, names, onClose }: { result: BulkResult |
         </div>
       )}
     </Dialog>
+  )
+}
+
+type CollectProps = {
+  open: boolean
+  count: number
+  collections: GalleryCollection[]
+  busy?: boolean
+  error?: string | null
+  onClose: () => void
+  onSubmit: (collectionId: string, op: 'add' | 'remove') => void
+}
+
+/** Put photos into a hand-picked collection, or take them out. Tag collections fill themselves, so they are not offered. */
+export function CollectDialog(p: CollectProps) {
+  return (
+    <Dialog open={p.open} onClose={p.onClose} title={`Collection: ${p.count} photo${p.count === 1 ? '' : 's'}`} size="sm">
+      <CollectForm {...p} />
+    </Dialog>
+  )
+}
+
+function CollectForm({ collections, busy, error, onClose, onSubmit }: CollectProps) {
+  const pickable = collections.filter((c) => c.kind === 'manual')
+  const [id, setId] = useState(pickable[0]?.id ?? '')
+  const [op, setOp] = useState<'add' | 'remove'>('add')
+  if (pickable.length === 0)
+    return (
+      <div className="space-y-3 text-sm">
+        <p>There is no collection you can add photos to yet. Create one under Collections first (a tag collection fills itself from tags).</p>
+        <div className="flex justify-end">
+          <Button onClick={onClose}>Close</Button>
+        </div>
+      </div>
+    )
+  const chosen = pickable.find((c) => c.id === id)
+  return (
+    <form
+      className="space-y-3"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (id) onSubmit(id, op)
+      }}
+    >
+      <div role="radiogroup" aria-label="What to do" className="flex gap-3 text-sm">
+        {(['add', 'remove'] as const).map((o) => (
+          <label key={o} className="flex items-center gap-1.5">
+            <input type="radio" name="coll-op" checked={op === o} onChange={() => setOp(o)} /> {o === 'add' ? 'Add to' : 'Remove from'}
+          </label>
+        ))}
+      </div>
+      <label className="block text-sm font-medium">
+        Collection
+        <select value={id} onChange={(e) => setId(e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-surface px-3 text-[15px] font-normal">
+          {pickable.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.title}
+              {c.private ? ' (private)' : ''}
+            </option>
+          ))}
+        </select>
+      </label>
+      {chosen?.private && (
+        <p className="rounded-lg bg-amber-50 p-2 text-xs text-amber-900">
+          This collection is private: photos added to it disappear from every link except one made for this collection.
+        </p>
+      )}
+      {error && <Alert>{error}</Alert>}
+      <div className="flex justify-end gap-2 pt-2">
+        <Button variant="ghost" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button type="submit" loading={busy} disabled={!id}>
+          {op === 'add' ? 'Add photos' : 'Remove photos'}
+        </Button>
+      </div>
+    </form>
   )
 }

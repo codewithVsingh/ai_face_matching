@@ -218,8 +218,8 @@ def test_phase5_data_survives_upgrade_downgrade_and_reupgrade(mig):
 def _at_revision(cfg, engine, rev: str) -> None:
     """The module-scoped database may have been left at any revision by an earlier test."""
     now = _current(engine) if "alembic_version" in _tables(engine) else None
-    if now in ("0005", "0006", "0007", "0008", "0009", "0010") and rev == "0004":
-        command.downgrade(cfg, "0004")  # 0005-0010 only add tables and columns
+    if now in ("0005", "0006", "0007", "0008", "0009", "0010", "0011") and rev == "0004":
+        command.downgrade(cfg, "0004")  # 0005-0011 only add tables and columns
     else:
         command.upgrade(cfg, rev)
 

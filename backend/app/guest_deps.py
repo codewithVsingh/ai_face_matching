@@ -16,7 +16,7 @@ from typing import Annotated
 from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy import ColumnElement, select
 
-from app import register
+from app import collections, register
 from app.deps import DbSession
 from app.models import AccessGrant, Event, GuestSession, MediaAsset
 from app.security import token_hash
@@ -76,22 +76,25 @@ def current_guest(request: Request, db: DbSession) -> GuestContext:
 Guest = Annotated[GuestContext, Depends(current_guest)]
 
 
-def visible_filter(event_id: uuid.UUID, album_id: uuid.UUID | None) -> list[ColumnElement[bool]]:
-    """WHERE clauses selecting the photos a link for this event (and optional album) may show."""
-    clauses: list[ColumnElement[bool]] = [
-        MediaAsset.event_id == event_id,
-        MediaAsset.status == "ready",
-        MediaAsset.hidden_at.is_(None),
-        MediaAsset.deleted_at.is_(None),  # trashed photos are withdrawn from every guest view
-    ]
-    if album_id is not None:  # album-scoped link
-        clauses.append(MediaAsset.album_id == album_id)
-    return clauses
+def scope_filter(
+    event_id: uuid.UUID, album_id: uuid.UUID | None, collection_id: uuid.UUID | None = None
+) -> list[ColumnElement[bool]]:
+    """The photos a link may ever show, whatever their processing state (not hidden, not trashed,
+    inside the link's album or collection, and obeying the private-collection rule)."""
+    return collections.scope_clauses(event_id, album_id, collection_id)
+
+
+def visible_filter(
+    event_id: uuid.UUID, album_id: uuid.UUID | None, collection_id: uuid.UUID | None = None
+) -> list[ColumnElement[bool]]:
+    """WHERE clauses selecting the photos a link for this event (and optional album or collection)
+    may show: the scope above, and processed."""
+    return [*scope_filter(event_id, album_id, collection_id), MediaAsset.status == "ready"]
 
 
 def visible_asset_filter(ctx: GuestContext) -> list[ColumnElement[bool]]:
     """WHERE clauses selecting exactly the photos this guest is allowed to see."""
-    return visible_filter(ctx.event.id, ctx.grant.album_id)
+    return visible_filter(ctx.event.id, ctx.grant.album_id, ctx.grant.collection_id)
 
 
 def load_visible_asset(db, ctx: GuestContext, asset_id: uuid.UUID) -> MediaAsset:

@@ -99,6 +99,8 @@ class EventDetails(BaseModel):
 
 class EventIn(EventDetails):
     name: Name
+    # "gallery" = a standalone gallery (same engine as an event, without face matching)
+    kind: Literal["event", "gallery"] = "event"
     event_date: date | None = None
     org_id: uuid.UUID | None = None  # defaults to the workspace the portal is showing
     assign_user_ids: list[uuid.UUID] = Field(default_factory=list, max_length=50)
@@ -134,6 +136,7 @@ class EventOut(BaseModel):
     watermark_text: str | None = None
     created_at: datetime
     asset_count: int = 0
+    kind: str = "event"
     # Phase 9
     event_type: str | None = None
     end_date: date | None = None
@@ -275,6 +278,7 @@ def _enrich(db, rows: list[tuple[Event, str]]) -> list[EventOut]:
                 name=e.name,
                 event_date=e.event_date,
                 state=e.state,
+                kind=e.kind,
                 face_search_enabled=e.face_search_enabled,
                 watermark_text=e.watermark_text,
                 created_at=e.created_at,
@@ -309,6 +313,7 @@ def _out(event: Event, asset_count: int = 0) -> EventOut:
         name=event.name,
         event_date=event.event_date,
         state=event.state,
+        kind=event.kind,
         face_search_enabled=event.face_search_enabled,
         watermark_text=event.watermark_text,
         created_at=event.created_at,
@@ -370,12 +375,16 @@ def create_event(
     for uid in assignees:  # validate first: nothing is created when an assignee is not allowed
         _check_assignee(db, org_id, uid)
     event = Event(
-        name=body.name.strip(), event_date=body.event_date, org_id=org_id, created_by=user.id
+        name=body.name.strip(),
+        event_date=body.event_date,
+        org_id=org_id,
+        created_by=user.id,
+        kind=body.kind,
     )
     _apply_details(
         event,
         body.model_dump(
-            exclude_unset=True, exclude={"name", "event_date", "org_id", "assign_user_ids"}
+            exclude_unset=True, exclude={"name", "event_date", "org_id", "assign_user_ids", "kind"}
         ),
     )
     db.add(event)
@@ -388,6 +397,7 @@ def create_event(
         actor=user.id,
         object_type="event",
         object_id=event.id,
+        kind=event.kind,
     )
     for uid in assignees:
         team_assign(db, event, uid, user.id)
@@ -396,8 +406,16 @@ def create_event(
 
 
 @router.get("", response_model=list[EventOut])
-def list_events(user: CurrentUser, db: DbSession, active: ActiveWorkspace) -> list[EventOut]:
-    rows = db.execute(visible_events(user, active).order_by(Event.created_at.desc())).all()
+def list_events(
+    user: CurrentUser,
+    db: DbSession,
+    active: ActiveWorkspace,
+    kind: Literal["event", "gallery"] | None = None,
+) -> list[EventOut]:
+    q = visible_events(user, active)
+    if kind is not None:
+        q = q.where(Event.kind == kind)
+    rows = db.execute(q.order_by(Event.created_at.desc())).all()
     out = _enrich(db, [(e, r) for e, r in rows])
     return out
 
@@ -429,6 +447,10 @@ def update_event(
     )
     if "name" in changes and changes["name"] is None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "The name cannot be empty")
+    if changes.get("face_search_enabled") and event.kind == "gallery":
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Galleries do not use face matching. Use an event for that."
+        )
     for field in ("name", "event_date"):
         if field in changes and changes[field] is not None:
             setattr(event, field, changes[field].strip() if field == "name" else changes[field])
