@@ -1,0 +1,74 @@
+# Session handoff (written 2026-12-15, end of Phase 08)
+
+Read this first if you are a new assistant session (or person) picking the project up. It is the shortest accurate picture of where the work stands. Details live in the files it links to.
+
+## 1. What this is
+
+An event photo platform: a guest opens a link or QR code, takes a selfie and gets back **their** photos from that event; photographers/studios manage workspaces, events, albums, uploads, team and access.
+Learning/portfolio first, commercial later. Repo `D:\qa_learning\Event_Photo_Platform\ai_face_matching` (remote `codewithVsingh/ai_face_matching`, branch `main`). Competitor screenshots in `D:\qa_learning\Event_Photo_Platform\Snapshare_All_39_Screenshots` are a functional/visual reference only: never copy their branding, photos or code.
+
+| Part | Tech | Port |
+|---|---|---|
+| `backend/` | FastAPI, SQLAlchemy 2, Alembic, PostgreSQL 17 + pgvector, worker process | API 8000 |
+| `portal/` | React + Vite + TypeScript + Tailwind v4, react-router, TanStack Query, vitest, pnpm | dev 5173 |
+| `website/` | Astro static marketing site, **frozen until Phase 24** | 4321 |
+| Docker | `afm_db` (Postgres, host port 54329), `afm_s3` (local S3-compatible substitute `pgsty/silo`, 127.0.0.1:19000; call it "local S3-compatible substitute", never "MinIO verified") | |
+
+## 2. Where the work stands
+
+Phases 0-6.5 done earlier. **Phase 07** (security foundation, deletion/revocation register D8, PostgreSQL rate limits, malware-scan plumbing) and **Phase 08** (portal shell, accounts, workspaces, roles, team, invitations, onboarding, notifications, settings) are **committed and pushed**: `51ee93f` (Phase 7), `a71631f` (Phase 8).
+Local dev database `afm` is at migration **0006** (head). Reports: `docs/phases/PHASE_07_COMPLETION_REPORT.md`, `docs/phases/PHASE_08_COMPLETION_REPORT.md` (section 1 = the Phase 07 checkpoint). Central backlog: `docs/roadmap/MASTER_PENDING_ITEMS.md` (update it every phase; do not create new pending-item documents). Open owner decisions: `docs/OPEN_DECISIONS.md`.
+**The owner's last instruction for the phase was: STOP AFTER PHASE 08. Phase 09 has not been started; wait for the owner's Phase 09 prompt.**
+
+Roadmap (owner's revised plan): Milestone A = 08 accounts/shell, 09 dashboard/events (includes **event assignment for collaborators/organisers**, which Phase 08 deliberately lacks), 10 Smart Photo Drive; B = 11 guest portal, 12 AI delivery (+D1 accuracy test), 13 QR Studio, 14 guest accounts/notifications (e-mail/WhatsApp); C = 15 premium galleries, 16 proofing, 17 invitations/RSVP, 18 analytics; D = 19 CRM, 20 desktop uploader/culling, 21 portfolio, 22 billing/admin; E = 23 full certification and production; 24 marketing website last. Full text: `docs/roadmap/MASTER_IMPLEMENTATION_ROADMAP.md`.
+
+## 3. Standing rules from the owner (binding)
+
+**Process / speed**
+- Phases 08+: build complete connected features; test only what changed (focused tests, `tsc`, one build, one short real-browser walkthrough). **Full backend + portal regression only after Phases 10, 14, 18, 22 and in 23.** Keep phases fast (earlier ones took hours and the owner objected).
+- No default-off feature flags or `ENABLE_*` switches; finished features are on by default for authorised users and are in the navigation. Env vars only for real infrastructure and secrets. Keep real controls (authz, consent, entitlements, revoke, publish/unpublish). Missing external credentials must show an honest status and must not block unrelated features. Never present mocked/incomplete integrations as done (e.g. "Soon" nav items are disabled, not links).
+- One concise `docs/phases/PHASE_NN_COMPLETION_REPORT.md` per phase (implemented, files, DB changes, focused test results, defects, decisions made without guidance, remaining work, separate verdicts for implementation / local integration / testing / security / deferred / production readiness) + update `MASTER_PENDING_ITEMS.md`. Update architecture/API/DB docs only when they change. No separate stabilisation phases.
+- Each phase ends with "STOP AFTER PHASE NN" and waits. **Commit locally when a phase is done; push only when the owner says so.** Never force-push or rewrite history. Commit messages end with the `Co-Authored-By` line the session gives you.
+- Destructive database operations, hosted changes, deployment and owner data need explicit authorisation. Before touching `afm`: verified `pg_dump` backup outside the repo (`D:\qa_learning\Event_Photo_Platform\backups\`), prove migrations on a disposable DB first. Do not reset `afm`. Stop only processes you started, by PID (the owner's Vite dev server on 5173 is theirs).
+- When asking approval, end the message with the question in its own paragraph. Remind the owner of the open decisions below at phase starts, before any push, and before anything commercial.
+
+**Privacy / product (never relax)**: a guest's selfie is never stored (raw request body, memory only); face embeddings are event-local and deletable; face models are YuNet + SFace only (InsightFace is non-commercial: benchmark only); AGPL repos (Immich, PhotoPrism, Ente, Photoview) are read-for-ideas only; log any copied MIT/Apache code in `docs/THIRD_PARTY_NOTICES.md`; face matching only ranks photos the guest may already see; website copy states only what the code does (no accuracy numbers, no legal-compliance claims, no prices).
+**Secrets**: never print secrets, tokens or signed URLs; never `cat`/grep `.env`, `.env.local` unredacted (read values programmatically if needed, without printing). Tests and demos use synthetic data and `@example.com` addresses only.
+**Public website**: untouched until Phase 24; its file-set hash must stay `44236a664d6c26240e86af9cabf923296f34a05152daed0e36f460db8d4f1819` (all files under `website/` except `node_modules`, `dist`, `.astro`, sorted, each `sha256sum`, then `sha256sum` of that list; 77 files).
+
+## 4. Open owner decisions (keep reminding)
+
+D1 consented-photo accuracy test (thresholds untuned) - D3 legal review of the consent notice - D5 tus resumable uploads (provider multipart may be enough) - D6 selfie camera on a real phone - backup retention period to state publicly - where the deletion register lives in production and who holds its key - install ClamAV and turn scanning on (built, **off**, nothing installed) - authorise live IDrive e2 / Backblaze B2 certification (**no live cloud calls have ever been made**) - D7 provisional EventLens branding. Full list with phases: `docs/OPEN_DECISIONS.md` and `MASTER_PENDING_ITEMS.md`.
+
+## 5. How to run it locally
+
+```
+# database + local S3 substitute (already created containers: afm_db, afm_s3)
+docker start afm_db afm_s3
+# API and worker (from backend/, venv at backend/.venv; settings come from .env.local, prefix AFM_)
+.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+.venv\Scripts\python.exe -m app.worker
+# portal
+cd portal ; pnpm dev            # http://localhost:5173 (proxies /api to 8000)
+# migrations
+cd backend ; .venv\Scripts\python.exe -m alembic upgrade head
+```
+Tests: backend `cd backend ; .venv\Scripts\python.exe -m pytest <files> -q` (uses databases `afm_test` and `afm_test_mig`, never `afm`); portal `cd portal ; pnpm exec vitest run <files>`, then `pnpm exec tsc -b` and `pnpm build`; lint `pnpm lint` (warnings only today), `ruff check app`.
+Baselines (last full runs): 622 backend tests after Phase 7 (full run) and 141 portal tests; Phase 8 added 28 backend and 22 portal tests (focused runs only: 121 backend, 65 portal passed).
+Operator CLI: `python -m app.cli ...` (`register status|backfill|reconcile|verify`, `storage ...`). The existing demo account is `demo@eventlens.dev`; its password is in the owner's local config, not in the repo.
+The API and worker that were running at the end of the session were started by the previous assistant session; they may no longer be running.
+
+## 6. Architecture notes you will need
+
+- **Auth/sessions**: cookie sessions, argon2id; staff sessions are checked against the deletion/revocation register so a restored old backup cannot revive revoked sessions. CSRF origin check in `SecurityMiddleware` (`web_security.py`); dev allows `localhost` and `127.0.0.1` interchangeably.
+- **D8 register** (`app/register.py`, `reconcile.py`): HMAC-signed JSON files in `AFM_REGISTER_DIR`, spool fallback `AFM_REGISTER_SPOOL_DIR` when the directory is unwritable; guests are fail-closed (gate) if the register and DB disagree; the worker reconciles every 30 s. Runbook: `docs/runbooks/PHASE_07_REGISTER_RECOVERY_AND_MIGRATION.md`.
+- **Workspaces/roles (Phase 8)**: roles `owner, admin, photographer, collaborator, organizer`; capability matrix in `backend/app/permissions.py`, enforced server-side (403 inside your workspace, 404 for others'). The portal sends `X-Workspace-Id`; no header = all the caller's workspaces. Permanent deletion is owner-only. Invitations are copy-links (random token, SHA-256 stored, 7 days, single use, bound to the invited e-mail; no e-mail is sent). Logo stored in the DB. New workspaces start with onboarding `pending`; existing ones are `completed`.
+- **Portal**: app shell in `portal/src/components/layout/AppLayout.tsx` (nav plan in `NAV`), active workspace logic in `portal/src/lib/workspace.tsx`, styles `portal/src/shell.css` + `workspace.css`, UI primitives in `portal/src/components/ui/`. Events list lives at `/app/events`; `/app` is Home.
+- **Storage**: provider-independent adapters (`backend/app/storage/`), direct-to-storage uploads, quotas, trash; docs `docs/architecture/STORAGE_ARCHITECTURE.md`. DB schema and API contract docs: `docs/architecture/DATABASE_SCHEMA.md`, `API_CONTRACTS.md`.
+- Gotchas: routers are wrapped (`_IncludedRouter`), enumerate routes through `app.openapi()["paths"]`; `get_settings()` is `lru_cache`d; Alembic constraints use a naming convention (e.g. `ck_membership_role_valid`); Windows checkout shows LF/CRLF warnings (harmless); keep `ruff format` away from old Phase 6.x scripts.
+
+## 7. Suggested first moves for a new session
+
+1. Read this file, `docs/phases/PHASE_08_COMPLETION_REPORT.md` and `docs/roadmap/MASTER_PENDING_ITEMS.md`.
+2. `git status` and `git log --oneline -5` (expect HEAD `a71631f` or a later handoff commit, clean tree).
+3. Do **not** start Phase 09 until the owner gives the Phase 09 prompt; when they do, apply section 3 and start with the carried-over items assigned to Phase 09 in the backlog (event assignment for collaborators/organisers).
