@@ -122,6 +122,19 @@ class Settings(BaseSettings):
     # where the portal's Help page sends people; empty = "not configured" (nothing is pretended)
     support_email: str = ""
 
+    # Phase 9: optional AI text assistance (Groq, free plan only). The key is the only switch: present =
+    # the two tools are available, absent = local templates. Never log or return it.
+    groq_api_key: str = ""
+    ai_model: str = "openai/gpt-oss-20b"
+    ai_base_url: str = "https://api.groq.com/openai/v1"
+    ai_timeout_seconds: float = Field(default=12.0, ge=1, le=60)
+    ai_max_output_tokens: int = Field(default=700, ge=100, le=2000)
+    # budgets, deliberately well below the free allowance (per minute / per day)
+    ai_app_per_minute: int = Field(default=10, ge=1)
+    ai_app_per_day: int = Field(default=300, ge=1)
+    ai_org_per_day: int = Field(default=25, ge=1)
+    ai_user_per_minute: int = Field(default=4, ge=1)
+
     # malware scanning (ClamAV clamd protocol). "off" is NOT antivirus; "required" fails closed.
     malware_scan_mode: str = Field(default="off", pattern="^(off|required)$")
     malware_scan_host: str = "127.0.0.1"

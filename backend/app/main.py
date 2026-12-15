@@ -10,10 +10,13 @@ from app.api import (
     account,
     account_settings,
     activity,
+    ai,
     albums,
     assets,
     auth,
+    dashboard,
     event_exports,
+    event_team,
     events,
     grants,
     guest,
@@ -79,6 +82,9 @@ async def _rate_limited(_request: Request, exc: RateLimited) -> JSONResponse:
 app.include_router(auth.router)
 app.include_router(account.router)
 app.include_router(events.router)
+app.include_router(event_team.router)
+app.include_router(dashboard.router)
+app.include_router(ai.router)
 app.include_router(albums.router)
 app.include_router(assets.router)
 app.include_router(uploads.router)

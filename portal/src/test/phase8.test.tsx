@@ -32,12 +32,17 @@ const profile = (id: string, name: string, extra: Record<string, unknown> = {}) 
   timezone: null, interests: [], preferred_modules: [], logo_url: null, completeness: 25, missing: ['Logo', 'Website'], member_count: 2,
   created_at: '2026-01-01T00:00:00Z', ...extra,
 })
+const EMPTY_DASH = {
+  events_total: 0, events_active: 0, events_archived: 0, events_published: 0, events_unpublished: 0, photos_total: 0, photos_ready: 0,
+  photos_processing: 0, photos_failed: 0, photos_quarantined: 0, uploads_in_progress: 0, recent_events: [], upcoming_events: [], failed_assets: [],
+}
 /** requests every signed-in page makes; individual tests add or override */
 const shellRoutes = (me: unknown) => ({
   'GET /api/auth/me': { body: me },
   'GET /api/notifications': { body: { items: [], unread: 0 } },
   'GET /api/account/usage': { body: { total_bytes: 0, organizations: [] } },
   'GET /api/events': { body: [] },
+  'GET /api/dashboard': { body: EMPTY_DASH },
   'GET /api/activity': { body: { items: [], next_before: null } },
 })
 
@@ -70,10 +75,10 @@ describe('application shell', () => {
       expect(within(nav).getByRole('link', { name })).toBeInTheDocument()
   })
 
-  it('tells collaborators honestly that events are not assigned yet', async () => {
+  it('tells collaborators honestly when no event is assigned to them yet', async () => {
     mockFetch(shellRoutes(meOf(m('o1', 'Rao Studio', 'collaborator'))))
     renderApp(<AppRoutes />, '/app')
-    expect(await screen.findByText(/Events are not assigned to you yet/)).toBeInTheDocument()
+    expect(await screen.findByText(/No events are assigned to you yet/)).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /Create event/ })).not.toBeInTheDocument()
   })
 
@@ -148,14 +153,14 @@ describe('onboarding', () => {
     expect(await screen.findByRole('heading', { name: 'Contact details' })).toBeInTheDocument()
     expect(mock.calls.some((c) => c.key === 'PATCH /api/workspaces/o1')).toBe(true)
     await userEvent.click(screen.getByRole('button', { name: 'Skip for now' }))
-    expect(await screen.findByRole('heading', { name: 'Welcome to your studio' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /^Welcome back/ })).toBeInTheDocument()
     expect(JSON.parse(String(mock.calls.find((c) => c.key === 'POST /api/workspaces/o1/onboarding')?.body))).toEqual({ status: 'skipped' })
   })
 
   it('is never shown again once it is done, and never forced on existing accounts', async () => {
     mockFetch({ ...shellRoutes(meOf(m('o1', 'Rao Studio', 'owner'))), 'GET /api/workspaces/o1': { body: profile('o1', 'Rao Studio') } })
     renderApp(<AppRoutes />, '/welcome')
-    expect(await screen.findByRole('heading', { name: 'Welcome to your studio' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /^Welcome back/ })).toBeInTheDocument()
   })
 })
 

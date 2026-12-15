@@ -134,3 +134,20 @@ Collaborators and organisers see no event data until per-event assignment exists
 | `GET /api/notifications`, `POST .../{id}/read`, `POST .../read-all` | per user and active workspace; preference categories `team`, `uploads`, `system` |
 | `GET/DELETE /api/account/sessions[/{id}]`, `POST /api/account/sessions/revoke-others` | revocations are written to the deletion/revocation register |
 | `GET/PATCH /api/account/preferences`, `GET /api/support` | `configured` is true only when `AFM_SUPPORT_EMAIL` is set |
+
+## Phase 9 changes (events, dashboard, event team, optional AI)
+
+**Event fields.** `POST/PATCH /api/events` accept optional `event_type` (preset or custom text), `end_date`, `location`, `description`, `client_name`, `client_email`, `client_phone`, `internal_notes`; PATCH also `cover_asset_id` (a non-deleted, non-failed photo of the same event; null removes it). POST accepts `assign_user_ids` (validated first; nothing is created if one is not allowed). A blank string clears a text field. Responses add `cover_url`, `album_count`, `published` (derived: active + a live guest link), `last_activity_at`, `my_role`, `access` (capabilities the caller has on this event). Client fields and notes are `null` for collaborators. Archived/active (`state`), watermark and face search still need a workspace writer; plain details also allow an assigned organiser.
+
+**Event-scoped access.** Collaborators and organisers reach only assigned events: `GET /api/events` returns just those; anything else answers 404. Allowed: collaborator = view, read photos (not originals), upload, albums/folders; organiser = view, read photos, edit details, manage guest links. Everything else (originals, trash/delete, people, exports, settings, event delete, `faces_excluded`) answers 403/404 for them. Removal of the assignment takes effect on the next request.
+
+| Endpoint | Notes |
+|---|---|
+| `GET /api/dashboard` | numbers for the active workspace and the events the caller may see: events total/active/archived/published/unpublished, photos by status, uploads in progress, recent/upcoming events, failed photos |
+| `GET /api/events/{id}/team` | members with access, and (owner/admin) candidates who could be assigned; e-mail addresses only for those who manage the team |
+| `POST /api/events/{id}/team` `{user_id}`, `DELETE /api/events/{id}/team/{user_id}` | owner/admin; assignee must be a member of the workspace with an assignable role; idempotent; audited (`event.assign`, `event.unassign`) and notified |
+| `GET /api/ai/status` | `configured` (key present), model, workspace usage today; never the key |
+| `POST /api/ai/event-description` `{event_type, place?, style?, keywords?, tone?}` | -> `{description, source: "ai"|"template", notice}`; 422 when input looks like contact details |
+| `POST /api/ai/album-suggestions` `{event_type, style?}` | -> `{albums, source, notice}` |
+
+AI endpoints need an owner/admin/photographer, return text only, and fall back to a local template (with a notice) when the key is missing, a budget is used up, or the provider fails. Budgets (`AFM_AI_*`): 10/min and 300/day application-wide, 25/day per workspace, 4/min per user.

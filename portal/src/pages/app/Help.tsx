@@ -18,7 +18,7 @@ const FAQ = [
   },
   {
     q: 'What can each role do?',
-    a: 'The Team page lists every role and what it may do. Collaborators and event organisers cannot see events yet; assigning single events to them is planned.',
+    a: 'The Team page lists every role and what it may do. Collaborators and event organisers open only the events they are assigned to; owners and admins assign them on the event’s Team & Clients page.',
   },
   {
     q: 'Can I run more than one studio?',

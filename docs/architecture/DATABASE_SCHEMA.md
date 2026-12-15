@@ -103,3 +103,13 @@ The upload timestamp (`created_at`) is separate.
 
 Downgrade drops the new tables and columns, but **refuses** while any member holds a role that the old constraint does not know (`admin`, `collaborator`, `organizer`).
 Tested on a disposable database (`tests/test_migration_0004.py::test_0006_*`).
+
+## Phase 9 changes (migration `0007`, additive; applied to `afm` on 2026-12-15 after a verified backup)
+
+| Table / column | Purpose |
+|---|---|
+| `event` + `event_type`, `location`, `description`, `client_name`, `client_email`, `client_phone`, `internal_notes` (nullable text), `end_date` (date), `cover_asset_id` (FK `fk_event_cover_asset` to `media_asset`, ON DELETE SET NULL) | event details and cover. All null for existing events. **No lifecycle column**: "published" is derived from a live guest link |
+| `event_assignment` (`id`, `org_id`, `event_id`, `user_id`, `assigned_by`, `created_at`; composite FK `(event_id, org_id)` to `event` ON DELETE CASCADE; unique `(event_id, user_id)`; index on `user_id`) | which members are assigned to which event. Collaborators/organisers reach only assigned events; checked on every request |
+| `ai_usage` (`id` identity, `org_id`, `user_id`, `tool`, `model`, `status`, `prompt_tokens`, `completion_tokens`, `created_at`; indexes on `created_at` and `(org_id, created_at)`) | request ledger of the optional AI tools for budgets. Holds counts and token totals only, never prompts or answers |
+
+Downgrade drops the three additions (Phase 9 data is lost; photos, albums and links are untouched). Tested: `tests/test_migration_0004.py::test_0007_*`.

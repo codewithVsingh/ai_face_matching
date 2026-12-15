@@ -140,7 +140,83 @@ export type EventItem = {
   watermark_text: string | null
   created_at: string
   asset_count: number
+  /** Phase 9 additions (absent from older servers) */
+  event_type?: string | null
+  end_date?: string | null
+  location?: string | null
+  description?: string | null
+  /** hidden from collaborators by the server */
+  client_name?: string | null
+  client_email?: string | null
+  client_phone?: string | null
+  internal_notes?: string | null
+  cover_asset_id?: string | null
+  cover_url?: string | null
+  album_count?: number
+  /** active and reachable through at least one live guest link (derived by the server) */
+  published?: boolean
+  last_activity_at?: string | null
+  /** the caller's role for this event and what they may do here (the server enforces it) */
+  my_role?: Role | null
+  access?: string[]
 }
+export type EventDetailsInput = {
+  event_type?: string | null
+  end_date?: string | null
+  location?: string | null
+  description?: string | null
+  client_name?: string | null
+  client_email?: string | null
+  client_phone?: string | null
+  internal_notes?: string | null
+}
+export type EventTeamMember = {
+  user_id: string
+  display_name: string
+  email: string | null
+  role: Role
+  role_label: string
+  /** "workspace" = sees every event through their role; "assigned" = only through this assignment */
+  access: 'workspace' | 'assigned'
+  assigned: boolean
+  is_you: boolean
+}
+export type EventTeam = { members: EventTeamMember[]; candidates: EventTeamMember[]; can_manage: boolean }
+
+export type DashboardData = {
+  events_total: number
+  events_active: number
+  events_archived: number
+  events_published: number
+  events_unpublished: number
+  photos_total: number
+  photos_ready: number
+  photos_processing: number
+  photos_failed: number
+  photos_quarantined: number
+  uploads_in_progress: number
+  recent_events: EventItem[]
+  upcoming_events: EventItem[]
+  failed_assets: {
+    id: string
+    event_id: string
+    event_name: string
+    filename: string
+    reason: string | null
+    created_at: string
+  }[]
+}
+
+export type AiStatus = {
+  configured: boolean
+  model: string | null
+  workspace_used_today: number
+  workspace_limit_today: number
+  message: string | null
+}
+/** "ai" = written by the model; "template" = a ready-made local text (notice says why) */
+export type AiDescription = { description: string; source: 'ai' | 'template'; notice: string | null }
+export type AiAlbums = { albums: string[]; source: 'ai' | 'template'; notice: string | null }
 
 export type Album = { id: string; event_id: string; title: string; position: number; asset_count: number }
 export type Folder = { id: string; album_id: string; parent_id: string | null; name: string; depth: number }

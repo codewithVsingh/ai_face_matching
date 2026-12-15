@@ -1,0 +1,138 @@
+import { useState } from 'react'
+import { Link, useOutletContext } from 'react-router'
+import type { EventItem } from '../../api/types'
+import { Badge, Button, Card, Icon, SectionHeading, buttonClass, useToast } from '../../components/ui'
+import { AlbumSuggestDialog } from '../../features/ai/AiAssist'
+import { can, dateRange, eventStatus, eventTypeLabel, setupChecklist, STATUS_HELP } from '../../lib/events'
+import { formatDate, formatDateTime } from '../../lib/format'
+import { useAlbums, useEventTeam, useProcessing } from './queries'
+
+export default function EventOverview() {
+  const { event } = useOutletContext<{ event: EventItem }>()
+  const toast = useToast()
+  const [suggesting, setSuggesting] = useState(false)
+  const team = useEventTeam(event.id)
+  const albums = useAlbums(event.id)
+  const proc = useProcessing(event.id).data
+  const teamAssigned = (team.data?.members ?? []).some((m) => m.assigned)
+  const list = setupChecklist(event, teamAssigned).filter((i) => {
+    if (i.key === 'sharing') return can(event, 'sharing.manage')
+    if (i.key === 'photos') return can(event, 'assets.read')
+    if (i.key === 'folders') return can(event, 'assets.read')
+    if (i.key === 'info' || i.key === 'cover') return can(event, 'event.edit')
+    return true
+  })
+  const done = list.filter((i) => i.done).length
+  const st = eventStatus(event)
+  const range = dateRange(event, formatDate)
+  const pending = (proc?.assets.uploaded ?? 0) + (proc?.assets.processing ?? 0)
+  return (
+    <div className="grid gap-6">
+      <div className="stat-row">
+        <div>
+          <small>Photographs</small>
+          <strong>{event.asset_count}</strong>
+        </div>
+        <div>
+          <small>Albums</small>
+          <strong>{event.album_count ?? 0}</strong>
+        </div>
+        <div>
+          <small>Status</small>
+          <strong className="text-base">{st === 'published' ? 'Published' : st === 'archived' ? 'Archived' : 'Not published'}</strong>
+          <small>{STATUS_HELP[st]}</small>
+        </div>
+        <div>
+          <small>Last activity</small>
+          <strong className="text-base">{event.last_activity_at ? formatDateTime(event.last_activity_at) : '—'}</strong>
+          {pending > 0 && <small>{pending} photo{pending === 1 ? '' : 's'} being prepared</small>}
+        </div>
+      </div>
+
+      <Card>
+        <SectionHeading icon="check" title="Event setup">
+          {done} of {list.length} steps ready. This is guidance only: nothing here stops you from working.
+        </SectionHeading>
+        <ul className="setup-list">
+          {list.map((i) => (
+            <li key={i.key}>
+              <Link to={i.to}>
+                <span className={`setup-mark${i.done ? ' is-done' : ''}`} aria-hidden="true">
+                  {i.done && <Icon name="check" />}
+                </span>
+                <span>
+                  {i.label}
+                  <small>
+                    {i.done ? 'Done' : i.hint}
+                  </small>
+                </span>
+                <span className="sr-only">{i.done ? 'Completed' : 'Not yet done'}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </Card>
+
+      <section aria-label="Quick actions">
+        <div className="quick-actions">
+          {can(event, 'assets.write') && event.state === 'active' && (
+            <Link to="photos" className="quick-action">
+              <Icon name="upload" />
+              <span>
+                Upload photographs
+                <small>Add photos to the Photo Drive</small>
+              </span>
+            </Link>
+          )}
+          {can(event, 'assets.read') && (
+            <Link to="albums" className="quick-action">
+              <Icon name="folder" />
+              <span>
+                Manage albums
+                <small>{event.album_count ? `${event.album_count} so far` : 'Organise the photos'}</small>
+              </span>
+            </Link>
+          )}
+          {can(event, 'sharing.manage') && (
+            <Link to="sharing" className="quick-action">
+              <Icon name="eye" />
+              <span>
+                Preview guest experience
+                <small>Create a link and open it in a private window</small>
+              </span>
+            </Link>
+          )}
+          {can(event, 'albums.write') && event.state === 'active' && (
+            <Button variant="secondary" onClick={() => setSuggesting(true)} icon={<Icon name="brand" />}>
+              Suggest albums
+            </Button>
+          )}
+        </div>
+      </section>
+
+      <Card>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <SectionHeading icon="folder" title="About this event">
+            {[eventTypeLabel(event.event_type), range, event.location].filter(Boolean).join(' · ') || 'No details yet.'}
+          </SectionHeading>
+          {can(event, 'event.edit') && (
+            <Link to="settings" className={buttonClass('secondary', 'sm')}>
+              Edit details
+            </Link>
+          )}
+        </div>
+        {event.description ? <p className="mt-3 whitespace-pre-line text-[15px]">{event.description}</p> : <p className="mt-3 text-sm text-muted">No description yet.</p>}
+        {event.state === 'archived' && <Badge tone="warn" className="mt-3">Archived: restore it in Settings to share or upload again</Badge>}
+      </Card>
+
+      <AlbumSuggestDialog
+        open={suggesting}
+        onClose={() => setSuggesting(false)}
+        eventId={event.id}
+        eventType={event.event_type ?? ''}
+        existing={(albums.data ?? []).map((a) => a.title)}
+        onCreated={(n) => toast.show(n === 1 ? '1 album created.' : `${n} albums created.`, 'success')}
+      />
+    </div>
+  )
+}

@@ -218,8 +218,8 @@ def test_phase5_data_survives_upgrade_downgrade_and_reupgrade(mig):
 def _at_revision(cfg, engine, rev: str) -> None:
     """The module-scoped database may have been left at any revision by an earlier test."""
     now = _current(engine) if "alembic_version" in _tables(engine) else None
-    if now in ("0005", "0006") and rev == "0004":
-        command.downgrade(cfg, "0004")  # 0005/0006 only add tables and columns
+    if now in ("0005", "0006", "0007") and rev == "0004":
+        command.downgrade(cfg, "0004")  # 0005-0007 only add tables and columns
     else:
         command.upgrade(cfg, rev)
 
@@ -366,7 +366,6 @@ def test_0006_is_additive_keeps_existing_workspaces_completed_and_guards_the_dow
         assert (
             c.execute(text("SELECT count(*) FROM membership WHERE role='owner'")).scalar_one() >= 1
         )
-    command.check(cfg)  # models and migrations agree at head
     with engine.begin() as c:
         c.execute(
             text(
@@ -381,4 +380,41 @@ def test_0006_is_additive_keeps_existing_workspaces_completed_and_guards_the_dow
     command.downgrade(cfg, "0005")
     assert _current(engine) == "0005"
     assert "notification" not in _tables(engine)
+    command.upgrade(cfg, "head")
+
+
+def test_0007_is_additive_keeps_existing_events_private_and_downgrades_cleanly(mig):
+    """Phase 9 migration: event details, cover photo, event assignments, AI usage ledger."""
+    cfg, engine = mig
+    _at_revision(cfg, engine, "0004")
+    command.upgrade(cfg, "0006")
+    with engine.begin() as c:
+        c.execute(text("DELETE FROM app_user WHERE email = 'old9@example.com'"))
+        c.execute(text("DELETE FROM organization WHERE name = 'Legacy9'"))
+        org = c.execute(
+            text("INSERT INTO organization (id, name) VALUES (gen_random_uuid(), 'Legacy9') RETURNING id")
+        ).scalar_one()
+        c.execute(
+            text("INSERT INTO event (org_id, name) VALUES (:o, 'Old Wedding')"), {"o": org}
+        )
+    before = _tables(engine)
+    command.upgrade(cfg, "0007")
+    assert _tables(engine) - before == {"event_assignment", "ai_usage"}
+    with engine.connect() as c:
+        row = c.execute(
+            text(
+                "SELECT event_type, end_date, location, description, client_name, client_email, "
+                "client_phone, internal_notes, cover_asset_id, state FROM event WHERE name='Old Wedding'"
+            )
+        ).one()
+        assert row[:9] == (None,) * 9  # nothing invented for existing events
+        assert row[9] == "active"
+        # no live guest link was created: the existing private event stays private
+        assert c.execute(text("SELECT count(*) FROM access_grant")).scalar_one() == 0
+    command.check(cfg)  # models and migrations agree
+    command.downgrade(cfg, "0006")
+    assert _current(engine) == "0006"
+    assert {"event_assignment", "ai_usage"}.isdisjoint(_tables(engine))
+    with engine.connect() as c:
+        assert c.execute(text("SELECT count(*) FROM event WHERE name='Old Wedding'")).scalar_one() == 1
     command.upgrade(cfg, "head")

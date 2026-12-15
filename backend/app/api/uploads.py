@@ -18,8 +18,8 @@ from sqlalchemy import func, select
 
 from app import imagepolicy, uploads
 from app.api.assets import AssetOut, _out
-from app.deps import WRITE_ROLES, CurrentUser, DbSession, load_event
-from app.models import UPLOAD_ACTIVE_STATES, MediaAsset, Membership, UploadSession
+from app.deps import WRITE_ROLES, CurrentUser, DbSession, load_event, load_scoped
+from app.models import UPLOAD_ACTIVE_STATES, MediaAsset, UploadSession
 from app.ratelimit import RateLimited, enforce
 from app.resources import ScratchSpaceLow, ensure_scratch_space
 from app.storage import get_storage
@@ -129,18 +129,12 @@ def _view(
 
 
 def load_session(db, user, session_id: uuid.UUID) -> UploadSession:
-    s = db.scalar(
-        select(UploadSession)
-        .join(Membership, Membership.org_id == UploadSession.org_id)
-        .where(
-            UploadSession.id == session_id,
-            Membership.user_id == user.id,
-            Membership.role.in_(WRITE_ROLES),
+    try:
+        return load_scoped(
+            db, user, UploadSession, session_id, "Upload", WRITE_ROLES, "assets.write"
         )
-    )
-    if s is None:
-        raise HTTPException(404, "Upload not found", headers=NO_STORE)
-    return s
+    except HTTPException:
+        raise HTTPException(404, "Upload not found", headers=NO_STORE) from None
 
 
 @router.post(
@@ -158,7 +152,7 @@ def create_upload(
     """Reserve space and get restricted URL(s) to upload ONE file to private staging."""
     response.headers.update(NO_STORE)
     enforce(db, "upload.initiate", str(user.id))
-    event = load_event(db, user, event_id)
+    event = load_event(db, user, event_id, need="assets.write")
     try:
         session, created = uploads.initiate(
             db,
@@ -202,7 +196,7 @@ def list_uploads(
 ) -> list[UploadOut]:
     """Uploads still in flight for this event (how the portal restores its queue after a reload)."""
     response.headers.update(NO_STORE)
-    event = load_event(db, user, event_id)
+    event = load_event(db, user, event_id, need="assets.write")
     q = select(UploadSession).where(
         UploadSession.event_id == event.id, UploadSession.created_by == user.id
     )

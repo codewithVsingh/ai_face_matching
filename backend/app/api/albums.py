@@ -71,7 +71,7 @@ def _album_out(db, album: Album) -> AlbumOut:
     "/events/{event_id}/albums", response_model=AlbumOut, status_code=status.HTTP_201_CREATED
 )
 def create_album(event_id: uuid.UUID, body: AlbumIn, user: CurrentUser, db: DbSession) -> AlbumOut:
-    event = load_event(db, user, event_id)
+    event = load_event(db, user, event_id, need="albums.write")
     position = (
         db.scalar(select(func.max(Album.position)).where(Album.event_id == event.id)) or 0
     ) + 1
@@ -95,7 +95,7 @@ def create_album(event_id: uuid.UUID, body: AlbumIn, user: CurrentUser, db: DbSe
 
 @router.get("/events/{event_id}/albums", response_model=list[AlbumOut])
 def list_albums(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> list[AlbumOut]:
-    event = load_event(db, user, event_id)
+    event = load_event(db, user, event_id, need="assets.read")
     albums = db.scalars(
         select(Album).where(Album.event_id == event.id).order_by(Album.position, Album.created_at)
     )
@@ -104,7 +104,7 @@ def list_albums(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> list[A
 
 @router.patch("/albums/{album_id}", response_model=AlbumOut)
 def rename_album(album_id: uuid.UUID, body: AlbumIn, user: CurrentUser, db: DbSession) -> AlbumOut:
-    album = load_album(db, user, album_id)
+    album = load_album(db, user, album_id, "albums.write")
     album.title = body.title.strip()
     db.commit()
     return _album_out(db, album)
@@ -113,7 +113,7 @@ def rename_album(album_id: uuid.UUID, body: AlbumIn, user: CurrentUser, db: DbSe
 @router.delete("/albums/{album_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_album(album_id: uuid.UUID, user: CurrentUser, db: DbSession) -> None:
     """Deletes the album and its folders. Photos are NOT deleted: they become unfiled."""
-    album = load_album(db, user, album_id)
+    album = load_album(db, user, album_id, "albums.write")
     db.execute(
         update(MediaAsset)
         .where(MediaAsset.album_id == album.id)
@@ -139,7 +139,7 @@ def delete_album(album_id: uuid.UUID, user: CurrentUser, db: DbSession) -> None:
 def create_folder(
     album_id: uuid.UUID, body: FolderIn, user: CurrentUser, db: DbSession
 ) -> FolderOut:
-    album = load_album(db, user, album_id)
+    album = load_album(db, user, album_id, "albums.write")
     depth = 1
     if body.parent_id:
         parent = db.scalar(
@@ -177,7 +177,7 @@ def create_folder(
 
 @router.get("/albums/{album_id}/folders", response_model=list[FolderOut])
 def list_folders(album_id: uuid.UUID, user: CurrentUser, db: DbSession) -> list[FolderOut]:
-    album = load_album(db, user, album_id)
+    album = load_album(db, user, album_id, "assets.read")
     rows = db.scalars(
         select(Folder).where(Folder.album_id == album.id).order_by(Folder.depth, Folder.name)
     )
@@ -199,7 +199,7 @@ _SUBTREE_SQL = text(
 def update_folder(
     folder_id: uuid.UUID, body: FolderPatch, user: CurrentUser, db: DbSession
 ) -> FolderOut:
-    folder = load_folder(db, user, folder_id)
+    folder = load_folder(db, user, folder_id, "albums.write")
     changes = body.model_dump(exclude_unset=True)
     if changes.get("name"):
         folder.name = changes["name"].strip()
@@ -241,7 +241,7 @@ def _move(db, folder: Folder, new_parent_id: uuid.UUID | None) -> None:
 @router.delete("/folders/{folder_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_folder(folder_id: uuid.UUID, user: CurrentUser, db: DbSession) -> None:
     """Deletes the folder and its subfolders. Photos are kept in the album (unfiled)."""
-    folder = load_folder(db, user, folder_id)
+    folder = load_folder(db, user, folder_id, "albums.write")
     album = db.get(Album, folder.album_id)
     subtree = [row.id for row in db.execute(_SUBTREE_SQL, {"root": folder.id})]
     db.execute(update(MediaAsset).where(MediaAsset.folder_id.in_(subtree)).values(folder_id=None))

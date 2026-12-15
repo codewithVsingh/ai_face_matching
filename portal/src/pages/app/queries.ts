@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { albums, assets, events, grants } from '../../api/photographer'
+import { albums, assets, eventTeam, events, grants } from '../../api/photographer'
 import type { Processing } from '../../api/types'
 import type { AssetFilter } from '../../api/photographer'
 
@@ -23,6 +23,7 @@ export function useAssets(eventId: string, filter: AssetFilter) {
   })
 }
 
+export const useEventTeam = (eventId: string) => useQuery({ queryKey: ['event-team', eventId], queryFn: () => eventTeam.get(eventId) })
 export const useGrants = (eventId: string) => useQuery({ queryKey: ['grants', eventId], queryFn: () => grants.list(eventId) })
 export const pendingCount = (p?: Processing) => (p?.assets.uploaded ?? 0) + (p?.assets.processing ?? 0)
 
@@ -39,4 +40,5 @@ export const useTrashCount = (eventId: string) =>
   useQuery({
     queryKey: ['assets', eventId, 'trash-count'],
     queryFn: async () => (await assets.page(eventId, { trash: true }, 0, 1)).total,
+    enabled: !!eventId,
   })

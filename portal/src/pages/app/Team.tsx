@@ -342,8 +342,8 @@ export default function Team() {
             ))}
           </dl>
           <p className="mt-4 text-sm text-muted">
-            Collaborators and event organisers cannot see events yet. Assigning single events to them is planned for a
-            later update.
+            Collaborators and event organisers open only the events an owner or admin assigns to them (on the event’s
+            “Team & Clients” page). Removing the assignment ends their access immediately.
           </p>
         </Card>
       </div>

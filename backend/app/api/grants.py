@@ -13,14 +13,13 @@ from sqlalchemy import delete, func, select, update
 from app import exports, register, tombstones
 from app.audit import audit
 from app.config import get_settings
-from app.deps import WRITE_ROLES, CurrentUser, DbSession, load_event
+from app.deps import WRITE_ROLES, CurrentUser, DbSession, load_event, load_scoped
 from app.models import (
     AccessGrant,
     Album,
     ConsentRecord,
     GuestMatch,
     GuestSession,
-    Membership,
 )
 from app.security import hash_password, new_token, token_hash
 from app.storage import get_storage
@@ -87,7 +86,7 @@ def _out(g: AccessGrant, active_sessions: int = 0) -> GrantOut:
 def create_grant(
     event_id: uuid.UUID, body: GrantIn, user: CurrentUser, db: DbSession
 ) -> GrantCreated:
-    event = load_event(db, user, event_id)
+    event = load_event(db, user, event_id, need="sharing.manage")
     settings = get_settings()
     if event.state != "active":
         raise HTTPException(status.HTTP_409_CONFLICT, "Event is archived")
@@ -157,7 +156,7 @@ def create_grant(
 
 @router.get("/events/{event_id}/grants", response_model=list[GrantOut])
 def list_grants(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> list[GrantOut]:
-    event = load_event(db, user, event_id)
+    event = load_event(db, user, event_id, need="sharing.manage")
     now = datetime.now(UTC)
     sessions = dict(
         db.execute(
@@ -179,18 +178,7 @@ def list_grants(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> list[G
 
 
 def _load_grant(db, user, grant_id: uuid.UUID) -> AccessGrant:
-    grant = db.scalar(
-        select(AccessGrant)
-        .join(Membership, Membership.org_id == AccessGrant.org_id)
-        .where(
-            AccessGrant.id == grant_id,
-            Membership.user_id == user.id,
-            Membership.role.in_(WRITE_ROLES),
-        )
-    )
-    if grant is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Link not found")
-    return grant
+    return load_scoped(db, user, AccessGrant, grant_id, "Link", WRITE_ROLES, "sharing.manage")
 
 
 @router.delete("/grants/{grant_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -242,7 +230,7 @@ def revoke_grant(grant_id: uuid.UUID, user: CurrentUser, db: DbSession, storage:
 @router.get("/events/{event_id}/guest-activity")
 def guest_activity(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> dict:
     """Anonymous counters for the photographer: how the guest side is being used."""
-    event = load_event(db, user, event_id)
+    event = load_event(db, user, event_id, need="sharing.manage")
     now = datetime.now(UTC)
     sessions_total, searches = db.execute(
         select(func.count(), func.coalesce(func.sum(GuestSession.search_count), 0)).where(

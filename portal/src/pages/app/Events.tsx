@@ -1,212 +1,277 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router'
+import { useMemo, useState } from 'react'
+import { Link } from 'react-router'
 import { events } from '../../api/photographer'
+import type { EventItem } from '../../api/types'
 import {
   Alert,
   Badge,
   Button,
   Card,
-  Dialog,
+  ConfirmDialog,
   EmptyState,
   Icon,
+  Menu,
   PageHeader,
   PageSpinner,
   PermissionDenied,
   SelectField,
   TextField,
+  buttonClass,
+  useToast,
 } from '../../components/ui'
-import { formatBytes, formatDate } from '../../lib/format'
 import { useAccountUsage } from '../../lib/account'
+import { can as eventCan, dateRange, eventStatus, eventTypeLabel } from '../../lib/events'
+import type { EventStatus } from '../../lib/events'
+import { formatBytes, formatDate } from '../../lib/format'
 import { useActiveWorkspace } from '../../lib/workspace'
+import { EventCover, StatusBadge } from '../../features/events/EventBits'
 
-function NewEventDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const qc = useQueryClient()
-  const navigate = useNavigate()
-  const [name, setName] = useState('')
-  const [date, setDate] = useState('')
-  const create = useMutation({
-    mutationFn: () => events.create({ name: name.trim(), event_date: date || null }),
-    onSuccess: (ev) => {
-      qc.invalidateQueries({ queryKey: ['events'] })
-      onClose()
-      setName('')
-      setDate('')
-      navigate(`/app/events/${ev.id}`)
-    },
-  })
-  return (
-    <Dialog open={open} onClose={onClose} title="New event" size="sm">
-      <form
-        onSubmit={(e) => {
-          e.preventDefault()
-          create.mutate()
-        }}
-        className="space-y-4"
-      >
-        <TextField
-          label="Event name"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="Priya & Arjun’s wedding"
-          required
-          maxLength={200}
-          autoFocus
-        />
-        <TextField
-          label="Date (optional)"
-          type="date"
-          value={date}
-          onChange={(e) => setDate(e.target.value)}
-        />
-        <p className="text-sm text-muted">
-          Face matching starts switched off. You can turn it on later in the event’s settings.
-        </p>
-        {create.error && <Alert>{create.error.message}</Alert>}
-        <div className="flex justify-end gap-2">
-          <Button variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" loading={create.isPending} disabled={!name.trim()}>
-            Create event
-          </Button>
-        </div>
-      </form>
-    </Dialog>
-  )
-}
+type Sort = 'recent' | 'date-new' | 'date-old' | 'name'
+type View = 'grid' | 'list'
+const VIEW_KEY = 'afm.events.view'
+
+const activityOf = (e: EventItem) => e.last_activity_at ?? e.created_at
 
 export default function Events() {
   const { active, can } = useActiveWorkspace()
   const canWrite = can('events.write')
-  const [params] = useSearchParams()
-  const [creating, setCreating] = useState(params.get('new') === '1' && canWrite)
+  const qc = useQueryClient()
+  const toast = useToast()
   const list = useQuery({ queryKey: ['events'], queryFn: events.list })
   const usage = useAccountUsage()
   const [search, setSearch] = useState('')
-  const [state, setState] = useState('all')
-  const visible = list.data?.filter(
-    (ev) =>
-      (state === 'all' || ev.state === state) &&
-      ev.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()),
-  )
+  const [status, setStatus] = useState<'all' | EventStatus>('all')
+  const [sort, setSort] = useState<Sort>('recent')
+  const [view, setView] = useState<View>(() => {
+    try {
+      return localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'grid'
+    } catch {
+      return 'grid'
+    }
+  })
+  const [archiving, setArchiving] = useState<EventItem | null>(null)
+  const chooseView = (v: View) => {
+    setView(v)
+    try {
+      localStorage.setItem(VIEW_KEY, v)
+    } catch {
+      /* ignore */
+    }
+  }
+  const setState = useMutation({
+    mutationFn: ({ id, state }: { id: string; state: 'active' | 'archived' }) => events.patch(id, { state }),
+    onSuccess: (ev) => {
+      qc.invalidateQueries({ queryKey: ['events'] })
+      qc.invalidateQueries({ queryKey: ['dashboard'] })
+      qc.setQueryData(['event', ev.id], ev)
+      toast.show(ev.state === 'archived' ? `“${ev.name}” was archived.` : `“${ev.name}” was restored. It is not published until you share a link.`, 'success')
+      setArchiving(null)
+    },
+  })
+  const visible = useMemo(() => {
+    const q = search.trim().toLocaleLowerCase()
+    const rows = (list.data ?? []).filter(
+      (ev) =>
+        (status === 'all' || eventStatus(ev) === status) &&
+        [ev.name, ev.location, eventTypeLabel(ev.event_type)].some((f) => (f ?? '').toLocaleLowerCase().includes(q)),
+    )
+    const byDate = (a: EventItem, b: EventItem) => (a.event_date ?? '').localeCompare(b.event_date ?? '')
+    return [...rows].sort((a, b) =>
+      sort === 'name'
+        ? a.name.localeCompare(b.name)
+        : sort === 'date-new'
+          ? byDate(b, a) || a.name.localeCompare(b.name)
+          : sort === 'date-old'
+            ? // events without a date go last when sorting oldest first
+              (a.event_date ? 0 : 1) - (b.event_date ? 0 : 1) || byDate(a, b)
+            : activityOf(b).localeCompare(activityOf(a)),
+    )
+  }, [list.data, search, status, sort])
+  const total = list.data?.length ?? 0
+
+  const menu = (ev: EventItem) =>
+    eventCan(ev, 'event.edit') || canWrite ? (
+      <Menu label={`Actions for ${ev.name}`} trigger={<span>Actions</span>} align="end" className="event-card-menu">
+        {({ close }) => (
+          <div className="grid">
+            <Link to={`/app/events/${ev.id}/settings`} onClick={close} className="px-3 py-2 text-sm hover:bg-paper">
+              Edit details
+            </Link>
+            {canWrite && ev.state === 'active' && (
+              <button className="px-3 py-2 text-left text-sm hover:bg-paper" onClick={() => { close(); setArchiving(ev) }}>
+                Archive…
+              </button>
+            )}
+            {canWrite && ev.state === 'archived' && (
+              <button className="px-3 py-2 text-left text-sm hover:bg-paper" onClick={() => { close(); setState.mutate({ id: ev.id, state: 'active' }) }}>
+                Restore
+              </button>
+            )}
+          </div>
+        )}
+      </Menu>
+    ) : null
+
+  const meta = (ev: EventItem) =>
+    [eventTypeLabel(ev.event_type), dateRange(ev, formatDate) ?? 'Date to be confirmed', ev.location].filter(Boolean).join(' · ')
+
   return (
     <>
       <PageHeader
         title="Your events"
-        subtitle="Each event has its own photos, links and settings."
+        subtitle="Each event has its own photos, albums, team and links."
         actions={
           canWrite && (
-            <Button onClick={() => setCreating(true)} icon={<Icon name="plus" />}>
-              New event
-            </Button>
+            <Link to="/app/events/new" className={buttonClass('primary')}>
+              <Icon name="plus" /> New event
+            </Link>
           )
         }
       />
-      {active && !canWrite && (
-        <PermissionDenied title={`Events are not available to the ${active.role_label ?? active.role} role yet`}>
-          You are a member of {active.org_name}, but event access is not assigned to you. Assigning individual events
-          to collaborators and event organisers is planned for a later update, so until then only owners, admins and
-          photographers see events.
+      {active && !canWrite && list.data?.length === 0 && (
+        <PermissionDenied title="No events are assigned to you yet">
+          As a {active.role_label ?? active.role} in {active.org_name} you only see the events an owner or admin assigns to you.
+          When you are assigned, the event appears here and you are notified.
         </PermissionDenied>
       )}
-      {canWrite && (<>
-      <div className="workspace-metrics">
-        {[
-          ['Events', list.data?.length, 'grid'],
-          ['Photographs', list.data?.reduce((n, e) => n + e.asset_count, 0), 'photo'],
-          ['Active events', list.data?.filter((e) => e.state === 'active').length, 'folder'],
-          [
-            'Storage used',
-            usage.data ? formatBytes(usage.data.total_bytes) : usage.error ? 'Unavailable' : undefined,
-            'storage',
-          ],
-        ].map(([label, value, icon]) => (
-          <div className="metric" key={label}>
-            <span className="metric-icon">
-              <Icon name={icon as 'grid' | 'photo' | 'folder' | 'storage'} />
-            </span>
-            <span>
-              <small>{label}</small>
-              <strong>{value ?? '—'}</strong>
-            </span>
+      {canWrite && (
+        <div className="workspace-metrics">
+          {[
+            ['Events', list.data?.length, 'grid'],
+            ['Photographs', list.data?.reduce((n, e) => n + e.asset_count, 0), 'photo'],
+            ['Published', list.data?.filter((e) => eventStatus(e) === 'published').length, 'share'],
+            ['Storage used', usage.data ? formatBytes(usage.data.total_bytes) : usage.error ? 'Unavailable' : undefined, 'storage'],
+          ].map(([label, value, icon]) => (
+            <div className="metric" key={label}>
+              <span className="metric-icon">
+                <Icon name={icon as 'grid' | 'photo' | 'share' | 'storage'} />
+              </span>
+              <span>
+                <small>{label}</small>
+                <strong>{value ?? '—'}</strong>
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+      {total > 0 && (
+        <div className="events-toolbar">
+          <div className="collection-filters">
+            <TextField label="Search events" type="search" placeholder="Name, place or type…" value={search} onChange={(e) => setSearch(e.target.value)} />
+            <SelectField label="Status" value={status} onChange={(e) => setStatus(e.target.value as 'all' | EventStatus)}>
+              <option value="all">All events</option>
+              <option value="published">Published</option>
+              <option value="unpublished">Not published</option>
+              <option value="archived">Archived</option>
+            </SelectField>
+            <SelectField label="Sort by" value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
+              <option value="recent">Recent activity</option>
+              <option value="date-new">Event date, newest first</option>
+              <option value="date-old">Event date, oldest first</option>
+              <option value="name">Name</option>
+            </SelectField>
           </div>
-        ))}
-      </div>
-      <div className="collection-toolbar">
-        <div>
-          <h2>Your collections</h2>
-          <p>Every event, from first upload to final delivery.</p>
+          <div className="view-toggle" role="group" aria-label="Layout">
+            <button type="button" aria-pressed={view === 'grid'} onClick={() => chooseView('grid')}>
+              <Icon name="grid" /> Grid
+            </button>
+            <button type="button" aria-pressed={view === 'list'} onClick={() => chooseView('list')}>
+              <Icon name="menu" /> List
+            </button>
+          </div>
         </div>
-        <div className="collection-filters">
-          <TextField
-            label="Search events"
-            type="search"
-            placeholder="Find an event…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-          <SelectField label="Event status" value={state} onChange={(e) => setState(e.target.value)}>
-            <option value="all">All events</option>
-            <option value="active">Active events</option>
-            <option value="archived">Archived events</option>
-          </SelectField>
-        </div>
-      </div>
+      )}
       {list.isPending && <PageSpinner />}
       {list.error && <Alert>{list.error.message}</Alert>}
-      {list.data?.length === 0 && (
-        <EmptyState
-          title="No events yet"
-          action={<Button onClick={() => setCreating(true)}>Create your first event</Button>}
-        >
-          An event holds the photos you upload, the links you share with guests, and the face-matching
-          setting.
+      {setState.error && <Alert className="mb-4">{setState.error.message}</Alert>}
+      {canWrite && list.data?.length === 0 && (
+        <EmptyState title="No events yet" action={<Link to="/app/events/new" className={buttonClass('primary')}>Create your first event</Link>}>
+          An event holds the photos you upload, the albums, your team and the links you share with guests.
         </EmptyState>
       )}
-      {list.data && list.data.length > 0 && visible?.length === 0 && (
-        <EmptyState title="No matching events">Try another name or change the status filter.</EmptyState>
+      {total > 0 && visible.length === 0 && <EmptyState title="No matching events">Try another word or change the filters.</EmptyState>}
+      {view === 'grid' ? (
+        <ul className="event-grid grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+          {visible.map((ev) => (
+            <li key={ev.id} className="event-card-wrap">
+              {menu(ev)}
+              <Link to={`/app/events/${ev.id}`} className="block h-full rounded-2xl focus-visible:outline-offset-4">
+                <Card className="event-card h-full transition-shadow hover:shadow-md">
+                  <EventCover ev={ev} />
+                  <div className="flex items-start justify-between gap-2">
+                    <h2 className="font-display text-xl font-semibold leading-snug">{ev.name}</h2>
+                  </div>
+                  <p className="event-meta">{meta(ev)}</p>
+                  <div className="mt-4 flex flex-wrap items-center gap-2 text-sm">
+                    <StatusBadge ev={ev} />
+                    <Badge>
+                      {ev.asset_count} photo{ev.asset_count === 1 ? '' : 's'}
+                    </Badge>
+                    <Badge>
+                      {ev.album_count ?? 0} album{ev.album_count === 1 ? '' : 's'}
+                    </Badge>
+                  </div>
+                  <div className="event-card-footer">
+                    <span>Open event</span>
+                    <Icon name="arrow" />
+                  </div>
+                </Card>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <ul className="event-list">
+          {visible.map((ev) => (
+            <li key={ev.id} className="event-row">
+              <EventCover ev={ev} className="event-row-cover" />
+              <div className="min-w-0">
+                <h2 className="truncate">
+                  <Link to={`/app/events/${ev.id}`} className="hover:underline">
+                    {ev.name}
+                  </Link>
+                </h2>
+                <p className="event-meta truncate">{meta(ev)}</p>
+              </div>
+              <div className="event-row-actions">
+                <StatusBadge ev={ev} />
+                <Badge>{ev.asset_count} photos</Badge>
+                <Badge>{ev.album_count ?? 0} albums</Badge>
+                <span className="text-xs text-muted">Active {formatDate(activityOf(ev))}</span>
+                {canWrite && ev.state === 'active' && (
+                  <Button size="sm" variant="secondary" onClick={() => setArchiving(ev)}>
+                    Archive…
+                  </Button>
+                )}
+                {canWrite && ev.state === 'archived' && (
+                  <Button size="sm" variant="secondary" onClick={() => setState.mutate({ id: ev.id, state: 'active' })}>
+                    Restore
+                  </Button>
+                )}
+                {(eventCan(ev, 'event.edit') || canWrite) && (
+                  <Link to={`/app/events/${ev.id}/settings`} className={buttonClass('ghost', 'sm')}>
+                    Edit details
+                  </Link>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
       )}
-      <ul className="event-grid grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
-        {visible?.map((ev) => (
-          <li key={ev.id}>
-            <Link
-              to={`/app/events/${ev.id}`}
-              className="block h-full rounded-2xl focus-visible:outline-offset-4"
-            >
-              <Card className="event-card h-full transition-shadow hover:shadow-md">
-                <div className="event-card-art">
-                  <span>
-                    <Icon name="folder" />
-                  </span>
-                  <span className="event-card-date">
-                    {ev.event_date ? formatDate(ev.event_date) : 'Date to be confirmed'}
-                  </span>
-                </div>
-                <div className="flex items-start justify-between gap-2">
-                  <h2 className="font-display text-xl font-semibold leading-snug">{ev.name}</h2>
-                  {ev.state === 'archived' && <Badge tone="warn">Archived</Badge>}
-                </div>
-                <p className="mt-2 text-sm text-muted">Your event gallery</p>
-                <div className="mt-5 flex flex-wrap items-center gap-2 text-sm">
-                  <Badge>
-                    {ev.asset_count} photo{ev.asset_count === 1 ? '' : 's'}
-                  </Badge>
-                  <Badge tone={ev.face_search_enabled ? 'accent' : 'neutral'}>
-                    Face matching {ev.face_search_enabled ? 'on' : 'off'}
-                  </Badge>
-                </div>
-                <div className="event-card-footer">
-                  <span>Open event</span>
-                  <Icon name="arrow" />
-                </div>
-              </Card>
-            </Link>
-          </li>
-        ))}
-      </ul>
-      </>)}
-      <NewEventDialog open={creating} onClose={() => setCreating(false)} />
+      <ConfirmDialog
+        open={!!archiving}
+        onClose={() => setArchiving(null)}
+        title={`Archive “${archiving?.name ?? ''}”?`}
+        confirmLabel="Archive event"
+        busy={setState.isPending}
+        onConfirm={() => archiving && setState.mutate({ id: archiving.id, state: 'archived' })}
+      >
+        <p>
+          Guest links stop working, new uploads are switched off and this event’s face templates are deleted. Your photos
+          are kept, and you can restore the event at any time. Restoring does not publish it again.
+        </p>
+      </ConfirmDialog>
     </>
   )
 }

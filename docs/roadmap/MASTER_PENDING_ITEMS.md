@@ -25,7 +25,10 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive, 
 
 | ID | Item | Sev | Phase |
 |---|---|---|---|
-| P8-3 | **Event assignment for collaborators and event organisers.** They can join a workspace and see Home/Settings but no events (the Events page says so). Needs per-event membership and the permission checks on every event endpoint | Med | 09 |
+| P9-2 | **Live Groq verification**: confirm the account is on the Free plan, then one small synthetic request (two unplanned generic requests were already made, see the Phase 09 report) | Med | owner, now |
+| P9-3 | Activity log category "Team" does not yet include `event.assign/unassign/update` | Low | 14 |
+| P9-4 | No bulk assignment, per-event custom roles, time-limited assignment; assignment notices are in-app only | Low | 14 |
+| P9-5 | "Preview guest experience" is guidance only (a link secret cannot be shown again) | Low | 11 |
 | P8-4 | **Invitation e-mail delivery.** Invitations are links the inviter copies; nothing is sent. Needs an e-mail provider | Med | 14 |
 | P8-5 | In-app notifications only; no e-mail/WhatsApp, no digest, no push. Kinds today: team changes, quarantined/failed uploads | Med | 14 |
 | P8-6 | **Billing and plans.** Subscription page shows real usage and quota only; no plans, prices, invoices or payment | High for commercial | 22 |
@@ -49,14 +52,17 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive, 
 | P6-B16 | Quota policy beyond originals (derivatives, trash) | Low | 22 |
 | P6-B17/B23 | Egress/CPU/memory instrumentation; no run above 1000 files; one-machine benchmark | Med | 23 |
 | P6-B18 | Direct upload slower than classic POST on one machine | Med | 10 / 23 |
-| P6-B19 | Classic S3 upload writes a legacy key | Low | 10 |
-| P6-B20 | Two UI rows for one file share a server session (cancel cancels both) | Low | 10 |
-| P6-B21 | No tool to re-adopt orphan objects after restoring an older dump | Low | 23 |
 | P6-B29 | Existing photos keep legacy keys/`local` provider until `storage migrate` | Low | 23 |
 | P6-B10/B12/B13 | WebP/AVIF derivatives; provider composite checksums; fairness cap off by default | Low | later / 23 |
 | Phase-7 lint | 12 pre-existing ruff findings in Phase 6.x scripts/tests left alone | Low | any |
 
-## C. Closed in Phase 08
+## C. Closed in Phase 09
+
+- **P9-1** migration 0007 applied to `afm` after a verified backup (2026-12-15); API and worker restarted on Phase 9 code.
+- **P8-3** event assignment for collaborators and organisers: done and enforced server-side (see the Phase 09 report).
+- Status corrections from existing evidence (`PHASE_06_5_PENDING_ITEMS.md`, `PHASE_06_5_RECOVERY_REPORT.md`): **P6-B19** classic S3 uploads already use managed `v1/` keys (DONE in 6.5, `test_key_compat.py`); **P6-B20** duplicate-file rows already guarded (DONE in 6.5); **P6-B21** `afm storage adopt-orphans` already exists (DONE in 6.5; a live-provider run is still not done). They were listed as open here by mistake.
+
+## D. Closed in Phase 08
 
 - The synthetic walkthrough users, workspaces and event were deleted from `afm` on the owner's instruction (their audit rows remain; the audit log is append-only).
 - Persistent database migrated to **0005** (backup verified first) and then **0006**; `afm` now at head.

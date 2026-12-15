@@ -1,22 +1,42 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 import uuid
 from datetime import date, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field, StringConstraints
-from sqlalchemy import delete, func, select, update
+from pydantic import (
+    BaseModel,
+    EmailStr,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
+from sqlalchemy import and_, delete, func, or_, select, update
 
-from app import exports, jobs, tombstones, watermark
+from app import exports, jobs, permissions, tombstones, watermark
 from app.audit import audit
-from app.deps import OWNER_ONLY, WRITE_ROLES, ActiveWorkspace, CurrentUser, DbSession, load_event
+from app.deps import (
+    OWNER_ONLY,
+    WRITE_ROLES,
+    ActiveWorkspace,
+    CurrentUser,
+    DbSession,
+    event_role,
+    load_event,
+)
 from app.faces.registry import DEFAULT_EMBEDDER
 from app.models import (
     UPLOAD_ACTIVE_STATES,
+    AccessGrant,
+    Album,
+    AuditEvent,
     Event,
+    EventAssignment,
     ExportJob,
     FaceEmbedding,
     GuestMatch,
@@ -29,6 +49,7 @@ from app.models import (
 from app.storage import get_storage
 from app.storage.base import StorageAdapter, StorageError, export_key
 from app.storage.registry import resolve
+from app.team import event_assign as team_assign
 
 log = logging.getLogger("afm.events")
 
@@ -38,19 +59,64 @@ Storage = Annotated[StorageAdapter, Depends(get_storage)]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 
 
-class EventIn(BaseModel):
+EVENT_TYPES = (
+    "wedding",
+    "engagement",
+    "birthday",
+    "corporate",
+    "conference",
+    "sports",
+    "exhibition",
+    "graduation",
+)  # anything else is a custom type, stored as the text the photographer typed
+_PHONE = re.compile(r"^[0-9+()\-.\s]{5,25}$")
+
+
+def _text(max_len: int):
+    return Annotated[str, StringConstraints(strip_whitespace=True, max_length=max_len)]
+
+
+class EventDetails(BaseModel):
+    """Optional descriptive information. A blank string clears a field."""
+
+    event_type: _text(60) | None = None
+    end_date: date | None = None
+    location: _text(160) | None = None
+    description: _text(1500) | None = None
+    client_name: _text(120) | None = None
+    client_email: EmailStr | Literal[""] | None = None
+    client_phone: _text(25) | None = None
+    internal_notes: _text(2000) | None = None
+
+    @field_validator("client_phone")
+    @classmethod
+    def _phone(cls, v):
+        if v and not _PHONE.match(v):
+            raise ValueError("Enter a valid phone number")
+        return v
+
+
+class EventIn(EventDetails):
     name: Name
     event_date: date | None = None
-    org_id: uuid.UUID | None = None  # defaults to the caller's first organization
+    org_id: uuid.UUID | None = None  # defaults to the workspace the portal is showing
+    assign_user_ids: list[uuid.UUID] = Field(default_factory=list, max_length=50)
+
+    @model_validator(mode="after")
+    def _dates(self):
+        if self.end_date and self.event_date and self.end_date < self.event_date:
+            raise ValueError("The end date cannot be before the start date")
+        return self
 
 
-class EventPatch(BaseModel):
+class EventPatch(EventDetails):
     name: Name | None = None
     event_date: date | None = None
     state: str | None = Field(default=None, pattern="^(active|archived)$")
     face_search_enabled: bool | None = None
     # text stamped over the photos guests see (never over originals); null or blank = no watermark
     watermark_text: str | None = None
+    cover_asset_id: uuid.UUID | None = None  # null = remove the cover
 
 
 class EventDelete(BaseModel):
@@ -67,9 +133,174 @@ class EventOut(BaseModel):
     watermark_text: str | None = None
     created_at: datetime
     asset_count: int = 0
+    # Phase 9
+    event_type: str | None = None
+    end_date: date | None = None
+    location: str | None = None
+    description: str | None = None
+    client_name: str | None = None
+    client_email: str | None = None
+    client_phone: str | None = None
+    internal_notes: str | None = None
+    cover_asset_id: uuid.UUID | None = None
+    cover_url: str | None = None
+    album_count: int = 0
+    # published = active and reachable through at least one live guest link (derived, never stored)
+    published: bool = False
+    last_activity_at: datetime | None = None
+    my_role: str | None = None
+    access: list[str] = Field(
+        default_factory=list
+    )  # what the caller may do here (the server enforces it)
+
+
+_FULL_ACCESS = (
+    "event.view",
+    "event.edit",
+    "assets.read",
+    "assets.write",
+    "albums.write",
+    "sharing.manage",
+    "people.manage",
+    "exports",
+    "settings.manage",
+)
+
+
+def access_for(role: str | None) -> list[str]:
+    """Capabilities shown to the portal. Writers keep the workspace-wide policy; others get their scoped set."""
+    if role in WRITE_ROLES:
+        extra = []
+        if permissions.can(role, "team.manage"):
+            extra.append("team.manage")
+        if permissions.can(role, "activity.view"):
+            extra.append("activity.view")
+        if role in OWNER_ONLY:
+            extra.append("event.delete")
+        return [*_FULL_ACCESS, *extra]
+    return sorted(permissions.EVENT_CAPABILITIES.get(role or "", ()))
+
+
+def visible_events(user, active: uuid.UUID | None = None):
+    """Events the caller may see: every event of workspaces where they write, plus the events they are
+    assigned to as a collaborator or organiser."""
+    assigned = select(EventAssignment.event_id).where(EventAssignment.user_id == user.id)
+    q = (
+        select(Event, Membership.role)
+        .join(Membership, Membership.org_id == Event.org_id)
+        .where(
+            Membership.user_id == user.id,
+            or_(
+                Membership.role.in_(WRITE_ROLES),
+                and_(Membership.role.in_(permissions.EVENT_SCOPED_ROLES), Event.id.in_(assigned)),
+            ),
+        )
+    )
+    if active:
+        q = q.where(Event.org_id == active)
+    return q
+
+
+def _asset_count(db, event_id: uuid.UUID, *, include_trashed: bool = False) -> int:
+    """Photos in the event. The number shown to the photographer excludes photos in the trash (they have
+    their own count); the record kept when an event is deleted counts everything that was erased."""
+    q = select(func.count()).select_from(MediaAsset).where(MediaAsset.event_id == event_id)
+    if not include_trashed:
+        q = q.where(MediaAsset.deleted_at.is_(None))
+    return db.scalar(q) or 0
+
+
+def _live_grant_clause():
+    now = func.now()
+    return and_(
+        AccessGrant.revoked_at.is_(None),
+        or_(AccessGrant.expires_at.is_(None), AccessGrant.expires_at > now),
+    )
+
+
+def _enrich(db, rows: list[tuple[Event, str]]) -> list[EventOut]:
+    """Event rows -> API objects, with counts, publication state and cover resolved in a few queries."""
+    ids = [e.id for e, _ in rows]
+    if not ids:
+        return []
+    photos = dict(
+        db.execute(
+            select(MediaAsset.event_id, func.count())
+            .where(MediaAsset.event_id.in_(ids), MediaAsset.deleted_at.is_(None))
+            .group_by(MediaAsset.event_id)
+        ).all()
+    )
+    albums = dict(
+        db.execute(
+            select(Album.event_id, func.count())
+            .where(Album.event_id.in_(ids))
+            .group_by(Album.event_id)
+        ).all()
+    )
+    live = set(
+        db.scalars(
+            select(AccessGrant.event_id).where(AccessGrant.event_id.in_(ids), _live_grant_clause())
+        )
+    )
+    active_at = dict(
+        db.execute(
+            select(AuditEvent.event_id, func.max(AuditEvent.created_at))
+            .where(AuditEvent.event_id.in_(ids))
+            .group_by(AuditEvent.event_id)
+        ).all()
+    )
+    covers = {e.cover_asset_id for e, _ in rows if e.cover_asset_id}
+    cover_ok = (
+        set(
+            db.scalars(
+                select(MediaAsset.id).where(
+                    MediaAsset.id.in_(covers),
+                    MediaAsset.deleted_at.is_(None),
+                    MediaAsset.status != "quarantined",
+                )
+            )
+        )
+        if covers
+        else set()
+    )
+    out = []
+    for e, role in rows:
+        sees_client = role in WRITE_ROLES or role == "organizer"
+        out.append(
+            EventOut(
+                id=e.id,
+                org_id=e.org_id,
+                name=e.name,
+                event_date=e.event_date,
+                state=e.state,
+                face_search_enabled=e.face_search_enabled,
+                watermark_text=e.watermark_text,
+                created_at=e.created_at,
+                asset_count=photos.get(e.id, 0),
+                event_type=e.event_type,
+                end_date=e.end_date,
+                location=e.location,
+                description=e.description,
+                client_name=e.client_name if sees_client else None,
+                client_email=e.client_email if sees_client else None,
+                client_phone=e.client_phone if sees_client else None,
+                internal_notes=e.internal_notes if sees_client else None,
+                cover_asset_id=e.cover_asset_id if e.cover_asset_id in cover_ok else None,
+                cover_url=f"/api/assets/{e.cover_asset_id}/thumb"
+                if e.cover_asset_id in cover_ok
+                else None,
+                album_count=albums.get(e.id, 0),
+                published=e.state == "active" and e.id in live,
+                last_activity_at=active_at.get(e.id) or e.created_at,
+                my_role=role,
+                access=access_for(role),
+            )
+        )
+    return out
 
 
 def _out(event: Event, asset_count: int = 0) -> EventOut:
+    """Minimal shape (used where the caller is a writer and counts are not needed)."""
     return EventOut(
         id=event.id,
         org_id=event.org_id,
@@ -83,13 +314,42 @@ def _out(event: Event, asset_count: int = 0) -> EventOut:
     )
 
 
-def _asset_count(db, event_id: uuid.UUID, *, include_trashed: bool = False) -> int:
-    """Photos in the event. The number shown to the photographer excludes photos in the trash (they have
-    their own count); the record kept when an event is deleted counts everything that was erased."""
-    q = select(func.count()).select_from(MediaAsset).where(MediaAsset.event_id == event_id)
-    if not include_trashed:
-        q = q.where(MediaAsset.deleted_at.is_(None))
-    return db.scalar(q) or 0
+def _one(db, user, event: Event) -> EventOut:
+    role = event_role(db, user, event)
+    return _enrich(db, [(event, role)])[0]
+
+
+def _apply_details(event: Event, changes: dict) -> None:
+    for field in (
+        "event_type",
+        "location",
+        "description",
+        "client_name",
+        "client_email",
+        "client_phone",
+        "internal_notes",
+    ):
+        if field in changes:
+            value = changes[field]
+            setattr(event, field, (value.strip() or None) if isinstance(value, str) else value)
+    if "end_date" in changes:
+        event.end_date = changes["end_date"]
+
+
+def _check_assignee(db, org_id: uuid.UUID, user_id: uuid.UUID) -> Membership:
+    m = db.scalar(
+        select(Membership).where(Membership.org_id == org_id, Membership.user_id == user_id)
+    )
+    if m is None:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "That person is not in this workspace."
+        )
+    if m.role not in permissions.EVENT_ASSIGNABLE_ROLES:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "Owners and admins already have access to every event.",
+        )
+    return m
 
 
 @router.post("", response_model=EventOut, status_code=status.HTTP_201_CREATED)
@@ -104,8 +364,17 @@ def create_event(
     org_id = db.scalar(q.order_by(Membership.created_at).limit(1))
     if org_id is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Organization not found")
+    assignees = list(dict.fromkeys(body.assign_user_ids))
+    for uid in assignees:  # validate first: nothing is created when an assignee is not allowed
+        _check_assignee(db, org_id, uid)
     event = Event(
         name=body.name.strip(), event_date=body.event_date, org_id=org_id, created_by=user.id
+    )
+    _apply_details(
+        event,
+        body.model_dump(
+            exclude_unset=True, exclude={"name", "event_date", "org_id", "assign_user_ids"}
+        ),
     )
     db.add(event)
     db.flush()
@@ -118,35 +387,26 @@ def create_event(
         object_type="event",
         object_id=event.id,
     )
+    for uid in assignees:
+        team_assign(db, event, uid, user.id)
     db.commit()
-    return _out(event)
+    return _one(db, user, event)
 
 
 @router.get("", response_model=list[EventOut])
 def list_events(user: CurrentUser, db: DbSession, active: ActiveWorkspace) -> list[EventOut]:
-    counts = (
-        select(MediaAsset.event_id, func.count().label("n"))
-        .where(MediaAsset.deleted_at.is_(None))
-        .group_by(MediaAsset.event_id)
-        .subquery()
-    )
-    rows = (
-        select(Event, func.coalesce(counts.c.n, 0))
-        .join(Membership, Membership.org_id == Event.org_id)
-        .outerjoin(counts, counts.c.event_id == Event.id)
-        .where(Membership.user_id == user.id, Membership.role.in_(WRITE_ROLES))
-        .order_by(Event.created_at.desc())
-    )
-    if active:
-        rows = rows.where(Event.org_id == active)
-    rows = db.execute(rows).all()
-    return [_out(e, n) for e, n in rows]
+    rows = db.execute(visible_events(user, active).order_by(Event.created_at.desc())).all()
+    out = _enrich(db, [(e, r) for e, r in rows])
+    return out
 
 
 @router.get("/{event_id}", response_model=EventOut)
 def get_event(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> EventOut:
-    event = load_event(db, user, event_id)
-    return _out(event, _asset_count(db, event.id))
+    event = load_event(db, user, event_id, need="event.view")
+    return _one(db, user, event)
+
+
+_RESTRICTED = {"state", "watermark_text", "face_search_enabled"}
 
 
 @router.patch("/{event_id}", response_model=EventOut)
@@ -154,12 +414,31 @@ def update_event(
     event_id: uuid.UUID, body: EventPatch, user: CurrentUser, db: DbSession, storage: Storage
 ) -> EventOut:
     changes = body.model_dump(exclude_unset=True)
-    # Biometric switch is an owner decision; everything else any writer can edit.
+    # Biometric switch is an owner decision; archive/watermark need a workspace writer; plain details
+    # can also be edited by an assigned organiser (event.edit).
     needs_owner = "face_search_enabled" in changes
-    event = load_event(db, user, event_id, OWNER_ONLY if needs_owner else WRITE_ROLES)
+    restricted = bool(_RESTRICTED & changes.keys())
+    event = load_event(
+        db,
+        user,
+        event_id,
+        OWNER_ONLY if needs_owner else WRITE_ROLES,
+        need=None if restricted else "event.edit",
+    )
+    if "name" in changes and changes["name"] is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "The name cannot be empty")
     for field in ("name", "event_date"):
         if field in changes and changes[field] is not None:
             setattr(event, field, changes[field].strip() if field == "name" else changes[field])
+    if "event_date" in changes and changes["event_date"] is None:
+        event.event_date = None
+    _apply_details(event, changes)
+    if event.end_date and event.event_date and event.end_date < event.event_date:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "The end date cannot be before the start date"
+        )
+    if "cover_asset_id" in changes:
+        _set_cover(db, event, changes["cover_asset_id"])
     if "watermark_text" in changes:
         _set_watermark(db, event, changes["watermark_text"], user.id)
     leftovers: list[uuid.UUID] = []
@@ -167,9 +446,35 @@ def update_event(
         leftovers = _set_state(db, event, changes["state"], user.id)
     if changes.get("face_search_enabled") is not None:
         _set_face_search(db, event, changes["face_search_enabled"], user.id)
+    details = {k for k in changes if k not in _RESTRICTED}
+    if details:
+        audit(
+            db,
+            "event.update",
+            org_id=event.org_id,
+            event_id=event.id,
+            actor=user.id,
+            object_type="event",
+            object_id=event.id,
+            fields=sorted(details),  # names of the fields only, never their values
+        )
     db.commit()
     tombstones.run_and_commit(db, storage, leftovers)
-    return _out(event, _asset_count(db, event.id))
+    return _one(db, user, event)
+
+
+def _set_cover(db, event: Event, asset_id: uuid.UUID | None) -> None:
+    if asset_id is None:
+        event.cover_asset_id = None
+        return
+    asset = db.scalar(
+        select(MediaAsset).where(MediaAsset.id == asset_id, MediaAsset.event_id == event.id)
+    )
+    if asset is None or asset.deleted_at is not None or asset.status in ("quarantined", "failed"):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "Choose a photo from this event as the cover."
+        )
+    event.cover_asset_id = asset.id
 
 
 def _set_watermark(db, event: Event, raw: str | None, actor: uuid.UUID) -> None:
@@ -288,7 +593,7 @@ def _set_face_search(db, event: Event, enabled: bool, actor: uuid.UUID) -> None:
 @router.get("/{event_id}/processing")
 def processing_status(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> dict:
     """Counts for the photographer dashboard: how far along is processing?"""
-    event = load_event(db, user, event_id)
+    event = load_event(db, user, event_id, need="event.view")
     assets = dict(
         db.execute(
             select(MediaAsset.status, func.count())

@@ -17,13 +17,20 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from app import notifications, permissions
 from app.audit import audit
 from app.config import get_settings
-from app.models import Membership, Organization, User, WorkspaceInvitation
+from app.models import (
+    Event,
+    EventAssignment,
+    Membership,
+    Organization,
+    User,
+    WorkspaceInvitation,
+)
 from app.security import new_token
 
 
@@ -255,6 +262,11 @@ def remove_member(
         db.scalar(select(Organization.name).where(Organization.id == org_id)) or "the workspace"
     )
     removed = db.get(User, target_id)
+    db.execute(  # their per-event assignments go with the membership
+        delete(EventAssignment).where(
+            EventAssignment.org_id == org_id, EventAssignment.user_id == target_id
+        )
+    )
     db.delete(target)
     audit(
         db,
@@ -282,3 +294,71 @@ def member_count(db: Session, org_id: uuid.UUID) -> int:
         db.scalar(select(func.count()).select_from(Membership).where(Membership.org_id == org_id))
         or 0
     )
+
+
+# ---- per-event assignment (Phase 9) -------------------------------------------------------------
+def event_assign(db: Session, event: Event, user_id: uuid.UUID, actor: uuid.UUID) -> bool:
+    """Assign a workspace member to one event. Idempotent; True when a new assignment was made. The
+    caller has already checked that the person may be assigned and commits."""
+    exists = db.scalar(
+        select(EventAssignment.id).where(
+            EventAssignment.event_id == event.id, EventAssignment.user_id == user_id
+        )
+    )
+    if exists:
+        return False
+    db.add(
+        EventAssignment(org_id=event.org_id, event_id=event.id, user_id=user_id, assigned_by=actor)
+    )
+    audit(
+        db,
+        "event.assign",
+        org_id=event.org_id,
+        event_id=event.id,
+        actor=actor,
+        object_type="user",
+        object_id=user_id,
+    )
+    notifications.notify(
+        db,
+        event.org_id,
+        [user_id],
+        "team.assigned",
+        "You were assigned to an event",
+        body=event.name,
+        link=f"/app/events/{event.id}",
+        skip=actor,
+    )
+    return True
+
+
+def event_unassign(db: Session, event: Event, user_id: uuid.UUID, actor: uuid.UUID) -> bool:
+    """Remove the assignment. Access ends with the next request (it is checked every time)."""
+    row = db.scalar(
+        select(EventAssignment).where(
+            EventAssignment.event_id == event.id, EventAssignment.user_id == user_id
+        )
+    )
+    if row is None:
+        return False
+    db.delete(row)
+    audit(
+        db,
+        "event.unassign",
+        org_id=event.org_id,
+        event_id=event.id,
+        actor=actor,
+        object_type="user",
+        object_id=user_id,
+    )
+    notifications.notify(
+        db,
+        event.org_id,
+        [user_id],
+        "team.unassigned",
+        "You were removed from an event",
+        body=event.name,
+        link="/app",
+        skip=actor,
+    )
+    return True

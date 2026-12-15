@@ -21,7 +21,7 @@ describe('portal entry points', () => {
   it('sends a signed-in photographer from the bare address to the dashboard', async () => {
     mockFetch({ 'GET /api/auth/me': { body: me }, 'GET /api/events': { body: [] } })
     renderApp(<AppRoutes />, '/')
-    expect(await screen.findByRole('heading', { name: 'Welcome to your studio' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /^Welcome back, / })).toBeInTheDocument()
   })
 
   it('carries no marketing content on the sign-in and sign-up pages', async () => {

@@ -1,4 +1,4 @@
-# Session handoff (written 2026-12-15, end of Phase 08)
+# Session handoff (updated 2026-12-15, end of Phase 09 build; Phase 09 is NOT committed yet)
 
 Read this first if you are a new assistant session (or person) picking the project up. It is the shortest accurate picture of where the work stands. Details live in the files it links to.
 
@@ -17,7 +17,7 @@ Learning/portfolio first, commercial later. Repo `D:\qa_learning\Event_Photo_Pla
 ## 2. Where the work stands
 
 Phases 0-6.5 done earlier. **Phase 07** (security foundation, deletion/revocation register D8, PostgreSQL rate limits, malware-scan plumbing) and **Phase 08** (portal shell, accounts, workspaces, roles, team, invitations, onboarding, notifications, settings) are **committed and pushed**: `51ee93f` (Phase 7), `a71631f` (Phase 8).
-Local dev database `afm` is at migration **0006** (head). Reports: `docs/phases/PHASE_07_COMPLETION_REPORT.md`, `docs/phases/PHASE_08_COMPLETION_REPORT.md` (section 1 = the Phase 07 checkpoint). Central backlog: `docs/roadmap/MASTER_PENDING_ITEMS.md` (update it every phase; do not create new pending-item documents). Open owner decisions: `docs/OPEN_DECISIONS.md`.
+**Phase 09** (dashboard, event wizard/management, event control center, per-event assignment, optional Groq AI) is built in the working tree but **uncommitted**; read `docs/phases/PHASE_09_COMPLETION_REPORT.md` first. Local dev database `afm` is at migration **0007** (head), applied on 2026-12-15 after a verified backup (`backups/afm_20261215-162628_rev0006.dump`). Reports: `docs/phases/PHASE_07_COMPLETION_REPORT.md`, `docs/phases/PHASE_08_COMPLETION_REPORT.md` (section 1 = the Phase 07 checkpoint). Central backlog: `docs/roadmap/MASTER_PENDING_ITEMS.md` (update it every phase; do not create new pending-item documents). Open owner decisions: `docs/OPEN_DECISIONS.md`.
 **The owner's last instruction for the phase was: STOP AFTER PHASE 08. Phase 09 has not been started; wait for the owner's Phase 09 prompt.**
 
 Roadmap (owner's revised plan): Milestone A = 08 accounts/shell, 09 dashboard/events (includes **event assignment for collaborators/organisers**, which Phase 08 deliberately lacks), 10 Smart Photo Drive; B = 11 guest portal, 12 AI delivery (+D1 accuracy test), 13 QR Studio, 14 guest accounts/notifications (e-mail/WhatsApp); C = 15 premium galleries, 16 proofing, 17 invitations/RSVP, 18 analytics; D = 19 CRM, 20 desktop uploader/culling, 21 portfolio, 22 billing/admin; E = 23 full certification and production; 24 marketing website last. Full text: `docs/roadmap/MASTER_IMPLEMENTATION_ROADMAP.md`.

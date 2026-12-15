@@ -8,8 +8,8 @@ Roles
   owner         full control of the workspace (several owners are allowed; the last one is protected)
   admin         delegated studio administration (team, profile, events) - but never permanent deletion
   photographer  events, uploads, sharing
-  collaborator  restricted: belongs to the workspace, no event data until assigned (Phase 9)
-  organizer     scoped event coordination: same, assignment arrives with event management (Phase 9)
+  collaborator  restricted: belongs to the workspace, reaches only events assigned to them (Phase 9)
+  organizer     scoped event coordination: reaches only events assigned to them (Phase 9)
 
 Platform-wide administration is a different thing and belongs to Phase 22.
 """
@@ -57,6 +57,27 @@ MANAGEABLE: dict[str, tuple[str, ...]] = {  # roles an actor may change or remov
 WRITE_ROLES = CAPABILITIES["events.write"]
 OWNER_ONLY = CAPABILITIES["workspace.delete_data"]
 ACTIVITY_ROLES = CAPABILITIES["activity.view"]
+
+
+# Event-scoped access (Phase 9). Collaborators and organisers reach ONLY the events they are assigned
+# to, and only through these capabilities. Anything not listed here is denied to them. Owners, admins
+# and photographers keep workspace-wide access (the established policy), so assignment does not limit them.
+EVENT_SCOPED_ROLES = ("collaborator", "organizer")
+EVENT_CAPABILITIES: dict[str, frozenset[str]] = {
+    # works on the material: sees the event, views and uploads photos, organises albums and folders
+    "collaborator": frozenset({"event.view", "assets.read", "assets.write", "albums.write"}),
+    # coordinates: sees the event and photos, edits its details and client information, manages guest links
+    "organizer": frozenset({"event.view", "assets.read", "event.edit", "sharing.manage"}),
+}
+EVENT_ASSIGNABLE_ROLES = (
+    "photographer",
+    "collaborator",
+    "organizer",
+)  # owners/admins are always in
+
+
+def event_can(role: str | None, capability: str) -> bool:
+    return role is not None and capability in EVENT_CAPABILITIES.get(role, frozenset())
 
 
 def can(role: str | None, capability: str) -> bool:

@@ -1,9 +1,11 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useNavigate, useOutletContext } from 'react-router'
-import { events } from '../../api/photographer'
+import { assets, events } from '../../api/photographer'
 import type { EventItem } from '../../api/types'
-import { Alert, Badge, Button, Card, ConfirmDialog, Dialog, TextField, useToast } from '../../components/ui'
+import { DescriptionAssist } from '../../features/ai/AiAssist'
+import { CUSTOM_TYPE, EVENT_TYPES, can } from '../../lib/events'
+import { Alert, Badge, Button, Card, ConfirmDialog, Dialog, SelectField, TextAreaField, TextField, useToast } from '../../components/ui'
 import { useMe } from '../../lib/session'
 import { pendingCount, useProcessing } from './queries'
 
@@ -12,9 +14,8 @@ export default function EventSettings() {
   const qc = useQueryClient()
   const toast = useToast()
   const me = useMe()
+  const writer = can(event, 'settings.manage')
   const isOwner = me.data?.memberships.some((m) => m.org_id === event.org_id && m.role === 'owner') ?? false
-  const [name, setName] = useState(event.name)
-  const [date, setDate] = useState(event.event_date ?? '')
   const [confirmFace, setConfirmFace] = useState<'on' | 'off' | null>(null)
   const [confirmArchive, setConfirmArchive] = useState(false)
 
@@ -32,41 +33,13 @@ export default function EventSettings() {
   })
   const p = useProcessing(event.id).data
 
-  const dirty = name.trim() !== event.name || (date || null) !== event.event_date
   return (
     <div className="grid max-w-3xl gap-6">
-      <Card>
-        <h2 className="font-display text-xl font-semibold">Event details</h2>
-        <form
-          className="mt-4 grid gap-4 sm:grid-cols-2"
-          onSubmit={(e) => {
-            e.preventDefault()
-            patch.mutate(
-              { name: name.trim(), event_date: date || null },
-              { onSuccess: () => toast.show('Saved.', 'success') },
-            )
-          }}
-        >
-          <TextField
-            label="Event name"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            maxLength={200}
-            required
-          />
-          <TextField label="Date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-          <div className="sm:col-span-2">
-            <Button
-              type="submit"
-              loading={patch.isPending && !confirmFace && !confirmArchive}
-              disabled={!dirty || !name.trim()}
-            >
-              Save changes
-            </Button>
-          </div>
-        </form>
-      </Card>
+      <DetailsCard event={event} />
+      {can(event, 'event.edit') && <CoverCard event={event} />}
 
+      {writer && (
+        <>
       <WatermarkCard event={event} />
 
       <Card>
@@ -151,6 +124,8 @@ export default function EventSettings() {
       </Card>
 
       {isOwner && <DeleteEventCard event={event} />}
+        </>
+      )}
 
       <ConfirmDialog
         open={confirmFace !== null}
@@ -339,5 +314,148 @@ function DeleteForm({ event, onClose }: { event: EventItem; onClose: () => void 
         </Button>
       </div>
     </form>
+  )
+}
+
+/** Everything about the event that is not a switch: name, type, dates, place, description, client, notes. */
+function DetailsCard({ event }: { event: EventItem }) {
+  const qc = useQueryClient()
+  const toast = useToast()
+  const editable = can(event, 'event.edit')
+  const preset = EVENT_TYPES.some((t) => t.value === event.event_type)
+  const initial = () => ({
+    name: event.name,
+    typeChoice: event.event_type ? (preset ? event.event_type : CUSTOM_TYPE) : '',
+    customType: event.event_type && !preset ? event.event_type : '',
+    date: event.event_date ?? '',
+    endDate: event.end_date ?? '',
+    location: event.location ?? '',
+    description: event.description ?? '',
+    clientName: event.client_name ?? '',
+    clientEmail: event.client_email ?? '',
+    clientPhone: event.client_phone ?? '',
+    notes: event.internal_notes ?? '',
+  })
+  const [f, setF] = useState(initial)
+  const set = (k: keyof ReturnType<typeof initial>) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value })
+  const eventType = f.typeChoice === CUSTOM_TYPE ? f.customType.trim() : f.typeChoice
+  const body = {
+    name: f.name.trim(),
+    event_type: eventType,
+    event_date: f.date || null,
+    end_date: f.endDate || null,
+    location: f.location.trim(),
+    description: f.description.trim(),
+    client_name: f.clientName.trim(),
+    client_email: f.clientEmail.trim(),
+    client_phone: f.clientPhone.trim(),
+    internal_notes: f.notes.trim(),
+  }
+  const dirty = JSON.stringify(f) !== JSON.stringify(initial())
+  const dateError = f.endDate && f.date && f.endDate < f.date ? 'The end date cannot be before the start date.' : null
+  const save = useMutation({
+    mutationFn: () => events.patch(event.id, body),
+    onSuccess: (ev) => {
+      qc.setQueryData(['event', event.id], ev)
+      qc.invalidateQueries({ queryKey: ['events'] })
+      qc.invalidateQueries({ queryKey: ['dashboard'] })
+      toast.show('Saved.', 'success')
+    },
+  })
+  return (
+    <Card>
+      <h2 className="font-display text-xl font-semibold">Event details</h2>
+      {!editable && <p className="mt-1 text-sm text-muted">You can view these details but not change them.</p>}
+      <form
+        className="mt-4 grid gap-4 sm:grid-cols-2"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (editable) save.mutate()
+        }}
+      >
+        <fieldset disabled={!editable} className="contents">
+          <TextField className="sm:col-span-2" label="Event name" value={f.name} onChange={set('name')} maxLength={200} required />
+          <SelectField label="Event type" value={f.typeChoice} onChange={set('typeChoice')}>
+            <option value="">Not set</option>
+            {EVENT_TYPES.map((t) => (
+              <option key={t.value} value={t.value}>
+                {t.label}
+              </option>
+            ))}
+            <option value={CUSTOM_TYPE}>Custom…</option>
+          </SelectField>
+          {f.typeChoice === CUSTOM_TYPE ? (
+            <TextField label="Custom type" value={f.customType} onChange={set('customType')} maxLength={60} />
+          ) : (
+            <TextField label="Location" value={f.location} onChange={set('location')} maxLength={160} />
+          )}
+          {f.typeChoice === CUSTOM_TYPE && <TextField className="sm:col-span-2" label="Location" value={f.location} onChange={set('location')} maxLength={160} />}
+          <TextField label="Date" type="date" value={f.date} onChange={set('date')} />
+          <TextField label="End date (several days)" type="date" value={f.endDate} min={f.date || undefined} onChange={set('endDate')} error={dateError} />
+          <div className="grid gap-3 sm:col-span-2">
+            <TextAreaField label="Description" value={f.description} onChange={set('description')} maxLength={1500} rows={3} />
+            {editable && <DescriptionAssist eventType={eventType} place={f.location} onUse={(t) => setF({ ...f, description: t })} />}
+          </div>
+          <h3 className="sm:col-span-2 text-sm font-semibold">Client and notes (your team only, never shown to guests)</h3>
+          <TextField label="Client or organiser name" value={f.clientName} onChange={set('clientName')} maxLength={120} />
+          <TextField label="Contact email" type="email" value={f.clientEmail} onChange={set('clientEmail')} maxLength={254} />
+          <TextField label="Contact phone" type="tel" value={f.clientPhone} onChange={set('clientPhone')} maxLength={25} />
+          <TextAreaField className="sm:col-span-2" label="Internal notes" value={f.notes} onChange={set('notes')} maxLength={2000} rows={3} />
+        </fieldset>
+        {save.error && <Alert className="sm:col-span-2">{save.error.message}</Alert>}
+        {editable && (
+          <div className="sm:col-span-2">
+            <Button type="submit" loading={save.isPending} disabled={!dirty || !f.name.trim() || !!dateError}>
+              Save changes
+            </Button>
+          </div>
+        )}
+      </form>
+    </Card>
+  )
+}
+
+/** Pick the cover from this event's own ready photos. */
+function CoverCard({ event }: { event: EventItem }) {
+  const qc = useQueryClient()
+  const toast = useToast()
+  const photos = useQuery({
+    queryKey: ['assets', event.id, 'cover-choices'],
+    queryFn: () => assets.page(event.id, { status: 'ready' }, 0, 24),
+  })
+  const set = useMutation({
+    mutationFn: (id: string | null) => events.patch(event.id, { cover_asset_id: id }),
+    onSuccess: (ev) => {
+      qc.setQueryData(['event', event.id], ev)
+      qc.invalidateQueries({ queryKey: ['events'] })
+      qc.invalidateQueries({ queryKey: ['dashboard'] })
+      toast.show(ev.cover_asset_id ? 'Cover photograph set.' : 'Cover photograph removed.', 'success')
+    },
+  })
+  return (
+    <Card>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="font-display text-xl font-semibold">Cover photograph</h2>
+          <p className="mt-1 text-[15px] text-muted">Shown on event cards and the dashboard. Choose one of this event’s photos.</p>
+        </div>
+        {event.cover_asset_id && (
+          <Button variant="secondary" size="sm" loading={set.isPending} onClick={() => set.mutate(null)}>
+            Remove cover
+          </Button>
+        )}
+      </div>
+      {photos.data?.items.length === 0 && <p className="mt-3 text-sm text-muted">Upload photos first, then choose one here.</p>}
+      {set.error && <Alert className="mt-3">{set.error.message}</Alert>}
+      <ul className="cover-grid">
+        {photos.data?.items.map((a) => (
+          <li key={a.id}>
+            <button type="button" aria-pressed={event.cover_asset_id === a.id} aria-label={`Use ${a.original_filename} as the cover`} onClick={() => set.mutate(a.id)}>
+              <img src={a.thumb_url} alt="" loading="lazy" />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </Card>
   )
 }

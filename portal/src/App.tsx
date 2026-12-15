@@ -13,6 +13,11 @@ import EventPhotos from './pages/app/EventPhotos'
 import EventTrash from './pages/app/EventTrash'
 import EventSettings from './pages/app/EventSettings'
 import EventSharing from './pages/app/EventSharing'
+import EventActivity from './pages/app/EventActivity'
+import EventOverview from './pages/app/EventOverview'
+import EventProcessing from './pages/app/EventProcessing'
+import EventTeamPage from './pages/app/EventTeam'
+import NewEvent from './pages/app/NewEvent'
 import Events from './pages/app/Events'
 import Activity from './pages/app/Activity'
 import { NotificationSettings, PrivacySettings, Profile, Security, SettingsLayout, WorkspacesTab } from './pages/app/Account'
@@ -69,6 +74,7 @@ export function AppRoutes() {
       >
         <Route index element={<Home />} />
         <Route path="events" element={<Events />} />
+        <Route path="events/new" element={<NewEvent />} />
         <Route path="team" element={<Team />} />
         <Route path="brand" element={<Brand />} />
         <Route path="subscription" element={<Subscription />} />
@@ -85,7 +91,11 @@ export function AppRoutes() {
         <Route path="account/*" element={<Navigate to="/app/settings" replace />} />
         <Route path="storage" element={<Storage />} />
         <Route path="events/:eventId" element={<EventLayout />}>
-          <Route index element={<EventPhotos />} />
+          <Route index element={<EventOverview />} />
+          <Route path="photos" element={<EventPhotos />} />
+          <Route path="processing" element={<EventProcessing />} />
+          <Route path="team" element={<EventTeamPage />} />
+          <Route path="activity" element={<EventActivity />} />
           <Route path="albums" element={<EventAlbums />} />
           <Route path="people" element={<EventPeople />} />
           <Route path="sharing" element={<EventSharing />} />

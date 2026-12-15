@@ -1,32 +1,45 @@
 import { Link, NavLink, Outlet, useParams } from 'react-router'
-import { Alert, Badge, Icon, PageSpinner, buttonClass } from '../../components/ui'
+import { Alert, Icon, PageSpinner, buttonClass } from '../../components/ui'
+import type { IconName } from '../../components/ui'
+import { StatusBadge } from '../../features/events/EventBits'
+import { can, dateRange, eventTypeLabel } from '../../lib/events'
 import { cn, formatDate } from '../../lib/format'
 import { useEvent, useTrashCount } from './queries'
 
-const tabs = [
-  { to: '', label: 'Photos', end: true },
-  { to: 'albums', label: 'Albums' },
-  { to: 'people', label: 'People' },
-  { to: 'sharing', label: 'Sharing' },
-  { to: 'trash', label: 'Trash' },
-  { to: 'settings', label: 'Settings' },
+type Item = { to: string; label: string; icon: IconName; needs?: string; end?: boolean }
+
+/** The event control center: one workspace per event. What shows follows what the server lets this person do. */
+const ITEMS: Item[] = [
+  { to: '', label: 'Overview', icon: 'home', end: true },
+  { to: 'photos', label: 'Photo Drive', icon: 'photo', needs: 'assets.read' },
+  { to: 'processing', label: 'Processing', icon: 'activity', needs: 'assets.read' },
+  { to: 'people', label: 'AI Delivery', icon: 'user', needs: 'people.manage' },
+  { to: 'albums', label: 'Albums', icon: 'folder', needs: 'assets.read' },
+  { to: 'sharing', label: 'Sharing', icon: 'qr', needs: 'sharing.manage' },
+  { to: 'team', label: 'Team & Clients', icon: 'users', needs: 'event.view' },
+  { to: 'activity', label: 'Activity', icon: 'clock', needs: 'activity.view' },
+  { to: 'trash', label: 'Trash', icon: 'trash', needs: 'settings.manage' },
+  { to: 'settings', label: 'Settings', icon: 'settings', needs: 'event.edit' },
 ]
 
 export default function EventLayout() {
   const { eventId = '' } = useParams()
   const event = useEvent(eventId)
-  const trashCount = useTrashCount(eventId).data ?? 0
+  const writer = can(event.data ?? {}, 'settings.manage')
+  const trashCount = useTrashCount(writer ? eventId : '').data ?? 0
   if (event.isPending) return <PageSpinner />
   if (event.error || !event.data)
     return (
       <div className="space-y-4">
-        <Alert>We couldn’t open that event. It may not exist, or it belongs to another account.</Alert>
+        <Alert>We couldn’t open that event. It may not exist, or you are not assigned to it.</Alert>
         <Link to="/app/events" className="text-brand-700 underline">
           Back to your events
         </Link>
       </div>
     )
   const ev = event.data
+  const items = ITEMS.filter((i) => !i.needs || can(ev, i.needs))
+  const range = dateRange(ev, formatDate)
   return (
     <>
       <nav aria-label="Breadcrumb" className="event-breadcrumb mb-2 text-sm text-muted">
@@ -40,56 +53,40 @@ export default function EventLayout() {
           <Icon name="photo" />
         </span>
         <div className="event-heading-copy">
-          <p className="section-eyebrow">EVENT GALLERY</p>
+          <p className="section-eyebrow">EVENT CONTROL CENTER</p>
           <h1 className="font-display text-3xl font-semibold tracking-tight">{ev.name}</h1>
           <div className="event-heading-meta">
-            {ev.event_date && <span className="text-muted">{formatDate(ev.event_date)}</span>}
+            {eventTypeLabel(ev.event_type) && <span>{eventTypeLabel(ev.event_type)}</span>}
+            {range && <span className="text-muted">{range}</span>}
+            {ev.location && <span className="text-muted">{ev.location}</span>}
             <span>{ev.asset_count} photos</span>
-            {ev.state === 'archived' && <Badge tone="warn">Archived</Badge>}
-            <Badge tone={ev.face_search_enabled ? 'accent' : 'neutral'}>
-              Face matching {ev.face_search_enabled ? 'on' : 'off'}
-            </Badge>
+            <StatusBadge ev={ev} />
           </div>
         </div>
-        <Link to="sharing" className={buttonClass('primary', 'md', 'event-share-action')}>
-          <Icon name="share" />
-          Share gallery
-        </Link>
+        {can(ev, 'sharing.manage') && ev.state === 'active' && (
+          <Link to="sharing" className={buttonClass('primary', 'md', 'event-share-action')}>
+            <Icon name="share" />
+            Share gallery
+          </Link>
+        )}
       </div>
-      <nav aria-label="Event sections" className="section-tabs event-tabs">
-        {tabs.map((t) => (
-          <NavLink
-            key={t.label}
-            to={t.to}
-            end={t.end}
-            className={({ isActive }) => cn('whitespace-nowrap', isActive && 'is-active')}
-          >
-            <Icon
-              name={
-                t.label === 'Photos'
-                  ? 'photo'
-                  : t.label === 'Albums'
-                    ? 'folder'
-                    : t.label === 'People'
-                      ? 'user'
-                      : t.label === 'Sharing'
-                        ? 'qr'
-                        : t.label === 'Trash'
-                          ? 'trash'
-                          : 'settings'
-              }
-            />
-            {t.label}
-            {t.label === 'Trash' && trashCount > 0 && (
-              <span className="ml-1 rounded-full bg-line px-1.5 text-xs" aria-label={`${trashCount} in the trash`}>
-                {trashCount}
-              </span>
-            )}
-          </NavLink>
-        ))}
-      </nav>
-      <div className="event-content">
-        <Outlet context={{ event: ev }} />
+      <div className="control-center">
+        <nav aria-label="Event sections" className="control-nav">
+          {items.map((t) => (
+            <NavLink key={t.label} to={t.to} end={t.end} className={({ isActive }) => cn(isActive && 'is-active')}>
+              <Icon name={t.icon} />
+              {t.label}
+              {t.label === 'Trash' && trashCount > 0 && (
+                <span className="ml-auto rounded-full bg-line px-1.5 text-xs" aria-label={`${trashCount} in the trash`}>
+                  {trashCount}
+                </span>
+              )}
+            </NavLink>
+          ))}
+        </nav>
+        <div className="control-body event-content">
+          <Outlet context={{ event: ev }} />
+        </div>
       </div>
     </>
   )

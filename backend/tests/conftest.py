@@ -102,6 +102,17 @@ def _clean_db(request):
     yield
 
 
+@pytest.fixture(autouse=True)
+def _never_call_the_ai_provider(monkeypatch):
+    """The suite must never spend real provider quota, even when a key is configured locally."""
+    from app import ai
+
+    def refuse(*_a, **_k):
+        raise AssertionError("a test reached the real AI provider; patch app.ai._post")
+
+    monkeypatch.setattr(ai, "_post", refuse)
+
+
 @pytest.fixture
 def storage(tmp_path) -> LocalDiskStorage:
     return LocalDiskStorage(tmp_path / "storage")

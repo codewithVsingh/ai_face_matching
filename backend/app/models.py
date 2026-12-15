@@ -222,6 +222,21 @@ class Event(Base):
         sa.ForeignKey("app_user.id", ondelete="SET NULL")
     )
     created_at: Mapped[datetime] = created()
+    # Phase 9: descriptive details, all optional. Whether an event is "published" is NOT stored: it is
+    # derived from having a live guest link, so no existing private event can become public by accident.
+    event_type: Mapped[str | None] = mapped_column(sa.Text)
+    end_date: Mapped[date | None] = mapped_column(sa.Date)
+    location: Mapped[str | None] = mapped_column(sa.Text)
+    description: Mapped[str | None] = mapped_column(sa.Text)
+    client_name: Mapped[str | None] = mapped_column(sa.Text)
+    client_email: Mapped[str | None] = mapped_column(sa.Text)
+    client_phone: Mapped[str | None] = mapped_column(sa.Text)
+    internal_notes: Mapped[str | None] = mapped_column(sa.Text)
+    cover_asset_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey(
+            "media_asset.id", ondelete="SET NULL", use_alter=True, name="fk_event_cover_asset"
+        )
+    )
     __table_args__ = (
         UniqueConstraint("id", "org_id", name="uq_event_id_org_id"),  # target for composite FKs
         CheckConstraint(_in("state", ("active", "archived")), name="state_valid"),
@@ -231,6 +246,49 @@ class Event(Base):
         ),
         CheckConstraint("length(trim(name)) > 0", name="name_not_blank"),
         Index("ix_event_org_id", "org_id"),
+    )
+
+
+class EventAssignment(Base):
+    """Phase 9: a workspace member who is assigned to one event. For collaborators and organisers this
+    is what grants access at all; removing the row ends it on the next request."""
+
+    __tablename__ = "event_assignment"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    event_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    user_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("app_user.id", ondelete="CASCADE"))
+    assigned_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("app_user.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = created()
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["event_id", "org_id"], ["event.id", "event.org_id"], ondelete="CASCADE"
+        ),
+        UniqueConstraint("event_id", "user_id", name="uq_event_assignment_event_user"),
+        Index("ix_event_assignment_user_id", "user_id"),
+    )
+
+
+class AiUsage(Base):
+    """One row per AI request attempt: the budget ledger. Holds no prompt or output text."""
+
+    __tablename__ = "ai_usage"
+    id: Mapped[int] = mapped_column(sa.BigInteger, sa.Identity(), primary_key=True)
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("organization.id", ondelete="CASCADE"))
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("app_user.id", ondelete="SET NULL")
+    )
+    tool: Mapped[str] = mapped_column(sa.Text)
+    model: Mapped[str] = mapped_column(sa.Text)
+    status: Mapped[str] = mapped_column(sa.Text)  # reserved|ok|rate_limited|timeout|error|invalid
+    prompt_tokens: Mapped[int] = mapped_column(sa.Integer, server_default=text("0"))
+    completion_tokens: Mapped[int] = mapped_column(sa.Integer, server_default=text("0"))
+    created_at: Mapped[datetime] = created()
+    __table_args__ = (
+        Index("ix_ai_usage_created_at", "created_at"),
+        Index("ix_ai_usage_org_id_created_at", "org_id", "created_at"),
     )
 
 

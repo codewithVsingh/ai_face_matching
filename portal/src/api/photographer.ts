@@ -10,7 +10,13 @@ import type {
   UploadSessionInfo,
   Deletion,
   DownloadQuality,
+  AiAlbums,
+  AiDescription,
+  AiStatus,
+  DashboardData,
+  EventDetailsInput,
   EventItem,
+  EventTeam,
   ExportItem,
   Folder,
   Grant,
@@ -57,16 +63,35 @@ export const account = { usage: () => api<AccountUsage>('/api/account/usage') }
 export const events = {
   list: () => api<EventItem[]>('/api/events'),
   get: (id: string) => api<EventItem>(`/api/events/${id}`),
-  create: (b: { name: string; event_date?: string | null }) =>
+  create: (b: { name: string; event_date?: string | null; assign_user_ids?: string[] } & EventDetailsInput) =>
     api<EventItem>('/api/events', { method: 'POST', json: b }),
   patch: (
     id: string,
-    b: Partial<Pick<EventItem, 'name' | 'event_date' | 'state' | 'face_search_enabled' | 'watermark_text'>>,
+    b: Partial<Pick<EventItem, 'name' | 'event_date' | 'state' | 'face_search_enabled' | 'watermark_text'>> &
+      EventDetailsInput & { cover_asset_id?: string | null },
   ) => api<EventItem>(`/api/events/${id}`, { method: 'PATCH', json: b }),
   /** Delete for good: needs an archived event and its exact name. */
   remove: (id: string, confirmName: string) =>
     api(`/api/events/${id}/delete`, { method: 'POST', json: { confirm_name: confirmName } }),
   processing: (id: string) => api<Processing>(`/api/events/${id}/processing`),
+}
+
+export const dashboardApi = { get: () => api<DashboardData>('/api/dashboard') }
+
+export const eventTeam = {
+  get: (eventId: string) => api<EventTeam>(`/api/events/${eventId}/team`),
+  assign: (eventId: string, userId: string) =>
+    api(`/api/events/${eventId}/team`, { method: 'POST', json: { user_id: userId } }),
+  unassign: (eventId: string, userId: string) => api(`/api/events/${eventId}/team/${userId}`, { method: 'DELETE' }),
+}
+
+/** Optional writing helpers. They only ever return text to review: nothing is saved or created by them. */
+export const aiApi = {
+  status: () => api<AiStatus>('/api/ai/status'),
+  description: (b: { event_type: string; place?: string; style?: string; keywords?: string; tone?: string }) =>
+    api<AiDescription>('/api/ai/event-description', { method: 'POST', json: b }),
+  albums: (b: { event_type: string; style?: string }) =>
+    api<AiAlbums>('/api/ai/album-suggestions', { method: 'POST', json: b }),
 }
 
 export const albums = {
@@ -105,6 +130,12 @@ export const assets = {
   trash: (id: string) => api<Asset>(`/api/assets/${id}/trash`, { method: 'POST' }),
   restore: (id: string) => api<Asset>(`/api/assets/${id}/restore`, { method: 'POST' }),
   retry: (id: string) => api<Asset>(`/api/assets/${id}/retry`, { method: 'POST' }),
+  /** One photo through the classic upload (used for the cover chosen while creating an event). */
+  upload: (eventId: string, file: File) => {
+    const form = new FormData()
+    form.append('file', file)
+    return api<Asset>(`/api/events/${eventId}/assets`, { method: 'POST', body: form })
+  },
 }
 
 /** Direct uploads still in flight (how the page offers to continue them after a reload). */

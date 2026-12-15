@@ -1,10 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
-import { activityApi, events } from '../../api/photographer'
-import { Badge, Card, Icon, PageHeader, PermissionDenied, SectionHeading, Skeleton } from '../../components/ui'
+import { activityApi, dashboardApi } from '../../api/photographer'
+import { Alert, Card, Icon, PageHeader, PermissionDenied, SectionHeading, Skeleton } from '../../components/ui'
 import type { IconName } from '../../components/ui'
 import { describeActivity } from '../../lib/activity'
-import { formatDate, formatDateTime } from '../../lib/format'
+import { useAccountUsage } from '../../lib/account'
+import { dateRange, eventTypeLabel } from '../../lib/events'
+import { formatBytes, formatDate, formatDateTime } from '../../lib/format'
+import { StatusBadge } from '../../features/events/EventBits'
 import { useActiveWorkspace, useWorkspaceProfile } from '../../lib/workspace'
 
 function QuickAction({ to, icon, title, hint }: { to: string; icon: IconName; title: string; hint: string }) {
@@ -23,7 +26,10 @@ export default function Home() {
   const { me, active, can } = useActiveWorkspace()
   const profile = useWorkspaceProfile()
   const canWrite = can('events.write')
-  const list = useQuery({ queryKey: ['events'], queryFn: events.list, enabled: canWrite })
+  const dash = useQuery({ queryKey: ['dashboard'], queryFn: dashboardApi.get })
+  const usage = useAccountUsage()
+  const d = dash.data
+  const used = usage.data?.organizations.find((o) => o.org_id === active?.org_id)
   const log = useQuery({
     queryKey: ['activity', 'home'],
     queryFn: () => activityApi.list({}),
@@ -33,8 +39,8 @@ export default function Home() {
   return (
     <>
       <PageHeader
-        title="Welcome to your studio"
-        subtitle={active ? `${first ? `${first}, you are` : 'You are'} working in ${active.org_name} as ${active.role_label ?? active.role}.` : undefined}
+        title={first ? `Welcome back, ${first}` : 'Welcome back'}
+        subtitle={active ? `You are working in ${active.org_name} as ${active.role_label ?? active.role}.` : undefined}
       />
 
       {can('workspace.manage') && profile.data && profile.data.completeness < 100 && (
@@ -67,8 +73,15 @@ export default function Home() {
 
       <section aria-label="Quick actions" className="mb-8">
         <div className="quick-actions">
-          {canWrite && <QuickAction to="/app/events?new=1" icon="plus" title="Create event" hint="Start a new gallery" />}
-          {canWrite && <QuickAction to="/app/events" icon="upload" title="Upload photos" hint="Open an event to add photos" />}
+          {canWrite && <QuickAction to="/app/events/new" icon="plus" title="Create event" hint="Start a new gallery" />}
+          {canWrite && (
+            <QuickAction
+              to={d?.recent_events.find((e) => e.state === 'active') ? `/app/events/${d.recent_events.find((e) => e.state === 'active')!.id}/photos` : '/app/events'}
+              icon="upload"
+              title="Upload photos"
+              hint={d?.recent_events.find((e) => e.state === 'active') ? `To ${d.recent_events.find((e) => e.state === 'active')!.name}` : 'Open an event to add photos'}
+            />
+          )}
           {can('team.view') && <QuickAction to="/app/team" icon="users" title="Manage team" hint="Invite people and set roles" />}
           <QuickAction
             to={can('workspace.manage') ? '/app/brand' : '/app/settings'}
@@ -79,14 +92,77 @@ export default function Home() {
         </div>
       </section>
 
-      {!canWrite && active && (
-        <PermissionDenied title="Events are not assigned to you yet">
-          As a {active.role_label ?? active.role} in {active.org_name} you can see the workspace and your account
-          settings. Assigning individual events to collaborators and event organisers is planned for a later update.
+      {dash.error && <Alert className="mb-6">{dash.error.message}</Alert>}
+
+      {d && !canWrite && d.events_total === 0 && active && (
+        <PermissionDenied title="No events are assigned to you yet">
+          As a {active.role_label ?? active.role} in {active.org_name} you see the events an owner or admin assigns to you.
+          When that happens the event appears here and you get a notification.
         </PermissionDenied>
       )}
 
-      {canWrite && (
+      {d && (d.events_total > 0 || canWrite) && (
+        <section aria-label="Overview" className="mb-8">
+          <div className="workspace-metrics">
+            {(
+              [
+                ['Events', d.events_total, `${d.events_active} active · ${d.events_archived} archived`, 'grid'],
+                ['Published', d.events_published, `${d.events_unpublished} not published yet`, 'share'],
+                ['Photographs', d.photos_total, `${d.photos_ready} ready`, 'photo'],
+                [
+                  'Storage used',
+                  used ? formatBytes(used.total_bytes) : usage.error ? 'Unavailable' : '—',
+                  used?.quota_bytes ? `of ${formatBytes(used.quota_bytes)}` : 'No limit set',
+                  'storage',
+                ],
+              ] as const
+            ).map(([label, value, note, icon]) => (
+              <div className="metric" key={label}>
+                <span className="metric-icon">
+                  <Icon name={icon} />
+                </span>
+                <span>
+                  <small>{label}</small>
+                  <strong>{value}</strong>
+                  <small>{note}</small>
+                </span>
+              </div>
+            ))}
+          </div>
+          {(d.uploads_in_progress > 0 || d.photos_processing > 0) && (
+            <p className="mt-3 text-sm text-muted" role="status">
+              {d.uploads_in_progress > 0 && `${d.uploads_in_progress} upload${d.uploads_in_progress === 1 ? '' : 's'} in progress`}
+              {d.uploads_in_progress > 0 && d.photos_processing > 0 && ' · '}
+              {d.photos_processing > 0 && `${d.photos_processing} photo${d.photos_processing === 1 ? '' : 's'} being prepared`}
+            </p>
+          )}
+        </section>
+      )}
+
+      {d && d.failed_assets.length > 0 && (
+        <section aria-label="Needs attention" className="mb-8">
+          <Alert tone="warn">
+            <strong>
+              {d.photos_failed} photo{d.photos_failed === 1 ? '' : 's'} could not be processed.
+            </strong>
+            <ul className="mt-2 list-disc pl-5">
+              {d.failed_assets.map((f) => (
+                <li key={f.id}>
+                  <Link to={`/app/events/${f.event_id}/processing`} className="underline">
+                    {f.filename}
+                  </Link>{' '}
+                  in {f.event_name}
+                  {f.reason ? ` (${f.reason})` : ''}
+                </li>
+              ))}
+            </ul>
+          </Alert>
+        </section>
+      )}
+
+      {dash.isPending && <Skeleton lines={3} />}
+
+      {d && d.recent_events.length > 0 && (
         <section aria-label="Recent events" className="mb-8">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="text-lg font-semibold">Recent events</h2>
@@ -94,28 +170,51 @@ export default function Home() {
               All events
             </Link>
           </div>
-          {list.isPending && <Skeleton lines={3} />}
-          {list.data?.length === 0 && (
-            <p className="text-[15px] text-muted">No events yet. Create your first one to start uploading.</p>
-          )}
           <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {list.data?.slice(0, 3).map((ev) => (
+            {d.recent_events.slice(0, 3).map((ev) => (
               <li key={ev.id}>
                 <Link to={`/app/events/${ev.id}`} className="quick-action">
                   <Icon name="folder" />
                   <span>
                     {ev.name}
                     <small>
-                      {ev.event_date ? formatDate(ev.event_date) : 'Date to be confirmed'} · {ev.asset_count} photo
-                      {ev.asset_count === 1 ? '' : 's'}
+                      {[eventTypeLabel(ev.event_type), dateRange(ev, formatDate) ?? 'Date to be confirmed'].filter(Boolean).join(' · ')} ·{' '}
+                      {ev.asset_count} photo{ev.asset_count === 1 ? '' : 's'}
                     </small>
                   </span>
-                  {ev.state === 'archived' && <Badge tone="warn">Archived</Badge>}
+                  <StatusBadge ev={ev} />
                 </Link>
               </li>
             ))}
           </ul>
         </section>
+      )}
+
+      {d && d.upcoming_events.length > 0 && (
+        <section aria-label="Upcoming events" className="mb-8">
+          <h2 className="mb-3 text-lg font-semibold">Upcoming events</h2>
+          <ul className="divide-y divide-line rounded-2xl border border-line bg-surface">
+            {d.upcoming_events.map((ev) => (
+              <li key={ev.id} className="flex flex-wrap items-baseline justify-between gap-2 px-4 py-3 text-[15px]">
+                <Link to={`/app/events/${ev.id}`} className="font-medium hover:underline">
+                  {ev.name}
+                </Link>
+                <span className="text-sm text-muted">{dateRange(ev, formatDate)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {d && canWrite && d.events_total === 0 && (
+        <Card className="mb-8">
+          <SectionHeading icon="plus" title="Create your first event">
+            An event holds the photos you upload, the albums, your team and the links you share with guests.
+          </SectionHeading>
+          <Link to="/app/events/new" className="mt-3 inline-block text-brand-700 underline">
+            Start the event wizard
+          </Link>
+        </Card>
       )}
 
       {can('activity.view') && (
