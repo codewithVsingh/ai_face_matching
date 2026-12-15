@@ -1,5 +1,6 @@
 import { api } from './http'
 import type {
+  AccountType,
   AccountUsage,
   ActivityCategory,
   ActivityPage,
@@ -15,14 +16,33 @@ import type {
   Grant,
   GrantCreated,
   GuestActivity,
+  Invitation,
+  InvitationCreated,
+  InvitationPreview,
   Me,
+  Member,
+  NotificationPage,
+  PermissionMatrix,
+  Preferences,
+  Role,
+  SessionInfo,
+  SupportInfo,
+  Workspace,
+  WorkspacePatch,
   People,
   Processing,
 } from './types'
 
 export const auth = {
   me: () => api<Me>('/api/auth/me'),
-  register: (b: { email: string; password: string; display_name: string; org_name?: string }) =>
+  register: (b: {
+    email: string
+    password: string
+    display_name: string
+    org_name?: string
+    account_type?: AccountType
+    invite_token?: string
+  }) =>
     api<Me>('/api/auth/register', { method: 'POST', json: b }),
   login: (b: { email: string; password: string }) => api<Me>('/api/auth/login', { method: 'POST', json: b }),
   logout: () => api('/api/auth/logout', { method: 'POST' }),
@@ -146,4 +166,50 @@ export const activityApi = {
     return api<ActivityPage>(`/api/activity?${q}`)
   },
   deletions: () => api<Deletion[]>('/api/deletions'),
+}
+
+export const workspacesApi = {
+  list: () => api<Workspace[]>('/api/workspaces'),
+  create: (b: { name: string; business_type?: string }) => api<Workspace>('/api/workspaces', { method: 'POST', json: b }),
+  get: (id: string) => api<Workspace>(`/api/workspaces/${id}`),
+  update: (id: string, b: WorkspacePatch) => api<Workspace>(`/api/workspaces/${id}`, { method: 'PATCH', json: b }),
+  onboarding: (id: string, status: 'completed' | 'skipped') =>
+    api<Workspace>(`/api/workspaces/${id}/onboarding`, { method: 'POST', json: { status } }),
+  uploadLogo: (id: string, file: File) => {
+    const form = new FormData()
+    form.append('file', file)
+    return api<Workspace>(`/api/workspaces/${id}/logo`, { method: 'PUT', body: form })
+  },
+  removeLogo: (id: string) => api<Workspace>(`/api/workspaces/${id}/logo`, { method: 'DELETE' }),
+  permissions: (id: string) => api<PermissionMatrix>(`/api/workspaces/${id}/permissions`),
+  members: (id: string) => api<Member[]>(`/api/workspaces/${id}/members`),
+  setRole: (id: string, userId: string, role: Role) =>
+    api<Member>(`/api/workspaces/${id}/members/${userId}`, { method: 'PATCH', json: { role } }),
+  removeMember: (id: string, userId: string) => api(`/api/workspaces/${id}/members/${userId}`, { method: 'DELETE' }),
+  invitations: (id: string) => api<Invitation[]>(`/api/workspaces/${id}/invitations`),
+  invite: (id: string, b: { email: string; role: Role }) =>
+    api<InvitationCreated>(`/api/workspaces/${id}/invitations`, { method: 'POST', json: b }),
+  revokeInvitation: (id: string, invitationId: string) =>
+    api(`/api/workspaces/${id}/invitations/${invitationId}`, { method: 'DELETE' }),
+}
+
+export const invitationsApi = {
+  preview: (token: string) => api<InvitationPreview>(`/api/invitations/${encodeURIComponent(token)}`),
+  accept: (token: string) => api<Workspace>(`/api/invitations/${encodeURIComponent(token)}/accept`, { method: 'POST' }),
+}
+
+export const notificationsApi = {
+  list: (unreadOnly = false) => api<NotificationPage>(`/api/notifications${unreadOnly ? '?unread_only=true' : ''}`),
+  read: (id: string) => api(`/api/notifications/${id}/read`, { method: 'POST' }),
+  readAll: () => api('/api/notifications/read-all', { method: 'POST' }),
+}
+
+export const accountSettings = {
+  sessions: () => api<SessionInfo[]>('/api/account/sessions'),
+  revokeSession: (id: string) => api(`/api/account/sessions/${id}`, { method: 'DELETE' }),
+  revokeOthers: () => api<{ revoked: number }>('/api/account/sessions/revoke-others', { method: 'POST' }),
+  preferences: () => api<Preferences>('/api/account/preferences'),
+  updatePreferences: (b: { notifications?: Record<string, boolean>; timezone?: string }) =>
+    api<Preferences>('/api/account/preferences', { method: 'PATCH', json: b }),
+  support: () => api<SupportInfo>('/api/support'),
 }

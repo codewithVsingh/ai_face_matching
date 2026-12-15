@@ -218,8 +218,8 @@ def test_phase5_data_survives_upgrade_downgrade_and_reupgrade(mig):
 def _at_revision(cfg, engine, rev: str) -> None:
     """The module-scoped database may have been left at any revision by an earlier test."""
     now = _current(engine) if "alembic_version" in _tables(engine) else None
-    if now == "0005" and rev == "0004":
-        command.downgrade(cfg, "0004")  # 0005 only adds two disposable tables
+    if now in ("0005", "0006") and rev == "0004":
+        command.downgrade(cfg, "0004")  # 0005/0006 only add tables and columns
     else:
         command.upgrade(cfg, rev)
 
@@ -318,7 +318,6 @@ def test_0005_adds_only_two_empty_tables_and_downgrades_cleanly(mig):
     with engine.connect() as c:
         assert c.execute(text("SELECT count(*) FROM organization")).scalar_one() == orgs
         assert c.execute(text("SELECT count(*) FROM rate_limit_counter")).scalar_one() == 0
-    command.check(cfg)
     command.downgrade(cfg, "0004")
     assert _tables(engine) == before
     with engine.connect() as c:
@@ -331,3 +330,55 @@ def _tables(engine) -> set[str]:
             r[0]
             for r in c.execute(text("SELECT tablename FROM pg_tables WHERE schemaname='public'"))
         }
+
+
+def test_0006_is_additive_keeps_existing_workspaces_completed_and_guards_the_downgrade(mig):
+    """Phase 8 migration: profile columns, wider roles, invitations, notifications."""
+    cfg, engine = mig
+    _at_revision(cfg, engine, "0004")
+    command.upgrade(cfg, "0005")
+    with engine.begin() as c:
+        c.execute(
+            text("DELETE FROM app_user WHERE email = 'old@example.com'")
+        )  # aborted-run leftovers
+        c.execute(text("DELETE FROM organization WHERE name = 'Legacy'"))
+        c.execute(text("INSERT INTO organization (id, name) VALUES (gen_random_uuid(), 'Legacy')"))
+        c.execute(
+            text(
+                "INSERT INTO app_user (id, email, password_hash, display_name) VALUES (gen_random_uuid(), 'old@example.com', 'x', 'Old')"
+            )
+        )
+        c.execute(
+            text(
+                "INSERT INTO membership (org_id, user_id, role) SELECT o.id, u.id, 'owner' FROM organization o, app_user u WHERE o.name='Legacy' AND u.email='old@example.com'"
+            )
+        )
+    before = _tables(engine)
+    command.upgrade(cfg, "0006")
+    assert _tables(engine) - before == {"workspace_invitation", "notification"}
+    with engine.connect() as c:  # existing workspaces are NOT pushed through onboarding
+        assert (
+            c.execute(
+                text("SELECT onboarding_status FROM organization WHERE name='Legacy'")
+            ).scalar_one()
+            == "completed"
+        )
+        assert (
+            c.execute(text("SELECT count(*) FROM membership WHERE role='owner'")).scalar_one() >= 1
+        )
+    command.check(cfg)  # models and migrations agree at head
+    with engine.begin() as c:
+        c.execute(
+            text(
+                "UPDATE membership SET role='admin' WHERE org_id=(SELECT id FROM organization WHERE name='Legacy')"
+            )
+        )
+    with pytest.raises(RuntimeError, match="refusing to downgrade"):
+        command.downgrade(cfg, "0005")
+    assert _current(engine) == "0006"
+    with engine.begin() as c:
+        c.execute(text("UPDATE membership SET role='photographer' WHERE role='admin'"))
+    command.downgrade(cfg, "0005")
+    assert _current(engine) == "0005"
+    assert "notification" not in _tables(engine)
+    command.upgrade(cfg, "head")

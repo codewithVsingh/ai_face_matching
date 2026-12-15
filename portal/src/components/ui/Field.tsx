@@ -1,6 +1,6 @@
 import { useId, useState } from 'react'
 import { Icon } from './Icon'
-import type { InputHTMLAttributes, ReactNode } from 'react'
+import type { InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from 'react'
 import { cn } from '../../lib/format'
 
 const control =
@@ -79,6 +79,42 @@ export function CheckField({
         {label}
         {hint && <span className="mt-0.5 block text-sm text-muted">{hint}</span>}
       </label>
+    </div>
+  )
+}
+
+export function TextAreaField({
+  label,
+  hint,
+  error,
+  className,
+  ...rest
+}: FieldShell & TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  const id = useId()
+  const describedBy = [hint ? `${id}-hint` : '', error ? `${id}-err` : ''].filter(Boolean).join(' ') || undefined
+  return (
+    <div className={className}>
+      <label htmlFor={id} className="mb-1.5 block text-sm font-medium">
+        {label}
+      </label>
+      <textarea
+        id={id}
+        rows={4}
+        className={cn(control, 'h-auto min-h-24 py-2.5')}
+        aria-invalid={!!error || undefined}
+        aria-describedby={describedBy}
+        {...rest}
+      />
+      {hint && (
+        <p id={`${id}-hint`} className="mt-1.5 text-sm text-muted">
+          {hint}
+        </p>
+      )}
+      {error && (
+        <p id={`${id}-err`} role="alert" className="mt-1.5 text-sm text-rose-700">
+          {error}
+        </p>
+      )}
     </div>
   )
 }

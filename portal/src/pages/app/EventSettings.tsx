@@ -309,7 +309,7 @@ function DeleteForm({ event, onClose }: { event: EventItem; onClose: () => void 
       qc.removeQueries({ queryKey: ['event', event.id] })
       qc.invalidateQueries({ queryKey: ['events'] })
       toast.show('Event deleted.', 'success')
-      navigate('/app', { replace: true })
+      navigate('/app/events', { replace: true })
     },
   })
   const matches = typed.trim() === event.name

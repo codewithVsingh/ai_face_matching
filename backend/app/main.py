@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.api import (
     account,
+    account_settings,
     activity,
     albums,
     assets,
@@ -17,8 +18,10 @@ from app.api import (
     grants,
     guest,
     guest_exports,
+    notifications,
     people,
     uploads,
+    workspaces,
 )
 from app.config import get_settings
 from app.db import get_db
@@ -85,6 +88,10 @@ app.include_router(guest_exports.router)
 app.include_router(event_exports.router)
 app.include_router(people.router)
 app.include_router(activity.router)
+app.include_router(workspaces.router)
+app.include_router(workspaces.public_router)
+app.include_router(notifications.router)
+app.include_router(account_settings.router)
 
 DbSession = Annotated[Session, Depends(get_db)]
 

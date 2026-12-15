@@ -21,7 +21,7 @@ export default function EventLayout() {
     return (
       <div className="space-y-4">
         <Alert>We couldn’t open that event. It may not exist, or it belongs to another account.</Alert>
-        <Link to="/app" className="text-brand-700 underline">
+        <Link to="/app/events" className="text-brand-700 underline">
           Back to your events
         </Link>
       </div>
@@ -30,7 +30,7 @@ export default function EventLayout() {
   return (
     <>
       <nav aria-label="Breadcrumb" className="event-breadcrumb mb-2 text-sm text-muted">
-        <Link to="/app" className="hover:underline">
+        <Link to="/app/events" className="hover:underline">
           Events
         </Link>{' '}
         / <span aria-current="page">{ev.name}</span>

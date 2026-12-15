@@ -15,7 +15,7 @@ import {
 } from '../../components/ui'
 import { describeActivity } from '../../lib/activity'
 import { cn, formatDateTime } from '../../lib/format'
-import { useMe } from '../../lib/session'
+import { useActiveWorkspace } from '../../lib/workspace'
 
 const categories: { id: ActivityCategory | ''; label: string }[] = [
   { id: '', label: 'Everything' },
@@ -25,11 +25,12 @@ const categories: { id: ActivityCategory | ''; label: string }[] = [
   { id: 'guests', label: 'Guests' },
   { id: 'downloads', label: 'Downloads' },
   { id: 'people', label: 'People' },
+  { id: 'team', label: 'Team' },
 ]
 
 export default function Activity() {
-  const me = useMe()
-  const isOwner = me.data?.memberships.some((m) => m.role === 'owner') ?? false
+  const { active, can } = useActiveWorkspace()
+  const isOwner = can('activity.view')
   const [eventId, setEventId] = useState('')
   const [category, setCategory] = useState<ActivityCategory | ''>('')
   const list = useQuery({ queryKey: ['events'], queryFn: events.list })
@@ -51,14 +52,14 @@ export default function Activity() {
     enabled: isOwner,
   })
 
-  if (me.data && !isOwner) return <Navigate to="/app" replace />
+  if (active && !isOwner) return <Navigate to="/app" replace />
   const items = log.data?.pages.flatMap((p) => p.items) ?? []
 
   return (
     <div className="space-y-8">
       <PageHeader
         title="Activity"
-        subtitle="What happened in your events, newest first. Only owners can see this. It never includes selfies, face data, links or passwords."
+        subtitle="What happened in your events, newest first. Only owners and admins can see this. It never includes selfies, face data, links or passwords."
       />
 
       <section aria-label="Activity log" className="space-y-4">

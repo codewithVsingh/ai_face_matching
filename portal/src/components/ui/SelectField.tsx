@@ -13,6 +13,8 @@ import { Icon } from './Icon'
 
 type Props = Omit<SelectHTMLAttributes<HTMLSelectElement>, 'multiple' | 'size'> & {
   label: string
+  /** keep the label for screen readers only (e.g. inside a table row) */
+  hideLabel?: boolean
   hint?: ReactNode
   error?: string | null
 }
@@ -59,6 +61,7 @@ function readOptions(children: ReactNode, group?: string, groupDisabled = false)
  */
 export function SelectField({
   label,
+  hideLabel,
   hint,
   error,
   className,
@@ -156,7 +159,7 @@ export function SelectField({
 
   return (
     <div ref={root} className={cn('modern-select', className)}>
-      <label id={`${id}-label`} htmlFor={id} className="mb-1.5 block text-sm font-medium">
+      <label id={`${id}-label`} htmlFor={id} className={cn('text-sm font-medium', hideLabel ? 'sr-only' : 'mb-1.5 block')}>
         {label}
       </label>
       <select

@@ -143,6 +143,15 @@ def _apply(db: Session, storage, rec: Record) -> None:
             .where(ConsentRecord.guest_session_id == sid, ConsentRecord.withdrawn_at.is_(None))
             .values(withdrawn_at=now)
         )
+    elif rec.kind == "user_session_revoked":
+        db.execute(
+            update(UserSession)
+            .where(
+                UserSession.id == uuid.UUID(rec.subject),
+                UserSession.revoked_at.is_(None),
+            )
+            .values(revoked_at=now)
+        )
     elif rec.kind == "user_sessions_revoked":
         before = datetime.fromisoformat(rec.data["before"])
         conds = [

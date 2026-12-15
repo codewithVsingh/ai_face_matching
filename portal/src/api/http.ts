@@ -33,6 +33,15 @@ export function describeDetail(detail: unknown, fallback: string): { message: st
   return { message: fallback }
 }
 
+/** The workspace the portal is currently showing. Sent as X-Workspace-Id so the server scopes lists to it. */
+let activeWorkspaceId: string | null = null
+export function setActiveWorkspaceId(id: string | null) {
+  activeWorkspaceId = id
+}
+export function getActiveWorkspaceId() {
+  return activeWorkspaceId
+}
+
 type Options = {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
   json?: unknown
@@ -43,6 +52,7 @@ type Options = {
 
 export async function api<T = void>(path: string, opts: Options = {}): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json', ...opts.headers }
+  if (activeWorkspaceId && path.startsWith('/api/') && !path.startsWith('/api/guest')) headers['X-Workspace-Id'] = activeWorkspaceId
   let body = opts.body
   if (opts.json !== undefined) {
     headers['Content-Type'] = 'application/json'

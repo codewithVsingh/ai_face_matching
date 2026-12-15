@@ -21,8 +21,7 @@ from app.models import Album, Event, Folder, MediaAsset, Membership, User, UserS
 from app.security import token_hash
 
 SESSION_COOKIE = "afm_session"
-WRITE_ROLES = ("owner", "photographer")
-OWNER_ONLY = ("owner",)
+from app.permissions import ACTIVITY_ROLES, OWNER_ONLY, WRITE_ROLES  # noqa: F401
 
 DbSession = Annotated[Session, Depends(get_db)]
 
@@ -48,6 +47,40 @@ def current_user(request: Request, db: DbSession) -> User:
 
 
 CurrentUser = Annotated[User, Depends(current_user)]
+
+WORKSPACE_HEADER = "X-Workspace-Id"
+
+
+def load_membership(
+    db: Session, user: User, org_id: uuid.UUID, roles: tuple[str, ...] | None = None
+) -> Membership:
+    """The caller's membership of a workspace, optionally limited to some roles. Anything else is
+    a 404 (a workspace the caller is not in does not exist for them)."""
+    q = select(Membership).where(Membership.org_id == org_id, Membership.user_id == user.id)
+    if roles is not None:
+        q = q.where(Membership.role.in_(roles))
+    m = db.scalar(q)
+    if m is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Workspace not found")
+    return m
+
+
+def active_workspace(request: Request, user: CurrentUser, db: DbSession) -> uuid.UUID | None:
+    """The workspace the portal is currently showing (`X-Workspace-Id`), validated against the
+    caller's memberships; None when the header is absent (lists then span every workspace, as
+    before Phase 8). A workspace the caller does not belong to is a 404."""
+    raw = request.headers.get(WORKSPACE_HEADER)
+    if not raw:
+        return None
+    try:
+        org_id = uuid.UUID(raw)
+    except ValueError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Workspace not found") from None
+    load_membership(db, user, org_id)
+    return org_id
+
+
+ActiveWorkspace = Annotated[uuid.UUID | None, Depends(active_workspace)]
 
 
 def _not_found(what: str) -> HTTPException:

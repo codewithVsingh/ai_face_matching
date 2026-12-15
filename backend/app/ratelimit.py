@@ -48,6 +48,11 @@ DEFAULT_LIMITS: dict[str, tuple[int, int]] = {
     "guest.download": (120, 60),  # single "download original/web" calls, per guest session
     "export.create": (10, 3600),  # ZIP generation requests, per user / per guest session
     "guest.search": (60, 3600),  # per IP (also the existing failure-style limiter below)
+    "workspace.create": (10, 3600),  # per user
+    "workspace.logo": (20, 3600),  # per user
+    "team.invite": (30, 3600),  # per user
+    "invitation.preview": (60, 60),  # per client IP (the token is the secret; this stops guessing)
+    "invitation.accept": (30, 3600),  # per user
 }
 
 _PRUNE_PROBABILITY = 0.02

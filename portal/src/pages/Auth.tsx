@@ -1,12 +1,16 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { Link, Navigate, useLocation, useNavigate } from 'react-router'
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { auth } from '../api/photographer'
 import { ApiError } from '../api/http'
 import { Alert, Button, Card, TextField } from '../components/ui'
+import { invitationsApi } from '../api/photographer'
+import { useQuery } from '@tanstack/react-query'
 import { APP_NAME } from '../lib/brand'
+import { ACCOUNT_TYPES } from '../lib/profile'
 import { useMe } from '../lib/session'
+import { forgetWorkspace, switchWorkspace } from '../lib/workspace'
 
 function Shell({
   title,
@@ -41,11 +45,12 @@ export function Login() {
     mutationFn: () => auth.login({ email, password }),
     onSuccess: (data) => {
       qc.clear()
+      forgetWorkspace()
       qc.setQueryData(['me'], data)
       navigate(from, { replace: true })
     },
   })
-  if (me.data) return <Navigate to="/app" replace />
+  if (me.data) return <Navigate to={from.startsWith('/') ? from : '/app'} replace />
   const submit = (e: FormEvent) => {
     e.preventDefault()
     login.mutate()
@@ -99,16 +104,34 @@ export function Register() {
   const me = useMe()
   const qc = useQueryClient()
   const navigate = useNavigate()
+  const [params] = useSearchParams()
+  const inviteToken = params.get('invite') ?? undefined
+  const invite = useQuery({
+    queryKey: ['invitation', inviteToken],
+    queryFn: () => invitationsApi.preview(inviteToken!),
+    enabled: !!inviteToken,
+    retry: false,
+  })
   const [name, setName] = useState('')
   const [org, setOrg] = useState('')
+  const [accountType, setAccountType] = useState<(typeof ACCOUNT_TYPES)[number]['value']>('photographer')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const reg = useMutation({
     mutationFn: () =>
-      auth.register({ email, password, display_name: name, org_name: org.trim() || undefined }),
+      auth.register({
+        email,
+        password,
+        display_name: name,
+        ...(inviteToken
+          ? { invite_token: inviteToken }
+          : { account_type: accountType, org_name: org.trim() || undefined }),
+      }),
     onSuccess: (data) => {
       qc.clear()
+      forgetWorkspace()
       qc.setQueryData(['me'], data)
+      if (inviteToken && data.memberships[0]) switchWorkspace(data.memberships[0].org_id)
       navigate('/app', { replace: true })
     },
   })
@@ -117,11 +140,19 @@ export function Register() {
   return (
     <Shell
       title="Create your account"
-      subtitle="For photographers and organisers. Guests don’t need an account."
+      subtitle={
+        inviteToken
+          ? 'You were invited to join a workspace.'
+          : 'For photographers and organisers. Guests don’t need an account.'
+      }
       footer={
         <>
           Already registered?{' '}
-          <Link to="/login" className="font-medium text-brand-700 underline">
+          <Link
+            to="/login"
+            state={inviteToken ? { from: `/invite/${inviteToken}` } : undefined}
+            className="font-medium text-brand-700 underline"
+          >
             Sign in
           </Link>
         </>
@@ -134,6 +165,36 @@ export function Register() {
         }}
         className="space-y-4"
       >
+        {inviteToken && invite.data && (
+          <Alert tone="neutral">
+            Joining <strong>{invite.data.workspace_name}</strong> as {invite.data.role_label}. Register with the
+            address the invitation was made for ({invite.data.email_hint}).
+          </Alert>
+        )}
+        {inviteToken && invite.error && <Alert>{invite.error.message}</Alert>}
+        {!inviteToken && (
+          <fieldset>
+            <legend className="mb-1.5 text-sm font-medium">I am registering as</legend>
+            <div className="space-y-2">
+              {ACCOUNT_TYPES.map((t) => (
+                <label key={t.value} className="choice">
+                  <input
+                    type="radio"
+                    name="account_type"
+                    className="mt-0.5 accent-brand-600"
+                    value={t.value}
+                    checked={accountType === t.value}
+                    onChange={() => setAccountType(t.value)}
+                  />
+                  <span>
+                    {t.label}
+                    <small>{t.hint}</small>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        )}
         <TextField
           label="Your name"
           autoComplete="name"
@@ -142,12 +203,14 @@ export function Register() {
           required
           maxLength={100}
         />
-        <TextField
-          label="Studio or organisation (optional)"
-          value={org}
-          onChange={(e) => setOrg(e.target.value)}
-          maxLength={100}
-        />
+        {!inviteToken && (
+          <TextField
+            label={accountType === 'photographer' ? 'Business name (optional)' : 'Studio or organisation (optional)'}
+            value={org}
+            onChange={(e) => setOrg(e.target.value)}
+            maxLength={100}
+          />
+        )}
         <TextField
           label="Email"
           type="email"

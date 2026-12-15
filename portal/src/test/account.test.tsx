@@ -2,7 +2,7 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Outlet, Route, Routes } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
-import { AccountLayout, Profile, Security } from '../pages/app/Account'
+import { SettingsLayout, Profile, Security } from '../pages/app/Account'
 import Storage from '../pages/app/Storage'
 import EventAlbums from '../pages/app/EventAlbums'
 import { mockFetch, renderApp } from './utils'
@@ -34,7 +34,7 @@ it('saves the profile to the API and updates the visible account name', async ()
 })
 
 it('blocks mismatched passwords and clears fields after a successful change', async () => {
-  const mock = mockFetch({ 'POST /api/auth/password': { status: 204 } })
+  const mock = mockFetch({ 'POST /api/auth/password': { status: 204 }, 'GET /api/account/sessions': { body: [] } })
   renderApp(<Security />)
   await userEvent.type(screen.getByLabelText('Current password'), 'current password')
   await userEvent.type(screen.getByLabelText('New password'), 'a new strong password')
@@ -45,7 +45,7 @@ it('blocks mismatched passwords and clears fields after a successful change', as
   await userEvent.click(screen.getByRole('button', { name: 'Update password' }))
   expect(await screen.findByText(/Other sessions have been signed out/)).toBeInTheDocument()
   expect(screen.getByLabelText('Current password')).toHaveValue('')
-  expect(JSON.parse(String(mock.calls[0].body))).toMatchObject({ new_password: 'a new strong password' })
+  expect(JSON.parse(String(mock.calls.find((c) => c.key === 'POST /api/auth/password')?.body))).toMatchObject({ new_password: 'a new strong password' })
 })
 
 it('shows real usage with no fictional quota and can navigate account tabs', async () => {
@@ -77,12 +77,12 @@ it('shows real usage with no fictional quota and can navigate account tabs', asy
 it('routes Profile and Security tabs', async () => {
   renderApp(
     <Routes>
-      <Route path="/app/account" element={<AccountLayout />}>
+      <Route path="/app/settings" element={<SettingsLayout />}>
         <Route index element={<p>PROFILE PANEL</p>} />
         <Route path="security" element={<p>SECURITY PANEL</p>} />
       </Route>
     </Routes>,
-    '/app/account',
+    '/app/settings',
   )
   await userEvent.click(screen.getByRole('link', { name: 'Security' }))
   expect(await screen.findByText('SECURITY PANEL')).toBeInTheDocument()

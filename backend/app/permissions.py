@@ -1,0 +1,75 @@
+"""Workspace roles and the server-enforced permission matrix (Phase 8).
+
+One table decides what a role may do; endpoints ask `can(role, capability)` or use the role tuples
+in `app.deps` (derived from here). Nothing about authorisation lives in the portal: it only hides
+what the server would refuse anyway.
+
+Roles
+  owner         full control of the workspace (several owners are allowed; the last one is protected)
+  admin         delegated studio administration (team, profile, events) - but never permanent deletion
+  photographer  events, uploads, sharing
+  collaborator  restricted: belongs to the workspace, no event data until assigned (Phase 9)
+  organizer     scoped event coordination: same, assignment arrives with event management (Phase 9)
+
+Platform-wide administration is a different thing and belongs to Phase 22.
+"""
+
+from __future__ import annotations
+
+ROLES = ("owner", "admin", "photographer", "collaborator", "organizer")
+ROLE_LABELS = {
+    "owner": "Studio owner",
+    "admin": "Studio admin",
+    "photographer": "Photographer",
+    "collaborator": "Collaborator",
+    "organizer": "Event organizer",
+}
+ROLE_SUMMARY = {
+    "owner": "Full control of the workspace, including permanent deletion and the team.",
+    "admin": "Runs the studio day to day: team, profile and events. Cannot delete photos for good.",
+    "photographer": "Creates events, uploads and shares photos.",
+    "collaborator": "Restricted member. Sees event data only once it is assigned to them.",
+    "organizer": "Coordinates specific events. Sees event data only once it is assigned to them.",
+}
+
+CAPABILITIES: dict[str, tuple[str, ...]] = {
+    "workspace.view": ROLES,
+    "workspace.manage": ("owner", "admin"),  # profile, brand, settings, onboarding
+    "workspace.delete_data": ("owner",),  # permanent deletion of photos / events (Phase 6.5/7)
+    "team.view": ("owner", "admin"),
+    "team.manage": ("owner", "admin"),
+    "events.write": ("owner", "admin", "photographer"),
+    "storage.view": ("owner", "admin", "photographer"),
+    "activity.view": ("owner", "admin"),
+}
+
+# which roles each actor may hand out / modify / remove (privilege-escalation guard)
+ASSIGNABLE: dict[str, tuple[str, ...]] = {
+    "owner": ROLES,
+    "admin": ("photographer", "collaborator", "organizer"),
+}
+MANAGEABLE: dict[str, tuple[str, ...]] = {  # roles an actor may change or remove
+    "owner": ROLES,
+    "admin": ("photographer", "collaborator", "organizer"),
+}
+
+# role tuples used by the older endpoints (`app.deps` re-exports them)
+WRITE_ROLES = CAPABILITIES["events.write"]
+OWNER_ONLY = CAPABILITIES["workspace.delete_data"]
+ACTIVITY_ROLES = CAPABILITIES["activity.view"]
+
+
+def can(role: str | None, capability: str) -> bool:
+    return role is not None and role in CAPABILITIES.get(capability, ())
+
+
+def capabilities_of(role: str) -> list[str]:
+    return sorted(c for c, roles in CAPABILITIES.items() if role in roles)
+
+
+def may_assign(actor: str, role: str) -> bool:
+    return role in ASSIGNABLE.get(actor, ())
+
+
+def may_manage(actor: str, target_role: str) -> bool:
+    return target_role in MANAGEABLE.get(actor, ())

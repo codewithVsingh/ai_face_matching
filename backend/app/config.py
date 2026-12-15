@@ -116,6 +116,12 @@ class Settings(BaseSettings):
         default=6000, ge=0
     )  # coarse per-process, per-IP ceiling; 0 = off
 
+    # Phase 8 team and workspace
+    invitation_ttl_days: int = Field(default=7, ge=1, le=60)
+    logo_max_bytes: int = Field(default=2 * 1024 * 1024, ge=1024)
+    # where the portal's Help page sends people; empty = "not configured" (nothing is pretended)
+    support_email: str = ""
+
     # malware scanning (ClamAV clamd protocol). "off" is NOT antivirus; "required" fails closed.
     malware_scan_mode: str = Field(default="off", pattern="^(off|required)$")
     malware_scan_host: str = "127.0.0.1"

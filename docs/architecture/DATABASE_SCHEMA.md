@@ -81,7 +81,7 @@ No GPS, serial numbers, comments or owner identifiers are extracted or stored. C
 local timestamp **without** a time zone (`captured_at`, pre-existing column) and is `NULL` when EXIF has none.
 The upload timestamp (`created_at`) is separate.
 
-## Phase 7 changes (migration `0005`, additive, **not applied to `afm`**)
+## Phase 7 changes (migration `0005`, additive; applied to `afm` on 2026-12-15)
 
 | Table | Columns | Purpose |
 |---|---|---|
@@ -89,3 +89,17 @@ The upload timestamp (`created_at`) is separate.
 | `register_applied` | `record_id` (text PK), `applied_at` | which deletion-register records this database has reconciled; a restored older database lacks the newer ids, which is what closes the guest gate |
 
 `media_asset.status = 'quarantined'` already existed (Phase 6); Phase 7 uses it with `failure_code='malware_detected'`. Downgrade drops both new tables (nothing else depends on them). Tested on disposable databases only.
+
+## Phase 8 changes (migration `0006`, additive; applied to `afm` on 2026-12-15)
+
+| Table / column | Purpose |
+|---|---|
+| `organization` + `business_type`, `description`, `contact_email`, `contact_phone`, `website`, `location`, `brand_color` (nullable text), `social_links`, `settings`, `interests`, `preferred_modules` (JSONB), `onboarding_status` (`pending`/`completed`/`skipped`, **default `completed`** so existing workspaces are never pushed through set-up; new workspaces are created `pending`), `logo_data` (bytea, PNG <= 512 px, re-encoded), `logo_content_type`, `logo_sha256`, `logo_updated_at` | studio profile and brand. The logo lives in the database, not in object storage |
+| `app_user` + `account_type` (`photographer`/`studio`/`organizer`, nullable), `preferences` (JSONB: notification categories, time zone) | registration choice and per-user preferences |
+| `user_session` + `label` (e.g. "Chrome on Windows"; no IP address) | the active-sessions list |
+| `workspace_invitation` (`id`, `org_id`, `email`, `role`, `token_hash` (SHA-256, unique), `invited_by`, `created_at`, `expires_at`, `accepted_at`, `accepted_by`, `revoked_at`) + partial unique index on `(org_id, email)` where pending | invitations. The token itself is never stored |
+| `notification` (`id`, `user_id`, `org_id`, `kind`, `title`, `body`, `link`, `read_at`, `created_at`) | in-app notifications per user and workspace |
+| `ck_membership_role_valid` widened | roles are now `owner`, `admin`, `photographer`, `collaborator`, `organizer` |
+
+Downgrade drops the new tables and columns, but **refuses** while any member holds a role that the old constraint does not know (`admin`, `collaborator`, `organizer`).
+Tested on a disposable database (`tests/test_migration_0004.py::test_0006_*`).

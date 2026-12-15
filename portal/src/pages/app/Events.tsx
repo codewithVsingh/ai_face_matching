@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { events } from '../../api/photographer'
 import {
   Alert,
@@ -12,11 +12,13 @@ import {
   Icon,
   PageHeader,
   PageSpinner,
+  PermissionDenied,
   SelectField,
   TextField,
 } from '../../components/ui'
 import { formatBytes, formatDate } from '../../lib/format'
 import { useAccountUsage } from '../../lib/account'
+import { useActiveWorkspace } from '../../lib/workspace'
 
 function NewEventDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const qc = useQueryClient()
@@ -75,7 +77,10 @@ function NewEventDialog({ open, onClose }: { open: boolean; onClose: () => void 
 }
 
 export default function Events() {
-  const [creating, setCreating] = useState(false)
+  const { active, can } = useActiveWorkspace()
+  const canWrite = can('events.write')
+  const [params] = useSearchParams()
+  const [creating, setCreating] = useState(params.get('new') === '1' && canWrite)
   const list = useQuery({ queryKey: ['events'], queryFn: events.list })
   const usage = useAccountUsage()
   const [search, setSearch] = useState('')
@@ -91,11 +96,21 @@ export default function Events() {
         title="Your events"
         subtitle="Each event has its own photos, links and settings."
         actions={
-          <Button onClick={() => setCreating(true)} icon={<Icon name="plus" />}>
-            New event
-          </Button>
+          canWrite && (
+            <Button onClick={() => setCreating(true)} icon={<Icon name="plus" />}>
+              New event
+            </Button>
+          )
         }
       />
+      {active && !canWrite && (
+        <PermissionDenied title={`Events are not available to the ${active.role_label ?? active.role} role yet`}>
+          You are a member of {active.org_name}, but event access is not assigned to you. Assigning individual events
+          to collaborators and event organisers is planned for a later update, so until then only owners, admins and
+          photographers see events.
+        </PermissionDenied>
+      )}
+      {canWrite && (<>
       <div className="workspace-metrics">
         {[
           ['Events', list.data?.length, 'grid'],
@@ -190,6 +205,7 @@ export default function Events() {
           </li>
         ))}
       </ul>
+      </>)}
       <NewEventDialog open={creating} onClose={() => setCreating(false)} />
     </>
   )

@@ -15,7 +15,15 @@ import EventSettings from './pages/app/EventSettings'
 import EventSharing from './pages/app/EventSharing'
 import Events from './pages/app/Events'
 import Activity from './pages/app/Activity'
-import { AccountLayout, Profile, Security } from './pages/app/Account'
+import { NotificationSettings, PrivacySettings, Profile, Security, SettingsLayout, WorkspacesTab } from './pages/app/Account'
+import Brand from './pages/app/Brand'
+import Help from './pages/app/Help'
+import Home from './pages/app/Home'
+import Notifications from './pages/app/Notifications'
+import Subscription from './pages/app/Subscription'
+import Team from './pages/app/Team'
+import InviteAccept from './pages/InviteAccept'
+import Onboarding from './pages/Onboarding'
 import Storage from './pages/app/Storage'
 import GuestEnter, { GuestEnded } from './pages/guest/GuestEnter'
 import GuestFavorites from './pages/guest/GuestFavorites'
@@ -39,8 +47,17 @@ export function AppRoutes() {
       <Route element={<AuthLayout />}>
         <Route path="login" element={<Login />} />
         <Route path="register" element={<Register />} />
+        <Route path="invite/:token" element={<InviteAccept />} />
         <Route path="*" element={<NotFound />} />
       </Route>
+      <Route
+        path="welcome"
+        element={
+          <RequireAuth>
+            <Onboarding />
+          </RequireAuth>
+        }
+      />
 
       <Route
         path="app"
@@ -50,12 +67,22 @@ export function AppRoutes() {
           </RequireAuth>
         }
       >
-        <Route index element={<Events />} />
+        <Route index element={<Home />} />
+        <Route path="events" element={<Events />} />
+        <Route path="team" element={<Team />} />
+        <Route path="brand" element={<Brand />} />
+        <Route path="subscription" element={<Subscription />} />
+        <Route path="help" element={<Help />} />
+        <Route path="notifications" element={<Notifications />} />
         <Route path="activity" element={<Activity />} />
-        <Route path="account" element={<AccountLayout />}>
+        <Route path="settings" element={<SettingsLayout />}>
           <Route index element={<Profile />} />
           <Route path="security" element={<Security />} />
+          <Route path="notifications" element={<NotificationSettings />} />
+          <Route path="workspaces" element={<WorkspacesTab />} />
+          <Route path="privacy" element={<PrivacySettings />} />
         </Route>
+        <Route path="account/*" element={<Navigate to="/app/settings" replace />} />
         <Route path="storage" element={<Storage />} />
         <Route path="events/:eventId" element={<EventLayout />}>
           <Route index element={<EventPhotos />} />

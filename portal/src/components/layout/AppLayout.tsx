@@ -1,165 +1,290 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef } from 'react'
-import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
+import { useEffect, useState } from 'react'
+import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { auth } from '../../api/photographer'
 import { APP_NAME, SITE_URL } from '../../lib/brand'
-import { formatBytes, cn } from '../../lib/format'
+import { cn, formatBytes } from '../../lib/format'
 import { initials, useAccountUsage } from '../../lib/account'
-import { useMe } from '../../lib/session'
-import { Button, Icon, Logo } from '../ui'
+import { forgetWorkspace, useActiveWorkspace } from '../../lib/workspace'
+import { Button, Icon, Logo, Menu, SoonBadge } from '../ui'
 import type { IconName } from '../ui'
+import { NotificationBell } from './NotificationBell'
+import { WorkspaceSwitcher } from './WorkspaceSwitcher'
+
+type NavItem = {
+  to?: string
+  label: string
+  icon: IconName
+  end?: boolean
+  /** capability the role needs to see the item */
+  needs?: string
+  /** listed but not built yet: shown disabled, never as working */
+  soon?: boolean
+}
+type NavSection = { caption: string; items: NavItem[] }
+
+/** The navigation plan. Items marked `soon` belong to later phases and are not presented as working. */
+export const NAV: NavSection[] = [
+  {
+    caption: 'Workspace',
+    items: [
+      { to: '/app', label: 'Home', icon: 'home', end: true },
+      { to: '/app/events', label: 'Events', icon: 'grid' },
+      { label: 'Galleries', icon: 'photo', soon: true },
+      { label: 'Studio CRM', icon: 'users', soon: true },
+    ],
+  },
+  {
+    caption: 'Management',
+    items: [
+      { to: '/app/team', label: 'Team', icon: 'users', needs: 'team.view' },
+      { to: '/app/storage', label: 'Storage', icon: 'storage', needs: 'storage.view' },
+      { to: '/app/brand', label: 'Brand', icon: 'brand' },
+      { to: '/app/activity', label: 'Activity', icon: 'activity', needs: 'activity.view' },
+    ],
+  },
+  {
+    caption: 'Account',
+    items: [
+      { to: '/app/subscription', label: 'Subscription', icon: 'card' },
+      { to: '/app/settings', label: 'Settings', icon: 'settings' },
+      { to: '/app/help', label: 'Help & Support', icon: 'help' },
+    ],
+  },
+]
+
+const CRUMBS: Record<string, string> = {
+  events: 'Events',
+  team: 'Team',
+  storage: 'Storage',
+  brand: 'Brand',
+  activity: 'Activity',
+  subscription: 'Subscription',
+  settings: 'Settings',
+  help: 'Help & Support',
+  notifications: 'Notifications',
+  security: 'Security',
+  workspaces: 'Workspaces',
+  privacy: 'Privacy',
+}
+
+export function breadcrumbs(pathname: string): { label: string; to?: string }[] {
+  const parts = pathname.replace(/^\/app\/?/, '').split('/').filter(Boolean)
+  const out: { label: string; to?: string }[] = [{ label: 'Home', to: '/app' }]
+  let path = '/app'
+  parts.forEach((part, i) => {
+    path += `/${part}`
+    const known = CRUMBS[part]
+    // ids inside an event address are not shown; "Event" stands in for them
+    const label = known ?? (parts[i - 1] === 'events' ? 'Event' : null)
+    if (label) out.push({ label, to: i === parts.length - 1 ? undefined : path })
+  })
+  return out
+}
+
+const COLLAPSE_KEY = 'afm.sidebar.collapsed'
 
 export function AppLayout() {
-  const me = useMe()
+  const { me, memberships, active, can } = useActiveWorkspace()
   const usage = useAccountUsage()
   const location = useLocation()
-  const isOwner = me.data?.memberships.some((m) => m.role === 'owner') ?? false
   const qc = useQueryClient()
   const navigate = useNavigate()
-  const menu = useRef<HTMLDetailsElement>(null)
-  const mobile = useRef<HTMLDetailsElement>(null)
+  const [open, setOpen] = useState(false)
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem(COLLAPSE_KEY) === '1'
+    } catch {
+      return false
+    }
+  })
   const logout = useMutation({
     mutationFn: auth.logout,
     onSuccess: () => {
+      forgetWorkspace()
       qc.clear()
       navigate('/login', { replace: true })
     },
   })
-  const name = me.data?.display_name ?? 'Your account'
-  const workspace = me.data?.memberships[0]?.org_name ?? 'Your workspace'
+  useEffect(() => setOpen(false), [location.pathname])
   useEffect(() => {
-    if (menu.current) menu.current.open = false
-    if (mobile.current) mobile.current.open = false
-  }, [location.pathname])
-  useEffect(() => {
-    const close = (event: PointerEvent) => {
-      for (const ref of [menu, mobile])
-        if (ref.current && !ref.current.contains(event.target as Node)) ref.current.open = false
-    }
-    document.addEventListener('pointerdown', close)
-    return () => document.removeEventListener('pointerdown', close)
-  }, [])
-  const items: { to: string; label: string; icon: IconName; end?: boolean }[] = [
-    { to: '/app', label: 'Events', icon: 'grid', end: true },
-    ...(isOwner ? [{ to: '/app/activity', label: 'Activity', icon: 'activity' as const }] : []),
-    { to: '/app/account', label: 'Profile & settings', icon: 'user' },
-    { to: '/app/storage', label: 'Storage usage', icon: 'storage' },
-  ]
-  const links = () =>
-    items.map((item) => (
-      <NavLink
-        key={item.to}
-        to={item.to}
-        end={item.end}
-        className={({ isActive }) =>
-          cn(
-            'workspace-nav-link',
-            (isActive || (item.to === '/app' && location.pathname.startsWith('/app/events/'))) && 'is-active',
-          )
-        }
-      >
-        <Icon name={item.icon} />
-        {item.label}
-      </NavLink>
-    ))
-  const section = location.pathname.includes('/events/')
-    ? 'Event workspace'
-    : (items.find((i) => i.to === location.pathname)?.label ?? 'Workspace')
-  const escapeMenu = (e: React.KeyboardEvent<HTMLDetailsElement>) => {
-    if (e.key === 'Escape') {
-      e.currentTarget.open = false
-      e.currentTarget.querySelector('summary')?.focus()
-    }
+    if (!open) return
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    document.addEventListener('keydown', esc)
+    return () => document.removeEventListener('keydown', esc)
+  }, [open])
+
+  const toggleCollapsed = () => {
+    setCollapsed((c) => {
+      try {
+        localStorage.setItem(COLLAPSE_KEY, c ? '0' : '1')
+      } catch {
+        /* ignore */
+      }
+      return !c
+    })
   }
+
+  // A new workspace owner/admin sees the short onboarding once; skipping or finishing ends it for good.
+  if (active && active.onboarding_status === 'pending' && can('workspace.manage')) {
+    return <Navigate to="/welcome" replace />
+  }
+
+  const name = me?.display_name ?? 'Your account'
+  const crumbs = breadcrumbs(location.pathname)
+  const quota = usage.data?.organizations[0]?.quota_bytes
+  const renderNav = () =>
+    NAV.map((section) => {
+      const items = section.items.filter((i) => !i.needs || can(i.needs))
+      return (
+        <div key={section.caption} className="shell-nav-section">
+          <p className="nav-caption">{section.caption}</p>
+          <ul role="list">
+            {items.map((item) => (
+              <li key={item.label}>
+                {item.to ? (
+                  <NavLink
+                    to={item.to}
+                    end={item.end}
+                    title={collapsed ? item.label : undefined}
+                    className={({ isActive }) => cn('shell-nav-link', isActive && 'is-active')}
+                  >
+                    <Icon name={item.icon} />
+                    <span className="shell-nav-label">{item.label}</span>
+                  </NavLink>
+                ) : (
+                  <span
+                    className="shell-nav-link is-soon"
+                    aria-disabled="true"
+                    title={`${item.label} is planned and not available yet`}
+                  >
+                    <Icon name={item.icon} />
+                    <span className="shell-nav-label">{item.label}</span>
+                    <SoonBadge />
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )
+    })
+
   return (
-    <div className="workspace-shell">
-      <a
-        href="#main"
-        className="sr-only-focusable fixed left-3 top-3 z-50 rounded bg-ink px-3 py-2 text-white"
-      >
+    <div className={cn('shell', collapsed && 'is-collapsed', open && 'is-open')}>
+      <a href="#main" className="sr-only-focusable fixed left-3 top-3 z-50 rounded bg-ink px-3 py-2 text-white">
         Skip to content
       </a>
-      <aside className="workspace-sidebar" aria-label="Workspace sidebar">
-        <Link to="/app" className="workspace-brand">
-          <Logo />
-          {APP_NAME}
-        </Link>
-        <div className="workspace-name">
-          <span className="workspace-avatar">{initials(workspace)}</span>
-          <div>
-            <strong>{workspace}</strong>
-            <span>Photography workspace</span>
-          </div>
-        </div>
-        <p className="nav-caption">WORKSPACE</p>
-        <nav aria-label="Dashboard">{links()}</nav>
-        <div className="sidebar-bottom">
-          <Link to="/app/storage" className="sidebar-storage">
-            <Icon name="storage" />
-            <span>
-              <small>Storage used</small>
-              <strong>
-                {usage.data ? formatBytes(usage.data.total_bytes) : usage.error ? 'Unavailable' : 'Loading…'}
-              </strong>
-            </span>
-            <Icon name="arrow" />
+      <aside className="shell-sidebar" aria-label="Workspace sidebar" id="shell-sidebar">
+        <div className="shell-brand-row">
+          <Link to="/app" className="workspace-brand" aria-label={`${APP_NAME} home`}>
+            <Logo />
+            <span className="shell-nav-label">{APP_NAME}</span>
           </Link>
+          <button type="button" className="icon-button shell-close" aria-label="Close navigation" onClick={() => setOpen(false)}>
+            <Icon name="close" />
+          </button>
+        </div>
+        <WorkspaceSwitcher memberships={memberships} active={active} collapsed={collapsed && !open} />
+        <nav aria-label="Main" className="shell-nav">
+          {renderNav()}
+        </nav>
+        <div className="sidebar-bottom">
+          {can('storage.view') && (
+            <Link to="/app/storage" className="sidebar-storage" title={collapsed ? 'Storage' : undefined}>
+              <Icon name="storage" />
+              <span className="shell-nav-label">
+                <small>Storage used{quota ? ` of ${formatBytes(quota)}` : ''}</small>
+                <strong>
+                  {usage.data ? formatBytes(usage.data.total_bytes) : usage.error ? 'Unavailable' : 'Loading…'}
+                </strong>
+              </span>
+            </Link>
+          )}
           <a href={SITE_URL} className="sidebar-site">
-            Visit website <span aria-hidden="true">↗</span>
+            <span className="shell-nav-label">Visit website ↗</span>
           </a>
         </div>
       </aside>
-      <div className="workspace-body">
-        <header className="workspace-topbar">
-          <div className="workspace-topbar-left">
-            <Link to="/app" className="mobile-brand" aria-label={`${APP_NAME} events`}>
-              <Logo />
-            </Link>
-            <details ref={mobile} className="workspace-mobile-menu" onKeyDown={escapeMenu}>
-              <summary aria-label="Workspace navigation">
-                <Icon name="menu" />
-              </summary>
-              <nav aria-label="Mobile dashboard">{links()}</nav>
-            </details>
-            <div className="workspace-crumb">
-              <span>Workspace</span>
-              <span aria-hidden="true">/</span>
-              <strong>{section}</strong>
-            </div>
+      {open && <div className="shell-scrim" onClick={() => setOpen(false)} aria-hidden="true" />}
+      <div className="shell-body">
+        <header className="shell-header">
+          <div className="shell-header-left">
+            <button
+              type="button"
+              className="icon-button shell-menu-button"
+              aria-label="Open navigation"
+              aria-expanded={open}
+              aria-controls="shell-sidebar"
+              onClick={() => setOpen(true)}
+            >
+              <Icon name="menu" />
+            </button>
+            <button
+              type="button"
+              className="icon-button shell-collapse-button"
+              aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              aria-pressed={collapsed}
+              onClick={toggleCollapsed}
+            >
+              <Icon name="panel" />
+            </button>
+            <nav aria-label="Breadcrumb" className="shell-crumbs">
+              <ol>
+                {crumbs.map((c, i) => (
+                  <li key={c.label + i}>
+                    {c.to ? <Link to={c.to}>{c.label}</Link> : <span aria-current="page">{c.label}</span>}
+                  </li>
+                ))}
+              </ol>
+            </nav>
           </div>
-          <details ref={menu} className="account-menu" onKeyDown={escapeMenu}>
-            <summary>
-              <span className="profile-avatar">{initials(name)}</span>
-              <span className="profile-label">
-                <strong>{name}</strong>
-                <small>My account</small>
-              </span>
-              <Icon name="chevron" />
-            </summary>
-            <div className="account-popover">
-              <div className="account-popover-heading">
-                <strong>{name}</strong>
-                <span>{me.data?.email}</span>
-              </div>
-              <Link to="/app/account">
-                <Icon name="user" />
-                Profile & settings
-              </Link>
-              <Link to="/app/storage">
-                <Icon name="storage" />
-                Storage usage
-              </Link>
-              <Button variant="ghost" onClick={() => logout.mutate()} loading={logout.isPending}>
-                <Icon name="logout" />
-                Sign out
-              </Button>
-              {logout.error && (
-                <p role="alert" className="px-3 text-sm text-rose-700">
-                  {logout.error.message}
-                </p>
+          <div className="shell-header-right">
+            <NotificationBell />
+            <Menu
+              label={`Account menu for ${name}`}
+              align="end"
+              className="account-menu"
+              triggerClassName="account-trigger"
+              panelClassName="account-popover"
+              trigger={
+                <>
+                  <span className="profile-avatar">{initials(name)}</span>
+                  <span className="profile-label">
+                    <strong>{name}</strong>
+                    <small>{active?.role_label ?? 'My account'}</small>
+                  </span>
+                  <Icon name="chevron" />
+                </>
+              }
+            >
+              {({ close }) => (
+                <>
+                  <div className="account-popover-heading">
+                    <strong>{name}</strong>
+                    <span>{me?.email}</span>
+                  </div>
+                  <Link to="/app/settings" className="menu-item" onClick={close}>
+                    <Icon name="user" />
+                    Profile & settings
+                  </Link>
+                  <Link to="/app/help" className="menu-item" onClick={close}>
+                    <Icon name="help" />
+                    Help & Support
+                  </Link>
+                  <Button variant="ghost" onClick={() => logout.mutate()} loading={logout.isPending}>
+                    <Icon name="logout" />
+                    Sign out
+                  </Button>
+                  {logout.error && (
+                    <p role="alert" className="px-3 text-sm text-rose-700">
+                      {logout.error.message}
+                    </p>
+                  )}
+                </>
               )}
-            </div>
-          </details>
+            </Menu>
+          </div>
         </header>
         <main id="main" className="workspace-main">
           <Outlet />

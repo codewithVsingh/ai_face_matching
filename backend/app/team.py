@@ -1,0 +1,284 @@
+"""Team rules for a workspace: invitations, role changes, removal (Phase 8).
+
+Everything that can escalate privilege or lock a workspace out of itself is decided HERE, on the
+server, from `app.permissions`:
+
+* an actor can only hand out / change / remove roles `permissions` allows it to (an admin cannot
+  create or touch owners or other admins, nobody can promote themselves);
+* the last remaining owner can never be demoted, removed or leave;
+* invitation tokens are random, only their hash is stored, they expire and work exactly once.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+
+from fastapi import HTTPException, status
+from sqlalchemy import func, select, update
+from sqlalchemy.orm import Session
+
+from app import notifications, permissions
+from app.audit import audit
+from app.config import get_settings
+from app.models import Membership, Organization, User, WorkspaceInvitation
+from app.security import new_token
+
+
+def hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def _forbidden(message: str) -> HTTPException:
+    return HTTPException(status.HTTP_403_FORBIDDEN, message)
+
+
+def _gone(message: str) -> HTTPException:
+    return HTTPException(status.HTTP_410_GONE, message)
+
+
+@dataclass
+class Created:
+    invitation: WorkspaceInvitation
+    token: str  # shown once to the inviter, never stored
+
+
+# ---- invitations -------------------------------------------------------------------------------
+def invite(
+    db: Session, org_id: uuid.UUID, actor: User, actor_role: str, email: str, role: str
+) -> Created:
+    if role not in permissions.ROLES:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown role")
+    if not permissions.may_assign(actor_role, role):
+        raise _forbidden("Your role cannot invite people with that role.")
+    email = email.strip().lower()
+    already = db.scalar(
+        select(Membership.user_id)
+        .join(User, User.id == Membership.user_id)
+        .where(Membership.org_id == org_id, User.email == email)
+    )
+    if already is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "That person is already a member.")
+    # a fresh link replaces an earlier pending one for the same address
+    db.execute(
+        update(WorkspaceInvitation)
+        .where(
+            WorkspaceInvitation.org_id == org_id,
+            WorkspaceInvitation.email == email,
+            WorkspaceInvitation.accepted_at.is_(None),
+            WorkspaceInvitation.revoked_at.is_(None),
+        )
+        .values(revoked_at=datetime.now(UTC))
+    )
+    token = new_token()
+    inv = WorkspaceInvitation(
+        org_id=org_id,
+        email=email,
+        role=role,
+        token_hash=hash_token(token),
+        invited_by=actor.id,
+        expires_at=datetime.now(UTC) + timedelta(days=get_settings().invitation_ttl_days),
+    )
+    db.add(inv)
+    db.flush()
+    audit(
+        db,
+        "team.invite",
+        org_id=org_id,
+        actor=actor.id,
+        object_type="invitation",
+        object_id=inv.id,
+        role=role,
+    )
+    return Created(inv, token)
+
+
+def revoke_invitation(
+    db: Session, org_id: uuid.UUID, actor: User, actor_role: str, invitation_id: uuid.UUID
+) -> None:
+    inv = db.scalar(
+        select(WorkspaceInvitation)
+        .where(WorkspaceInvitation.id == invitation_id, WorkspaceInvitation.org_id == org_id)
+        .with_for_update()
+    )
+    if inv is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Invitation not found")
+    if inv.accepted_at is not None or inv.revoked_at is not None:
+        return  # already settled; revoking twice is harmless
+    if not permissions.may_assign(actor_role, inv.role):
+        raise _forbidden("Your role cannot revoke that invitation.")
+    inv.revoked_at = datetime.now(UTC)
+    audit(
+        db,
+        "team.invite_revoked",
+        org_id=org_id,
+        actor=actor.id,
+        object_type="invitation",
+        object_id=inv.id,
+    )
+
+
+def find_invitation(db: Session, token: str, *, lock: bool = False) -> WorkspaceInvitation:
+    q = select(WorkspaceInvitation).where(WorkspaceInvitation.token_hash == hash_token(token))
+    if lock:
+        q = q.with_for_update()
+    inv = db.scalar(q)
+    if inv is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "This invitation link is not valid.")
+    return inv
+
+
+def check_usable(inv: WorkspaceInvitation) -> None:
+    if inv.revoked_at is not None:
+        raise _gone("This invitation was withdrawn.")
+    if inv.accepted_at is not None:
+        raise _gone("This invitation was already used.")
+    if inv.expires_at <= datetime.now(UTC):
+        raise _gone("This invitation has expired. Ask for a new link.")
+
+
+def accept(db: Session, inv: WorkspaceInvitation, user: User) -> Organization:
+    """Turn a valid invitation into a membership for `user` (caller holds the row lock)."""
+    check_usable(inv)
+    if inv.email != user.email:
+        raise _forbidden(
+            "This invitation was sent to a different e-mail address. Sign in with that address."
+        )
+    org = db.get(Organization, inv.org_id)
+    if org is None:  # workspace vanished
+        raise _gone("This workspace no longer exists.")
+    if db.get(Membership, (inv.org_id, user.id)) is not None:
+        inv.accepted_at = datetime.now(UTC)
+        inv.accepted_by = user.id
+        return org
+    db.add(Membership(org_id=inv.org_id, user_id=user.id, role=inv.role))
+    inv.accepted_at = datetime.now(UTC)
+    inv.accepted_by = user.id
+    audit(
+        db,
+        "team.joined",
+        org_id=inv.org_id,
+        actor=user.id,
+        object_type="user",
+        object_id=user.id,
+        role=inv.role,
+    )
+    notifications.notify(
+        db,
+        inv.org_id,
+        notifications.admins_of(db, inv.org_id),
+        "team.joined",
+        f"{user.display_name} joined {org.name}",
+        body=f"Role: {permissions.ROLE_LABELS[inv.role]}",
+        link="/app/team",
+        skip=user.id,
+    )
+    return org
+
+
+# ---- roles and removal ---------------------------------------------------------------------------
+def _members_locked(db: Session, org_id: uuid.UUID) -> list[Membership]:
+    return list(db.scalars(select(Membership).where(Membership.org_id == org_id).with_for_update()))
+
+
+def _owner_count(members: list[Membership]) -> int:
+    return sum(1 for m in members if m.role == "owner")
+
+
+def change_role(
+    db: Session, org_id: uuid.UUID, actor: User, actor_role: str, target_id: uuid.UUID, role: str
+) -> Membership:
+    if role not in permissions.ROLES:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown role")
+    members = _members_locked(db, org_id)  # serialises concurrent team changes
+    target = next((m for m in members if m.user_id == target_id), None)
+    if target is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Member not found")
+    if target.role == role:
+        return target
+    if target_id == actor.id:
+        # only an owner may step down, and only while another owner remains
+        if actor_role != "owner":
+            raise _forbidden("You cannot change your own role.")
+    elif not permissions.may_manage(actor_role, target.role):
+        raise _forbidden("Your role cannot change this member.")
+    if not permissions.may_assign(actor_role, role):
+        raise _forbidden("Your role cannot assign that role.")
+    if target.role == "owner" and _owner_count(members) <= 1:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "A workspace needs at least one owner. Make someone else an owner first.",
+        )
+    old = target.role
+    target.role = role
+    audit(
+        db,
+        "team.role_changed",
+        org_id=org_id,
+        actor=actor.id,
+        object_type="user",
+        object_id=target_id,
+        old_role=old,
+        new_role=role,
+    )
+    notifications.notify(
+        db,
+        org_id,
+        [target_id],
+        "team.role_changed",
+        "Your role changed",
+        body=f"You are now: {permissions.ROLE_LABELS[role]}",
+        link="/app/team",
+        skip=actor.id,
+    )
+    return target
+
+
+def remove_member(
+    db: Session, org_id: uuid.UUID, actor: User, actor_role: str, target_id: uuid.UUID
+) -> None:
+    members = _members_locked(db, org_id)
+    target = next((m for m in members if m.user_id == target_id), None)
+    if target is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Member not found")
+    leaving = target_id == actor.id
+    if not leaving and not permissions.may_manage(actor_role, target.role):
+        raise _forbidden("Your role cannot remove this member.")
+    if target.role == "owner" and _owner_count(members) <= 1:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "The last owner cannot leave or be removed. Make someone else an owner first.",
+        )
+    org_name = (
+        db.scalar(select(Organization.name).where(Organization.id == org_id)) or "the workspace"
+    )
+    removed = db.get(User, target_id)
+    db.delete(target)
+    audit(
+        db,
+        "team.left" if leaving else "team.removed",
+        org_id=org_id,
+        actor=actor.id,
+        object_type="user",
+        object_id=target_id,
+        role=target.role,
+    )
+    notifications.notify(
+        db,
+        org_id,
+        notifications.admins_of(db, org_id),
+        "team.left" if leaving else "team.removed",
+        f"{removed.display_name if removed else 'A member'} "
+        f"{'left' if leaving else 'was removed from'} {org_name}",
+        link="/app/team",
+        skip=actor.id,
+    )
+
+
+def member_count(db: Session, org_id: uuid.UUID) -> int:
+    return int(
+        db.scalar(select(func.count()).select_from(Membership).where(Membership.org_id == org_id))
+        or 0
+    )

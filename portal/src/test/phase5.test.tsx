@@ -43,7 +43,7 @@ function withEvent(ev: EventItem, page: React.ReactElement) {
       <Route element={<Outlet context={{ event: ev }} />}>
         <Route index element={page} />
       </Route>
-      <Route path="/app" element={<p>THE EVENTS LIST</p>} />
+      <Route path="/app/events" element={<p>THE EVENTS LIST</p>} />
     </Routes>
   )
 }

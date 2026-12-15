@@ -8,7 +8,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel
 from sqlalchemy import func, select
 
-from app.deps import WRITE_ROLES, CurrentUser, DbSession
+from app.deps import WRITE_ROLES, ActiveWorkspace, CurrentUser, DbSession
 from app.models import (
     UPLOAD_ACTIVE_STATES,
     DeletionTombstone,
@@ -50,13 +50,16 @@ class UsageOut(BaseModel):
 
 
 @router.get("/usage", response_model=UsageOut)
-def usage(user: CurrentUser, db: DbSession) -> UsageOut:
-    memberships = db.execute(
+def usage(user: CurrentUser, db: DbSession, active: ActiveWorkspace) -> UsageOut:
+    q = (
         select(Organization.id, Organization.name, Membership.role)
         .join(Membership, Membership.org_id == Organization.id)
         .where(Membership.user_id == user.id, Membership.role.in_(WRITE_ROLES))
         .order_by(Organization.name, Organization.id)
-    ).all()
+    )
+    if active:
+        q = q.where(Organization.id == active)
+    memberships = db.execute(q).all()
     workspaces = {
         oid: WorkspaceUsage(org_id=oid, org_name=name, role=role) for oid, name, role in memberships
     }

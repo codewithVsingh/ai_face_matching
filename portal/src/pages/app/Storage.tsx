@@ -19,7 +19,7 @@ export default function Storage() {
     <>
       <PageHeader
         title="Storage usage"
-        subtitle="A clear picture of the files in your workspaces."
+        subtitle="A clear picture of the files in this workspace."
         actions={
           <Button variant="secondary" onClick={() => usage.refetch()} loading={usage.isFetching}>
             Refresh usage
@@ -117,7 +117,7 @@ export default function Storage() {
                   ? `${totals.pending} deletion cleanup job(s) are still pending.`
                   : 'Storage totals refresh periodically and can change while processing finishes.'}
               </p>
-              <Link to="/app">Manage your events →</Link>
+              <Link to="/app/events">Manage your events →</Link>
             </div>
           </div>
         </>

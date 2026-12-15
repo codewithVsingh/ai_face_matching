@@ -1,7 +1,116 @@
 // Shapes returned by the backend (see backend/app/api/*.py). Keep in sync by hand.
 
-export type Membership = { org_id: string; org_name: string; role: 'owner' | 'photographer' }
-export type Me = { id: string; email: string; display_name: string; memberships: Membership[] }
+export type Role = 'owner' | 'admin' | 'photographer' | 'collaborator' | 'organizer'
+export type AccountType = 'photographer' | 'studio' | 'organizer'
+export type Membership = {
+  org_id: string
+  org_name: string
+  role: Role
+  /** Phase 8 additions (absent from older servers) */
+  role_label?: string
+  onboarding_status?: 'pending' | 'completed' | 'skipped'
+  logo_url?: string | null
+  capabilities?: string[]
+}
+export type Me = {
+  id: string
+  email: string
+  display_name: string
+  memberships: Membership[]
+  account_type?: AccountType | null
+  timezone?: string | null
+}
+
+export type Workspace = {
+  id: string
+  name: string
+  role: Role
+  role_label: string
+  capabilities: string[]
+  onboarding_status: 'pending' | 'completed' | 'skipped'
+  business_type: string | null
+  description: string | null
+  contact_email: string | null
+  contact_phone: string | null
+  website: string | null
+  location: string | null
+  social_links: Record<string, string>
+  brand_color: string | null
+  timezone: string | null
+  interests: string[]
+  preferred_modules: string[]
+  logo_url: string | null
+  completeness: number
+  missing: string[]
+  member_count: number
+  created_at: string
+}
+export type WorkspacePatch = Partial<
+  Pick<
+    Workspace,
+    | 'name'
+    | 'business_type'
+    | 'description'
+    | 'contact_email'
+    | 'contact_phone'
+    | 'website'
+    | 'location'
+    | 'social_links'
+    | 'brand_color'
+    | 'timezone'
+    | 'interests'
+    | 'preferred_modules'
+  >
+>
+export type Member = {
+  user_id: string
+  email: string
+  display_name: string
+  role: Role
+  role_label: string
+  joined_at: string
+  is_you: boolean
+  you_can_manage: boolean
+}
+export type Invitation = {
+  id: string
+  email: string
+  role: Role
+  role_label: string
+  created_at: string
+  expires_at: string
+  expired: boolean
+  invited_by: string | null
+}
+export type InvitationCreated = Invitation & { token: string; accept_path: string; delivery: 'link' }
+export type InvitationPreview = {
+  workspace_name: string
+  role: Role
+  role_label: string
+  email_hint: string
+  expires_at: string
+  account_exists: boolean
+}
+export type PermissionMatrix = {
+  you: Role
+  roles: { role: Role; label: string; summary: string; capabilities: string[] }[]
+  assignable_by_you: Role[]
+}
+export type AppNotification = {
+  id: string
+  org_id: string
+  org_name: string
+  kind: string
+  title: string
+  body: string | null
+  link: string | null
+  created_at: string
+  read: boolean
+}
+export type NotificationPage = { items: AppNotification[]; unread: number }
+export type SessionInfo = { id: string; label: string; created_at: string; expires_at: string; current: boolean }
+export type Preferences = { notifications: Record<string, boolean>; timezone: string | null; categories: string[] }
+export type SupportInfo = { configured: boolean; email: string | null; message: string | null }
 export type WorkspaceUsage = Membership & {
   original_bytes: number
   preview_bytes: number
@@ -167,7 +276,7 @@ export type People = {
 }
 
 // ---- activity log (owner only) ----
-export type ActivityCategory = 'photos' | 'events' | 'sharing' | 'guests' | 'downloads' | 'people'
+export type ActivityCategory = 'photos' | 'events' | 'sharing' | 'guests' | 'downloads' | 'people' | 'team'
 export type ActivityItem = {
   id: number
   created_at: string

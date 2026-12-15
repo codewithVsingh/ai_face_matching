@@ -66,8 +66,13 @@ def allowed_origins(host: str | None) -> set[str]:
     return out
 
 
+_LOGO_PATH = re.compile(r"^/api/workspaces/[0-9a-fA-F-]{36}/logo$")
+
+
 def body_limit(method: str, path: str) -> int:
     s = get_settings()
+    if method == "PUT" and _LOGO_PATH.match(path):
+        return s.logo_max_bytes + _OVERHEAD
     if method == "POST" and _UPLOAD_PATH.match(path):
         return s.max_upload_bytes + _OVERHEAD
     if method == "POST" and path == "/api/guest/search":

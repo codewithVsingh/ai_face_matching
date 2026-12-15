@@ -12,7 +12,7 @@ from sqlalchemy import delete, func, select, update
 
 from app import exports, jobs, tombstones, watermark
 from app.audit import audit
-from app.deps import OWNER_ONLY, WRITE_ROLES, CurrentUser, DbSession, load_event
+from app.deps import OWNER_ONLY, WRITE_ROLES, ActiveWorkspace, CurrentUser, DbSession, load_event
 from app.faces.registry import DEFAULT_EMBEDDER
 from app.models import (
     UPLOAD_ACTIVE_STATES,
@@ -93,12 +93,14 @@ def _asset_count(db, event_id: uuid.UUID, *, include_trashed: bool = False) -> i
 
 
 @router.post("", response_model=EventOut, status_code=status.HTTP_201_CREATED)
-def create_event(body: EventIn, user: CurrentUser, db: DbSession) -> EventOut:
+def create_event(
+    body: EventIn, user: CurrentUser, db: DbSession, active: ActiveWorkspace
+) -> EventOut:
     q = select(Membership.org_id).where(
         Membership.user_id == user.id, Membership.role.in_(WRITE_ROLES)
     )
-    if body.org_id:
-        q = q.where(Membership.org_id == body.org_id)
+    if body.org_id or active:  # an explicit org wins; else the workspace the portal is showing
+        q = q.where(Membership.org_id == (body.org_id or active))
     org_id = db.scalar(q.order_by(Membership.created_at).limit(1))
     if org_id is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Organization not found")
@@ -121,20 +123,23 @@ def create_event(body: EventIn, user: CurrentUser, db: DbSession) -> EventOut:
 
 
 @router.get("", response_model=list[EventOut])
-def list_events(user: CurrentUser, db: DbSession) -> list[EventOut]:
+def list_events(user: CurrentUser, db: DbSession, active: ActiveWorkspace) -> list[EventOut]:
     counts = (
         select(MediaAsset.event_id, func.count().label("n"))
         .where(MediaAsset.deleted_at.is_(None))
         .group_by(MediaAsset.event_id)
         .subquery()
     )
-    rows = db.execute(
+    rows = (
         select(Event, func.coalesce(counts.c.n, 0))
         .join(Membership, Membership.org_id == Event.org_id)
         .outerjoin(counts, counts.c.event_id == Event.id)
-        .where(Membership.user_id == user.id)
+        .where(Membership.user_id == user.id, Membership.role.in_(WRITE_ROLES))
         .order_by(Event.created_at.desc())
-    ).all()
+    )
+    if active:
+        rows = rows.where(Event.org_id == active)
+    rows = db.execute(rows).all()
     return [_out(e, n) for e, n in rows]
 
 

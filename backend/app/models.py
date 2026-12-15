@@ -27,7 +27,10 @@ from app.db import Base
 
 EMBED_DIM = 128  # SFace
 
-ROLES = ("owner", "photographer")
+from app.permissions import ROLES
+
+ACCOUNT_TYPES = ("photographer", "studio", "organizer")
+ONBOARDING_STATUSES = ("pending", "completed", "skipped")
 ASSET_STATUSES = ("uploaded", "processing", "ready", "quarantined", "failed")
 JOB_STATES = ("queued", "leased", "succeeded", "failed")
 STORAGE_KINDS = ("original", "thumb", "preview")
@@ -79,9 +82,27 @@ class Organization(Base):
     # Phase 6: cap on ORIGINAL bytes (plus bytes reserved by pending uploads). NULL = the
     # AFM_DEFAULT_ORG_QUOTA_BYTES default, which itself defaults to "no limit".
     storage_quota_bytes: Mapped[int | None] = mapped_column(sa.BigInteger)
+    # Phase 8: studio profile, brand, preferences and onboarding progress of the workspace
+    business_type: Mapped[str | None] = mapped_column(sa.Text)
+    description: Mapped[str | None] = mapped_column(sa.Text)
+    contact_email: Mapped[str | None] = mapped_column(sa.Text)
+    contact_phone: Mapped[str | None] = mapped_column(sa.Text)
+    website: Mapped[str | None] = mapped_column(sa.Text)
+    location: Mapped[str | None] = mapped_column(sa.Text)
+    social_links: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    brand_color: Mapped[str | None] = mapped_column(sa.Text)  # "#rrggbb"
+    settings: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    interests: Mapped[list] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    preferred_modules: Mapped[list] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    onboarding_status: Mapped[str] = mapped_column(sa.Text, server_default="completed")
+    logo_data: Mapped[bytes | None] = mapped_column(sa.LargeBinary)  # <= 512 px PNG, kept in the DB
+    logo_content_type: Mapped[str | None] = mapped_column(sa.Text)
+    logo_sha256: Mapped[str | None] = mapped_column(sa.Text)
+    logo_updated_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     created_at: Mapped[datetime] = created()
     __table_args__ = (
         CheckConstraint("length(trim(name)) > 0", name="name_not_blank"),
+        CheckConstraint(_in("onboarding_status", ONBOARDING_STATUSES), name="onboarding_valid"),
         CheckConstraint(
             "storage_quota_bytes IS NULL OR storage_quota_bytes >= 0",
             name="storage_quota_non_negative",
@@ -96,6 +117,8 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(sa.Text)
     display_name: Mapped[str] = mapped_column(sa.Text)
     is_active: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("true"))
+    account_type: Mapped[str | None] = mapped_column(sa.Text)  # chosen at registration (Phase 8)
+    preferences: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
     created_at: Mapped[datetime] = created()
     __table_args__ = (
         UniqueConstraint("email"),
@@ -116,6 +139,59 @@ class Membership(Base):
     __table_args__ = (CheckConstraint(_in("role", ROLES), name="role_valid"),)
 
 
+class WorkspaceInvitation(Base):
+    """An invitation to join a workspace. Only the SHA-256 of the secret link token is stored; the
+    token is shown once to the inviter. Single use (accepted_at), time limited (expires_at)."""
+
+    __tablename__ = "workspace_invitation"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("organization.id", ondelete="CASCADE"))
+    email: Mapped[str] = mapped_column(sa.Text)  # lower-cased
+    role: Mapped[str] = mapped_column(sa.Text)
+    token_hash: Mapped[str] = mapped_column(sa.Text)
+    invited_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("app_user.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = created()
+    expires_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))
+    accepted_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    accepted_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("app_user.id", ondelete="SET NULL")
+    )
+    revoked_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    __table_args__ = (
+        UniqueConstraint("token_hash"),
+        CheckConstraint(_in("role", ROLES), name="role_valid"),
+        CheckConstraint("email = lower(email)", name="email_lowercase"),
+        Index("ix_workspace_invitation_org_id", "org_id"),
+        Index(
+            "uq_workspace_invitation_pending",
+            "org_id",
+            "email",
+            unique=True,
+            postgresql_where=text("accepted_at IS NULL AND revoked_at IS NULL"),
+        ),
+    )
+
+
+class Notification(Base):
+    """In-app notification for one user inside one workspace (Phase 8 foundation)."""
+
+    __tablename__ = "notification"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("organization.id", ondelete="CASCADE"))
+    user_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("app_user.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(sa.Text)  # e.g. "team.joined"
+    title: Mapped[str] = mapped_column(sa.Text)
+    body: Mapped[str | None] = mapped_column(sa.Text)
+    link: Mapped[str | None] = mapped_column(sa.Text)  # an in-app path, never an external URL
+    created_at: Mapped[datetime] = created()
+    read_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    __table_args__ = (
+        Index("ix_notification_user_id_org_id_created_at", "user_id", "org_id", "created_at"),
+    )
+
+
 class UserSession(Base):
     """Server-side session. Only the SHA-256 of the cookie token is stored."""
 
@@ -125,6 +201,7 @@ class UserSession(Base):
     token_hash: Mapped[str] = mapped_column(sa.Text)
     expires_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    label: Mapped[str | None] = mapped_column(sa.Text)  # coarse "Chrome on Windows"; no IP address
     created_at: Mapped[datetime] = created()
     __table_args__ = (UniqueConstraint("token_hash"), Index("ix_user_session_user_id", "user_id"))
 

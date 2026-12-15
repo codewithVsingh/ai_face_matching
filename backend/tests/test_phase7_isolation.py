@@ -22,6 +22,7 @@ from tests.guest_support import add_photo, create_grant, enter
 PUBLIC_STAFF = {
     ("POST", "/api/auth/register"),
     ("POST", "/api/auth/login"),
+    ("GET", "/api/invitations/{token}"),  # public on purpose: the secret token is the credential
     ("POST", "/api/auth/logout"),  # always succeeds: ends the presented session, if any
     ("GET", "/healthz"),
 }

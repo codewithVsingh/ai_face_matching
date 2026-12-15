@@ -403,6 +403,8 @@ def run_one(session_factory: sessionmaker, pipeline: Pipeline, worker_id: str) -
             db.commit()
             pipeline.after_rollback()
             log.warning("job %s %s terminal: %s", job_id, kind, exc.code)
+            if kind == jobs.PROCESS_ASSET:
+                _notify_asset_problem(db, asset_id)
         except Exception as exc:
             db.rollback()
             pipeline.after_rollback()
@@ -423,7 +425,36 @@ def run_one(session_factory: sessionmaker, pipeline: Pipeline, worker_id: str) -
             log.exception(
                 "job %s %s failed (%s)", job_id, kind, "will retry" if retry else "terminal"
             )
+            if not retry and kind == jobs.PROCESS_ASSET:
+                _notify_asset_problem(db, asset_id)
         return True
+
+
+def _notify_asset_problem(db: Session, asset_id) -> None:
+    """Tell the workspace's owners and admins that a photo could not be published (Phase 8
+    notification foundation). Best effort: a notification problem never disturbs the worker."""
+    try:
+        from app import notifications
+
+        asset = db.get(MediaAsset, asset_id, populate_existing=True)
+        if asset is None or asset.status not in ("quarantined", "failed"):
+            return
+        quarantined = asset.status == "quarantined"
+        notifications.notify(
+            db,
+            asset.org_id,
+            notifications.admins_of(db, asset.org_id),
+            "uploads.quarantined" if quarantined else "uploads.failed",
+            "A photo was blocked by the malware scanner"
+            if quarantined
+            else "A photo could not be processed",
+            body=asset.original_filename[:120],
+            link=f"/app/events/{asset.event_id}",
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+        log.warning("could not create the upload notification", exc_info=True)
 
 
 def _finish_abandoned(db: Session, job_id: int) -> None:

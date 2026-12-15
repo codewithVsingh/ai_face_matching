@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime, timedelta
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 
+from app import permissions, team
 from app import register as deletion_register
 from app.audit import audit
 from app.config import get_settings
@@ -16,6 +17,7 @@ from app.deps import SESSION_COOKIE, CurrentUser, DbSession
 from app.models import Membership, Organization, User, UserSession
 from app.ratelimit import client_ip, enforce, login_limiter
 from app.security import hash_password, needs_rehash, new_token, token_hash, verify_password
+from app.sessions import label_from_user_agent
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -27,6 +29,10 @@ class RegisterIn(BaseModel):
     password: str = Field(max_length=128)
     display_name: ShortText
     org_name: ShortText | None = None
+    # Phase 8: what kind of account this is, and (optionally) the invitation being accepted. With
+    # an invitation the person joins that workspace and no workspace of their own is created.
+    account_type: Literal["photographer", "studio", "organizer"] = "photographer"
+    invite_token: str | None = Field(default=None, max_length=200)
 
 
 class LoginIn(BaseModel):
@@ -38,6 +44,10 @@ class MembershipOut(BaseModel):
     org_id: uuid.UUID
     org_name: str
     role: str
+    role_label: str = ""
+    onboarding_status: str = "completed"
+    logo_url: str | None = None
+    capabilities: list[str] = []
 
 
 class MeOut(BaseModel):
@@ -45,9 +55,13 @@ class MeOut(BaseModel):
     email: str
     display_name: str
     memberships: list[MembershipOut]
+    account_type: str | None = None
+    timezone: str | None = None
 
 
-def _start_session(db, response: Response, user_id: uuid.UUID) -> None:
+def _start_session(
+    db, response: Response, user_id: uuid.UUID, request: Request | None = None
+) -> None:
     settings = get_settings()
     token = new_token()
     db.add(
@@ -55,6 +69,7 @@ def _start_session(db, response: Response, user_id: uuid.UUID) -> None:
             user_id=user_id,
             token_hash=token_hash(token),
             expires_at=datetime.now(UTC) + timedelta(days=settings.session_ttl_days),
+            label=label_from_user_agent(request.headers.get("user-agent")) if request else None,
         )
     )
     response.set_cookie(
@@ -80,16 +95,31 @@ def _revoke_presented_session(db, request: Request) -> None:
 
 def _me(db, user: User) -> MeOut:
     rows = db.execute(
-        select(Membership.org_id, Organization.name, Membership.role)
-        .join(Organization, Organization.id == Membership.org_id)
+        select(Organization, Membership.role)
+        .join(Membership, Membership.org_id == Organization.id)
         .where(Membership.user_id == user.id)
-        .order_by(Organization.name)
+        .order_by(Membership.created_at, Organization.name)
     ).all()
     return MeOut(
         id=user.id,
         email=user.email,
         display_name=user.display_name,
-        memberships=[MembershipOut(org_id=r[0], org_name=r[1], role=r[2]) for r in rows],
+        account_type=user.account_type,
+        timezone=(user.preferences or {}).get("timezone"),
+        memberships=[
+            MembershipOut(
+                org_id=o.id,
+                org_name=o.name,
+                role=role,
+                role_label=permissions.ROLE_LABELS[role],
+                onboarding_status=o.onboarding_status,
+                logo_url=f"/api/workspaces/{o.id}/logo?v={o.logo_sha256[:12]}"
+                if o.logo_sha256
+                else None,
+                capabilities=permissions.capabilities_of(role),
+            )
+            for o, role in rows
+        ],
     )
 
 
@@ -105,16 +135,33 @@ def register(body: RegisterIn, request: Request, response: Response, db: DbSessi
             f"Password must be at least {settings.min_password_length} characters",
         )
     email = body.email.lower()
-    org = Organization(
-        id=uuid.uuid4(), name=(body.org_name or f"{body.display_name}'s studio").strip()
-    )
+    invitation = None
+    if body.invite_token:
+        invitation = team.find_invitation(db, body.invite_token, lock=True)
+        team.check_usable(invitation)
+        if invitation.email != email:
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN,
+                "This invitation was sent to a different e-mail address.",
+            )
     user = User(
         id=uuid.uuid4(),
         email=email,
         password_hash=hash_password(body.password),
         display_name=body.display_name.strip(),
+        account_type=body.account_type,
     )
-    db.add_all([org, user])
+    org = None
+    if invitation is None:
+        org = Organization(
+            id=uuid.uuid4(),
+            name=(body.org_name or f"{body.display_name}'s studio").strip(),
+            business_type={"photographer": "individual", "studio": "studio",
+                           "organizer": "event_organizer"}[body.account_type],
+            onboarding_status="pending",
+        )  # fmt: skip
+        db.add(org)
+    db.add(user)
     try:
         db.flush()
     except IntegrityError:
@@ -122,9 +169,21 @@ def register(body: RegisterIn, request: Request, response: Response, db: DbSessi
         raise HTTPException(
             status.HTTP_409_CONFLICT, "An account with this e-mail already exists"
         ) from None
-    db.add(Membership(org_id=org.id, user_id=user.id, role="owner"))
-    _start_session(db, response, user.id)
-    audit(db, "user.register", org_id=org.id, actor=user.id, object_type="user", object_id=user.id)
+    if invitation is not None:
+        team.accept(db, invitation, user)
+    else:
+        db.add(Membership(org_id=org.id, user_id=user.id, role="owner"))
+    _start_session(db, response, user.id, request)
+    audit(
+        db,
+        "user.register",
+        org_id=org.id if org else invitation.org_id,
+        actor=user.id,
+        object_type="user",
+        object_id=user.id,
+        account_type=body.account_type,
+        invited=invitation is not None,
+    )
     db.commit()
     return _me(db, user)
 
@@ -150,7 +209,7 @@ def login(body: LoginIn, request: Request, response: Response, db: DbSession) ->
         user.password_hash = hash_password(body.password)
     # Session fixation hygiene: a token the browser already holds is retired, never promoted.
     _revoke_presented_session(db, request)
-    _start_session(db, response, user.id)
+    _start_session(db, response, user.id, request)
     audit(db, "user.login", actor=user.id, object_type="user", object_id=user.id)
     db.commit()
     return _me(db, user)

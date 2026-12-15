@@ -14,7 +14,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel
 from sqlalchemy import or_, select
 
-from app.deps import OWNER_ONLY, CurrentUser, DbSession
+from app.deps import ACTIVITY_ROLES, ActiveWorkspace, CurrentUser, DbSession
 from app.models import AuditEvent, DeletionTombstone, Event, Membership, User
 
 router = APIRouter(prefix="/api", tags=["activity"])
@@ -27,6 +27,7 @@ CATEGORIES: dict[str, tuple[str, ...]] = {
     "guests": ("guest.",),
     "downloads": ("export.", "guest.export."),
     "people": ("people.",),
+    "team": ("team.", "workspace.", "user."),
 }
 
 
@@ -60,14 +61,15 @@ class DeletionOut(BaseModel):
     attempts: int
 
 
-def _owned_orgs(db, user) -> list[uuid.UUID]:
-    return list(
-        db.scalars(
-            select(Membership.org_id).where(
-                Membership.user_id == user.id, Membership.role.in_(OWNER_ONLY)
-            )
-        )
+def _owned_orgs(db, user, active: uuid.UUID | None = None) -> list[uuid.UUID]:
+    """Workspaces whose history the caller may read (owners and admins), narrowed to the one the
+    portal is showing."""
+    q = select(Membership.org_id).where(
+        Membership.user_id == user.id, Membership.role.in_(ACTIVITY_ROLES)
     )
+    if active:
+        q = q.where(Membership.org_id == active)
+    return list(db.scalars(q))
 
 
 def _check_event(db, orgs: list[uuid.UUID], event_id: uuid.UUID | None) -> None:
@@ -90,12 +92,14 @@ def _check_event(db, orgs: list[uuid.UUID], event_id: uuid.UUID | None) -> None:
 def activity(
     user: CurrentUser,
     db: DbSession,
+    active: ActiveWorkspace,
     event_id: uuid.UUID | None = None,
-    category: Literal["photos", "events", "sharing", "guests", "downloads", "people"] | None = None,
+    category: Literal["photos", "events", "sharing", "guests", "downloads", "people", "team"]
+    | None = None,
     before: int | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> ActivityPage:
-    orgs = _owned_orgs(db, user)
+    orgs = _owned_orgs(db, user, active)
     if not orgs:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found")
     _check_event(db, orgs, event_id)
@@ -136,10 +140,10 @@ def activity(
 
 @router.get("/deletions", response_model=list[DeletionOut])
 def deletions(
-    user: CurrentUser, db: DbSession, event_id: uuid.UUID | None = None
+    user: CurrentUser, db: DbSession, active: ActiveWorkspace, event_id: uuid.UUID | None = None
 ) -> list[DeletionOut]:
     """Deletion records: what was deleted, by whom, when - and whether its stored files are gone."""
-    orgs = _owned_orgs(db, user)
+    orgs = _owned_orgs(db, user, active)
     if not orgs:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found")
     q = (

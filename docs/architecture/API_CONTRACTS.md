@@ -110,3 +110,27 @@ is passed. Phase 6 adds no biometric processing.
 - `/docs`, `/redoc`, `/openapi.json` exist only when `AFM_ENV=dev`.
 - Every response carries `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`, `Cross-Origin-Resource-Policy`, `Permissions-Policy`, a CSP, and `/api/` responses `Cache-Control: no-store`.
 - Operator CLI: `afm register status|verify|reconcile|backfill|ack-missing`.
+
+## Phase 8 changes (workspaces, team, notifications, settings)
+
+**Active workspace.** The portal sends `X-Workspace-Id: <org id>` with every `/api/...` request. A value that is not one of the caller's workspaces answers **404**.
+Without the header, list endpoints behave as before (all of the caller's workspaces). Honoured by: events list/create, `/api/account/usage`, `/api/activity` (+ deletions), `/api/notifications`.
+
+**Roles and capabilities** (`backend/app/permissions.py`, enforced on the server): `owner`, `admin`, `photographer`, `collaborator`, `organizer`.
+`workspace.view` (all) - `workspace.manage`, `team.view`, `team.manage`, `activity.view` (owner, admin) - `events.write`, `storage.view` (owner, admin, photographer) - `workspace.delete_data` (owner only; permanent deletion stays owner-only).
+Admins can assign or manage only photographer/collaborator/organizer; nobody can promote above their own level; the last owner cannot be removed, demoted or leave.
+Collaborators and organisers see no event data until per-event assignment exists (planned). A missing capability inside your own workspace answers **403**, another person's workspace **404**.
+
+| Endpoint | Notes |
+|---|---|
+| `GET/POST /api/workspaces`, `GET/PATCH /api/workspaces/{id}` | list (with role, capabilities, completeness), create (max 10 owned; rate-limited), profile; PATCH validates phone, URL (http/https hosts only), `#rrggbb`, IANA time zone, social keys, interests/modules |
+| `POST /api/workspaces/{id}/onboarding` | `{status: completed|skipped}`; owner/admin |
+| `PUT/DELETE/GET /api/workspaces/{id}/logo` | multipart image; re-encoded to PNG <= 512 px; GET is ETag-cached |
+| `GET /api/workspaces/{id}/permissions` | role table + what the caller may assign |
+| `GET /api/workspaces/{id}/members`, `PATCH|DELETE .../members/{user_id}` | DELETE on yourself = leave |
+| `GET/POST /api/workspaces/{id}/invitations`, `DELETE .../invitations/{id}` | the create response returns the token **once** plus `accept_path` and `delivery: "link"`; **no e-mail is sent** |
+| `GET /api/invitations/{token}` (public, rate-limited), `POST /api/invitations/{token}/accept` | 404 unknown, **410** used/expired/revoked, 403 when the signed-in e-mail differs |
+| `POST /api/auth/register` | new optional `account_type`, `invite_token` (joins that workspace; no personal workspace is created) |
+| `GET /api/notifications`, `POST .../{id}/read`, `POST .../read-all` | per user and active workspace; preference categories `team`, `uploads`, `system` |
+| `GET/DELETE /api/account/sessions[/{id}]`, `POST /api/account/sessions/revoke-others` | revocations are written to the deletion/revocation register |
+| `GET/PATCH /api/account/preferences`, `GET /api/support` | `configured` is true only when `AFM_SUPPORT_EMAIL` is set |

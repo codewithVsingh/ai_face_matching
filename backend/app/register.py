@@ -59,6 +59,7 @@ KINDS = (
     "consent_withdrawn",
     "guest_session_ended",
     "user_sessions_revoked",
+    "user_session_revoked",
 )
 _NAME_RE = re.compile(r"^([a-z_]+)__([A-Za-z0-9._-]{1,200})\.json$")
 _SAFE_RE = re.compile(r"[^A-Za-z0-9._-]")
@@ -340,7 +341,7 @@ def _invalidate() -> None:
     with _cache_lock:
         _cache.clear()
     with _sess_lock:
-        _sess_cache = (0.0, {})
+        _sess_cache = (0.0, {}, set())
 
 
 def applied_ids(db: Session) -> set[str]:
@@ -388,29 +389,37 @@ def gate_state(db: Session, *, fresh: bool = False) -> GateState:
 
 
 # ---- staff sessions: revoked-before-restore check -------------------------------------------------
-_sess_cache: tuple[float, dict[str, list[tuple[datetime, str | None]]]] = (0.0, {})
+_sess_cache: tuple[float, dict[str, list[tuple[datetime, str | None]]], set[str]] = (0.0, {}, set())
 _sess_lock = threading.Lock()
 
 
-def _session_cutoffs() -> dict[str, list[tuple[datetime, str | None]]]:
+def _session_cutoffs() -> tuple[dict[str, list[tuple[datetime, str | None]]], set[str]]:
     """user id -> [(cutoff, kept session id)] from every `user_sessions_revoked` record, whether or
     not this database has reconciled it yet. Cached for a second; raises RegisterError."""
     global _sess_cache
     now = time.monotonic()
     with _sess_lock:
         if now - _sess_cache[0] < CACHE_SECONDS:
-            return _sess_cache[1]
+            return _sess_cache[1], _sess_cache[2]
     out: dict[str, list[tuple[datetime, str | None]]] = {}
+    ended: set[str] = set()
     for d in (_dir(), _spool()):
         if not d.exists():
             continue
         try:
-            entries = [e for e in os.scandir(d) if e.name.startswith("user_sessions_revoked__")]
+            entries = [
+                e
+                for e in os.scandir(d)
+                if e.name.startswith(("user_sessions_revoked__", "user_session_revoked__"))
+            ]
         except OSError as exc:
             raise RegisterError(f"cannot list the register ({type(exc).__name__})") from None
         for e in entries:
             rec = _read(Path(e.path)) if _NAME_RE.match(e.name) else None
             if rec is None:
+                continue
+            if rec.kind == "user_session_revoked":
+                ended.add(rec.subject)
                 continue
             try:
                 out.setdefault(rec.data["user"], []).append(
@@ -419,8 +428,8 @@ def _session_cutoffs() -> dict[str, list[tuple[datetime, str | None]]]:
             except (KeyError, ValueError):
                 continue
     with _sess_lock:
-        _sess_cache = (now, out)
-    return out
+        _sess_cache = (now, out, ended)
+    return out, ended
 
 
 def session_revoked(user_id: uuid.UUID, session_id: uuid.UUID, created_at: datetime) -> bool:
@@ -433,8 +442,13 @@ def session_revoked(user_id: uuid.UUID, session_id: uuid.UUID, created_at: datet
     if not get_settings().register_enabled:
         return False
     try:
-        cutoffs = _session_cutoffs().get(str(user_id), ())
+        by_user, ended = _session_cutoffs()
     except RegisterError as exc:
         log.warning("session revocation check skipped: %s", exc)
         return False
-    return any(created_at <= before and str(session_id) != keep for before, keep in cutoffs)
+    if str(session_id) in ended:
+        return True
+    return any(
+        created_at <= before and str(session_id) != keep
+        for before, keep in by_user.get(str(user_id), ())
+    )
