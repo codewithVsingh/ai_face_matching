@@ -1,6 +1,6 @@
 # Phase 16 - Client proofing and album selection: completion report
 
-Date: 2026-12-16. Built and tested locally. **Not committed and not pushed** (you commit when you say so; you push when you say so). Nothing was deployed and no e-mail was sent; the browser walkthrough used a disposable database, synthetic photos with no faces and `@example.com` only.
+Date: 2026-12-16. Built and tested locally, then **committed as `8f52f28` and pushed to `origin/main` at the owner's word on 2026-12-16** (this line and section 10 were corrected in a later docs-only commit; the report as handed over said "not committed"). Nothing was deployed and no e-mail was sent; the browser walkthrough used a disposable database, synthetic photos with no faces and `@example.com` only.
 Backlog: `docs/roadmap/MASTER_PENDING_ITEMS.md` (closed: the proofing part of P15-4; P15-1 and P11-8 re-phased to 17; new limits P16-1 to P16-9). Decisions: `docs/OPEN_DECISIONS.md` (**D13** new). Contracts: `docs/architecture/API_CONTRACTS.md` and `DATABASE_SCHEMA.md` (Phase 16 sections).
 
 ## Verdicts (given separately)
@@ -18,7 +18,7 @@ Backlog: `docs/roadmap/MASTER_PENDING_ITEMS.md` (closed: the proofing part of P1
 
 ## 1. Phase 15 checkpoint
 
-`main` = `777cb6e` (docs-only, **local, not pushed**) on top of `6dbeec2` (Phase 15, pushed). Tree clean at the start; `afm` at 0011; website hash `44236a66...f1819` (re-checked at the end: **unchanged**, 77 files).
+`main` = `777cb6e` (docs-only; it was already on `origin/main` when Phase 16 was pushed) on top of `6dbeec2` (Phase 15, pushed). Tree clean at the start; `afm` at 0011; website hash `44236a66...f1819` (re-checked at the end: **unchanged**, 77 files).
 
 ## 2. What was delivered
 
@@ -119,10 +119,10 @@ P16-1 to P16-9 in the backlog; the Lightroom list is **unverified** (D13); no re
 
 * `afm` at **0012 (head)**; backup file above (keep it until you have reviewed Phase 16).
 * The dev API (8000, `backups\run\api.pid`) and worker (`worker.pid`) run on the final Phase 16 backend code (started after the last backend edit). ClamAV container `afm_clamav` runs. Your Vite on 5173 was not touched (it serves the portal changes as you edit).
-* **Nothing is committed.** The working tree holds Phase 16 only: 26 modified and 14 new code and test paths, plus the docs (5 modified: open decisions, handoff, API contracts, database schema, backlog; this report is new). Local `main` is `777cb6e`, one docs commit ahead of `origin/main`.
+* **Committed as `8f52f28` and pushed (53 files, on top of `777cb6e`).** At hand-over nothing was committed and the working tree held Phase 16 only: 26 modified and 14 new code and test paths, plus the docs (5 modified: open decisions, handoff, API contracts, database schema, backlog; this report is new). Before the push `main` and `origin/main` were both `777cb6e`.
 
 ## 11. Reminders
 
-**D13 (new): try the Lightroom file-name list in your Lightroom** - D10 choose the SMTP provider and sending domain (clients are not e-mailed until then) - **D11 `.env.local` sets `AFM_MATCH_THRESHOLD=0.45`, overriding your 0.40** - D12 fonts - D1 accuracy test - D3 legal review (now also the proofing wording for clients) - D5 tus - D6 selfie camera **and a printed poster** on a real phone (now also: proofing on a real phone) - backup retention period - register custody - ClamAV needs a managed production setup - live cloud certification not authorised - confirm the Groq Free plan (P9-2) - `D:\tmp_p9_final.txt` is still there for you to delete - local commit `777cb6e` (docs only) is not pushed.
+**D13 (new): try the Lightroom file-name list in your Lightroom** - D10 choose the SMTP provider and sending domain (clients are not e-mailed until then) - **D11 `.env.local` sets `AFM_MATCH_THRESHOLD=0.45`, overriding your 0.40** - D12 fonts - D1 accuracy test - D3 legal review (now also the proofing wording for clients) - D5 tus - D6 selfie camera **and a printed poster** on a real phone (now also: proofing on a real phone) - backup retention period - register custody - ClamAV needs a managed production setup - live cloud certification not authorised - confirm the Groq Free plan (P9-2) - `D:\tmp_p9_final.txt` is still there for you to delete - (`777cb6e` is no longer pending: it was already on `origin/main`.)
 
 STOP AFTER PHASE 16 - PROVIDE THE COMPLETION REPORT.
