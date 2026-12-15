@@ -38,8 +38,8 @@ class Settings(BaseSettings):
     guest_max_searches_per_session: int = 10
     guest_max_searches_per_grant: int = 2000
     search_max_results: int = 300
-    # Cosine similarity needed for a photo to count as a match. None = the OpenCV Zoo SFace
-    # default (0.363). That is an UNTUNED starting point: tune it on consented data (Phase 1 eval).
+    # Cosine similarity needed for a photo to count as a match. None = DEFAULT_MATCH_THRESHOLD
+    # (0.40, chosen from the Phase 12 labelled run; the SFace reference value is 0.363).
     match_threshold: float | None = None
 
     # uploads

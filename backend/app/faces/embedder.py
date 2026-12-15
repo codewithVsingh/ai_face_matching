@@ -16,6 +16,12 @@ from app.faces.registry import DEFAULT_EMBEDDER, ModelSpec, ensure_model
 # because 1:N search over an event gallery needs a much lower false-match rate.
 SFACE_ZOO_COSINE_THRESHOLD = 0.363
 
+# What guest search uses unless AFM_MATCH_THRESHOLD overrides it. Chosen by the owner on 2026-12-15
+# after the Phase 12 labelled run (21 people, 210 faces; pair level): at 0.363 about 2.9% of
+# different-person pairs matched and 1.4% of same-person pairs were missed; at 0.40 0.84% / 2.7%.
+# A wrong person's photo is a worse failure than a missed one. Small, look-alike-biased sample.
+DEFAULT_MATCH_THRESHOLD = 0.40
+
 
 class Embedder(Protocol):
     spec: ModelSpec

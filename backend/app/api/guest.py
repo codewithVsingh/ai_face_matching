@@ -34,7 +34,7 @@ from app.audit import audit
 from app.config import get_settings
 from app.deps import DbSession
 from app.faces import service as face_service
-from app.faces.embedder import SFACE_ZOO_COSINE_THRESHOLD
+from app.faces.embedder import DEFAULT_MATCH_THRESHOLD
 from app.faces.engine import FaceEngine, SelfieRejected
 from app.faces.imaging import ImageRejected, load_bgr
 from app.guest_deps import (
@@ -822,7 +822,7 @@ def _search(
     threshold = (
         settings.match_threshold
         if settings.match_threshold is not None
-        else SFACE_ZOO_COSINE_THRESHOLD
+        else DEFAULT_MATCH_THRESHOLD
     )
     dist = func.min(FaceEmbedding.embedding.cosine_distance(query))
     ranked = db.execute(

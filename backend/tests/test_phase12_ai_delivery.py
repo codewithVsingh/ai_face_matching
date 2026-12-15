@@ -306,3 +306,8 @@ def test_nothing_in_the_responses_carries_a_face_vector_or_a_path(world):
     for url in (_url(w.ev), _url(w.ev, "/attention")):
         text_ = w.client.get(url).text
         assert "embedding" not in text_ and "storage_key" not in text_ and "/data/" not in text_
+
+
+def test_the_owner_chosen_match_threshold_is_the_default(world):
+    t = _summary(world)["thresholds"]
+    assert t["match_threshold"] == 0.40  # chosen 2026-12-15 from the Phase 12 labelled run

@@ -10,7 +10,7 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 
 | ID | Item | Sev | Phase |
 |---|---|---|---|
-| D1 | **Accuracy test - labelled run done (Phase 12 follow-up, 2026-12-15)**: 21 people, 210 faces. At the current threshold (about 0.36) roughly 1.4% of same-person pairs are missed and 2.9% of different-person pairs are wrongly matched; 0.40 gives 2.7% / 0.84%, 0.45 gives 6.2% / 0.18%. **Owner decision needed: keep 0.363 or raise it (proposal 0.40-0.45).** Small set, look-alike bias (P12-2) | High | owner, now |
+| D1 | **Accuracy test - labelled run done (Phase 12 follow-up, 2026-12-15)**: 21 people, 210 faces. At the current threshold (about 0.36) roughly 1.4% of same-person pairs are missed and 2.9% of different-person pairs are wrongly matched; 0.40 gives 2.7% / 0.84%, 0.45 gives 6.2% / 0.18%. **Owner chose 0.40 (applied, was 0.363); `people_threshold` and the quality gate remain untuned.** Small set, look-alike bias (P12-2) | High | owner, now |
 | D3 | Legal review of the consent notice (draft `2026-12-v1`) | High | before any commercial use; 23 |
 | D5 | Is provider multipart enough, or is tus wanted? (Phase 10 kept multipart + classic fallback; no tus, no desktop sync) | Low | 23 |
 | D6 | Selfie camera on a real phone (HTTPS or localhost) | Med | 11 |

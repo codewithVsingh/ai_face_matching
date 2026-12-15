@@ -114,7 +114,7 @@ See P12-1 to P12-8. In short: the walkthrough used faceless synthetic photos; la
 | 0.55 | 16.1% | 0.0% |
 
 * Caveats: small sample; groups were formed automatically so same-person misses are under-counted; every labelled face was already 80 px or larger, so the `min_face_px` comparison (40/48/60/80) came out identical and says nothing. A guest sees a *photo*, so one wrong face among many in a group shot is enough to show a wrong photo: the real per-photo error is higher than the per-pair number.
-* **Proposal only (not applied):** raise `match_threshold` from 0.363 to about **0.40** (wrong matches fall roughly 3.5x, misses rise by about 1.3 points) or 0.45 for a privacy-first setting. Your decision.
+* **Decision (owner, 2026-12-15): `match_threshold` raised from 0.363 to 0.40** (wrong matches fall roughly 3.5x, misses rise by about 1.3 points). Applied as `DEFAULT_MATCH_THRESHOLD` in `app/faces/embedder.py`; `AFM_MATCH_THRESHOLD` still overrides. Applies at search time, no re-scan needed. The quality gate and `people_threshold` (0.45) are unchanged.
 * **ClamAV** installed locally (docker `afm_clamav`), `AFM_MALWARE_SCAN_MODE=required` set; EICAR test string detected; a clean synthetic file passes. Uploads now fail closed if the scanner is down. API and worker restarted (API PID 74236, worker launcher 16192).
 * **Groq** un-parked on your approval; one small synthetic request answered. No photo, face or personal data is ever sent (text-only features).
 

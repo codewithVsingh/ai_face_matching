@@ -26,7 +26,7 @@ from sqlalchemy.orm import Session
 
 from app import jobs
 from app.config import get_settings
-from app.faces.embedder import SFACE_ZOO_COSINE_THRESHOLD
+from app.faces.embedder import DEFAULT_MATCH_THRESHOLD
 from app.faces.quality import QualityConfig
 from app.faces.registry import DEFAULT_EMBEDDER
 from app.models import AuditEvent, ConsentRecord, Event, FaceEmbedding, MediaAsset, ProcessingJob
@@ -162,7 +162,7 @@ def thresholds() -> dict[str, float | int]:
     return {
         "match_threshold": s.match_threshold
         if s.match_threshold is not None
-        else SFACE_ZOO_COSINE_THRESHOLD,
+        else DEFAULT_MATCH_THRESHOLD,
         "people_threshold": s.people_threshold,
         "min_face_px": q.min_face_px,
         "min_det_score": q.min_det_score,

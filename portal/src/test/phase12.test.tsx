@@ -30,7 +30,7 @@ const summary = (over: Partial<DeliverySummary> = {}): DeliverySummary => ({
   states: { scanned: 8, waiting: 0, partial: 1, no_usable: 0, no_face: 1, failed: 0, unscanned: 0, excluded: 0 },
   faces: 21,
   models: 'sface',
-  thresholds: { match_threshold: 0.363, people_threshold: 0.45, min_face_px: 60, min_det_score: 0.8, max_yaw_ratio: 0.5, min_sharpness: 15 },
+  thresholds: { match_threshold: 0.4, people_threshold: 0.45, min_face_px: 60, min_det_score: 0.8, max_yaw_ratio: 0.5, min_sharpness: 15 },
   guests: { searches: 5, searches_with_results: 4, searches_without_results: 1, consents_given: 6, consents_withdrawn: 1 },
   ...over,
 })
@@ -59,7 +59,7 @@ describe('AI Delivery control center', () => {
     renderApp(page(event()))
     expect(await screen.findByText('Ready to deliver')).toBeInTheDocument()
     expect(screen.getByText('Every photo has been scanned. Guests can find their photos.')).toBeInTheDocument()
-    expect(screen.getByText('0.363')).toBeInTheDocument()
+    expect(screen.getByText('0.400')).toBeInTheDocument()
     expect(screen.getByText(/open decision D1/)).toBeInTheDocument()
     const guests = screen.getByText('What guests got').closest('div')!.parentElement!
     expect(within(guests).getByText('Searches')).toBeInTheDocument()
