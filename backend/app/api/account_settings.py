@@ -11,12 +11,12 @@ from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, field_validator
 from sqlalchemy import select
 
-from app import sessions
+from app import mailer, sessions
 from app.audit import audit
 from app.config import get_settings
 from app.deps import SESSION_COOKIE, CurrentUser, DbSession
 from app.models import UserSession
-from app.notifications import CATEGORIES
+from app.notifications import CATEGORIES, EMAIL_DEFAULTS
 from app.security import token_hash
 
 router = APIRouter(tags=["account-settings"])
@@ -89,6 +89,8 @@ def end_other_sessions(request: Request, user: CurrentUser, db: DbSession) -> di
 # ---- preferences -------------------------------------------------------------------------------
 class PreferencesOut(BaseModel):
     notifications: dict[str, bool]
+    email: dict[str, bool]  # per category: also send me an e-mail copy
+    email_configured: bool  # false = this installation cannot send e-mail yet (the copy is inert)
     timezone: str | None
     categories: dict[str, str]
 
@@ -96,9 +98,10 @@ class PreferencesOut(BaseModel):
 class PreferencesPatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
     notifications: dict[str, bool] | None = None
+    email: dict[str, bool] | None = None
     timezone: str | None = None
 
-    @field_validator("notifications")
+    @field_validator("notifications", "email")
     @classmethod
     def _cats(cls, v):
         if v is not None and set(v) - set(CATEGORIES):
@@ -120,7 +123,14 @@ class PreferencesPatch(BaseModel):
 def _prefs_out(user) -> PreferencesOut:
     p = user.preferences or {}
     notes = {c: p.get("notifications", {}).get(c, True) for c in CATEGORIES}
-    return PreferencesOut(notifications=notes, timezone=p.get("timezone"), categories=CATEGORIES)
+    mails = {c: p.get("email", {}).get(c, EMAIL_DEFAULTS.get(c, True)) for c in CATEGORIES}
+    return PreferencesOut(
+        notifications=notes,
+        email=mails,
+        email_configured=mailer.configured(),
+        timezone=p.get("timezone"),
+        categories=CATEGORIES,
+    )
 
 
 @router.get("/api/account/preferences", response_model=PreferencesOut)
@@ -134,6 +144,8 @@ def patch_preferences(body: PreferencesPatch, user: CurrentUser, db: DbSession) 
     changes = body.model_dump(exclude_unset=True)
     if "notifications" in changes:
         prefs["notifications"] = {**prefs.get("notifications", {}), **changes["notifications"]}
+    if "email" in changes:
+        prefs["email"] = {**prefs.get("email", {}), **changes["email"]}
     if "timezone" in changes:
         if changes["timezone"]:
             prefs["timezone"] = changes["timezone"]

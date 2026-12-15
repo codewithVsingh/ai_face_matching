@@ -6,7 +6,7 @@ import { UploadCenter } from '../../features/upload/UploadCenter'
 import { UploadProvider } from '../../features/upload/UploadContext'
 import { can, dateRange, eventTypeLabel } from '../../lib/events'
 import { cn, formatDate } from '../../lib/format'
-import { useEvent, useTrashCount } from './queries'
+import { useEvent, useRemovalCount, useTrashCount } from './queries'
 
 type Item = { to: string; label: string; icon: IconName; needs?: string; end?: boolean }
 
@@ -22,6 +22,7 @@ const ITEMS: Item[] = [
   { to: 'preview', label: 'Guest preview', icon: 'eye', needs: 'sharing.manage' },
   { to: 'team', label: 'Team & Clients', icon: 'users', needs: 'event.view' },
   { to: 'activity', label: 'Activity', icon: 'clock', needs: 'activity.view' },
+  { to: 'requests', label: 'Requests', icon: 'bell', needs: 'settings.manage' },
   { to: 'trash', label: 'Trash', icon: 'trash', needs: 'settings.manage' },
   { to: 'settings', label: 'Settings', icon: 'settings', needs: 'event.edit' },
 ]
@@ -31,6 +32,7 @@ export default function EventLayout() {
   const event = useEvent(eventId)
   const writer = can(event.data ?? {}, 'settings.manage')
   const trashCount = useTrashCount(writer ? eventId : '').data ?? 0
+  const requestCount = useRemovalCount(writer ? eventId : '').data ?? 0
   if (event.isPending) return <PageSpinner />
   if (event.error || !event.data)
     return (
@@ -80,6 +82,11 @@ export default function EventLayout() {
             <NavLink key={t.label} to={t.to} end={t.end} className={({ isActive }) => cn(isActive && 'is-active')}>
               <Icon name={t.icon} />
               {t.label}
+              {t.label === 'Requests' && requestCount > 0 && (
+                <span className="ml-auto rounded-full bg-amber-100 px-1.5 text-xs text-amber-900" aria-label={`${requestCount} removal requests waiting`}>
+                  {requestCount}
+                </span>
+              )}
               {t.label === 'Trash' && trashCount > 0 && (
                 <span className="ml-auto rounded-full bg-line px-1.5 text-xs" aria-label={`${trashCount} in the trash`}>
                   {trashCount}

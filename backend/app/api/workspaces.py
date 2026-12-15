@@ -530,7 +530,11 @@ class InvitationOut(BaseModel):
 class InvitationCreated(InvitationOut):
     token: str  # shown once; only its hash is stored
     accept_path: str
-    delivery: Literal["link"] = "link"  # no e-mail is sent: the inviter copies the link
+    delivery: Literal["link"] = "link"  # the link is always shown to the inviter as well
+    # what happened to the e-mail copy; "not_configured" = this installation cannot send e-mail yet
+    email_delivery: Literal[
+        "queued", "not_configured", "limit_reached", "invalid_address", "duplicate"
+    ] = "not_configured"
 
 
 class InviteIn(BaseModel):
@@ -645,7 +649,10 @@ def create_invitation(
     db.commit()
     out = _invitation_out(created.invitation, user.display_name)
     return InvitationCreated(
-        **out.model_dump(), token=created.token, accept_path=f"/invite/{created.token}"
+        **out.model_dump(),
+        token=created.token,
+        accept_path=f"/invite/{created.token}",
+        email_delivery=created.email,  # type: ignore[arg-type]
     )
 
 

@@ -20,7 +20,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
-from app import notifications, permissions
+from app import mailer, mailtext, notifications, outbox, permissions
 from app.audit import audit
 from app.config import get_settings
 from app.models import (
@@ -50,9 +50,44 @@ def _gone(message: str) -> HTTPException:
 class Created:
     invitation: WorkspaceInvitation
     token: str  # shown once to the inviter, never stored
+    # what happened to the e-mail copy: queued | not_configured | limit_reached | invalid_address
+    email: str = "not_configured"
 
 
 # ---- invitations -------------------------------------------------------------------------------
+INVITATION_MAIL = "team.invitation"
+
+
+def _mail_invitation(
+    db: Session, org_id: uuid.UUID, actor: User, inv: WorkspaceInvitation, token: str
+) -> str:
+    """E-mail the link as well (the inviter still gets it on screen). At most N invitation mails per
+    workspace per day, so a stolen account cannot turn the platform into a mail cannon; the text is
+    fixed. The link is wiped from the outbox as soon as the mail is sent."""
+    if not mailer.configured():
+        return "not_configured"
+    cap = get_settings().mail_invitations_per_org_per_day
+    if outbox.count_recent(db, org_id, INVITATION_MAIL) >= cap:
+        return "limit_reached"
+    org = db.get(Organization, org_id)
+    subject, body = mailtext.invitation(
+        org.name if org else "a workspace",
+        actor.display_name,
+        permissions.ROLE_LABELS[inv.role],
+        f"/invite/{token}",
+        get_settings().invitation_ttl_days,
+    )
+    return outbox.enqueue(
+        db,
+        kind=INVITATION_MAIL,
+        to_email=inv.email,
+        subject=subject,
+        body=body,
+        org_id=org_id,
+        dedupe_key=f"invitation:{inv.id}",
+    )
+
+
 def invite(
     db: Session, org_id: uuid.UUID, actor: User, actor_role: str, email: str, role: str
 ) -> Created:
@@ -99,7 +134,7 @@ def invite(
         object_id=inv.id,
         role=role,
     )
-    return Created(inv, token)
+    return Created(inv, token, _mail_invitation(db, org_id, actor, inv, token))
 
 
 def revoke_invitation(

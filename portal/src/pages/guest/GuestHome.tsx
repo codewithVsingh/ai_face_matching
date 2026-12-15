@@ -1,5 +1,6 @@
 import { Link } from 'react-router'
 import { Icon } from '../../components/ui'
+import { AlertsCard } from '../../features/guest/AlertsCard'
 import { formatDate } from '../../lib/format'
 import { useGuestSession } from '../../lib/session'
 import { useGuestHighlights } from './hooks'
@@ -93,6 +94,8 @@ export default function GuestHome() {
             ))}
           </ol>
         </section>
+
+        <AlertsCard />
 
         <section aria-labelledby="studio-h" className="rounded-2xl border border-line bg-surface p-5">
           <h2 id="studio-h" className="guest-serif text-xl">Photos by {s.studio.name}</h2>

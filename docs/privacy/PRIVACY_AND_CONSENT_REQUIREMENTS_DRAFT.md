@@ -18,6 +18,9 @@ work**. It does not add any biometric capability.
 | Guest match list | show the guest "my photos" | until the guest session ends or consent is withdrawn | database |
 | Consent record | proof the guest agreed to the notice version | until the owner deletes the event; a withdrawal is recorded on the row (`withdrawn_at`) and as an id-only fact in the deletion register | database + register |
 | Deletion / revocation register (D8) | keep deletions deleted after a restore | indefinitely, *ids and storage keys only* - no names, e-mail, faces or photos | external register directory |
+| Guest alert e-mail address (Phase 14, optional) | tell this guest when more photos are added to **this one event** | until the guest unsubscribes, the gallery link is switched off or replaced or expires, the event is archived or deleted; an unconfirmed sign-up is deleted after 48 hours; **never used for another event, never linked to a selfie or face data** | database (`guest_subscription`, readable because it is needed to send) |
+| Guest photo-removal request (Phase 14) | let a guest ask the studio to hide or remove one photo | until the studio decides, then 30 days; **anonymous** (no name or contact asked; optional reason up to 300 characters) | database (`photo_removal_request`) |
+| Outgoing e-mail (Phase 14) | invitations, notifications, alert confirmations and digests | the message body and any link in it are wiped as soon as it is sent or has failed; finished rows are deleted after 14 days; only a failure code is kept | database (`outbound_message`) |
 
 ## 2. Requirements
 

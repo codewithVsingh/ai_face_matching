@@ -53,6 +53,16 @@ DEFAULT_LIMITS: dict[str, tuple[int, int]] = {
     "team.invite": (30, 3600),  # per user
     "invitation.preview": (60, 60),  # per client IP (the token is the secret; this stops guessing)
     "invitation.accept": (30, 3600),  # per user
+    # Phase 14
+    "mail.test": (5, 3600),  # test e-mails, per user
+    "guest.removal": (20, 3600),  # "please remove this photo" requests, per guest session
+    "guest.removal_ip": (60, 3600),  # ... and per client IP
+    "guest.alert": (5, 3600),  # "tell me about new photos" sign-ups, per guest session
+    "guest.alert_ip": (20, 3600),  # ... per client IP
+    "guest.alert_address": (3, 86400),  # ... and per e-mail address (nobody can be mailed in bulk)
+    "guest.mail_link": (60, 3600),  # confirm / unsubscribe pages, per client IP
+    "guest.return": (30, 3600),  # per client IP (the token is the secret; this stops guessing)
+    "guest.pulse": (240, 3600),  # "anything new?" polls, per guest session
 }
 
 _PRUNE_PROBABILITY = 0.02

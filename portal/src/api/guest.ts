@@ -1,5 +1,5 @@
 import { api } from './http'
-import type { ConsentNotice, ExportItem, GuestAlbum, GuestAssetPage, GuestExportScope, GuestSession, GuestTree, SearchResult } from './types'
+import type { ConsentNotice, ExportItem, GuestAlbum, GuestAssetPage, GuestExportScope, GuestPulse, GuestSession, GuestTree, SearchResult } from './types'
 
 export const guest = {
   notice: () => api<ConsentNotice>('/api/guest/consent-notice'),
@@ -27,6 +27,22 @@ export const guest = {
       { method: 'POST', body: selfie, headers: { 'Content-Type': selfie.type || 'image/jpeg' } },
     ),
   withdraw: () => api('/api/guest/consent/withdraw', { method: 'POST' }),
+}
+
+export const guestExtras = {
+  /** Ask the studio to remove one photo. No name or contact is sent. */
+  askRemoval: (assetId: string, reason?: string) =>
+    api<{ received: boolean; already: boolean }>(`/api/guest/assets/${assetId}/removal-request`, {
+      method: 'POST',
+      json: { reason: reason?.trim() || null },
+    }),
+  /** Starts the double opt-in: the answer is the same whatever the address was. */
+  subscribeAlerts: (email: string) => api<{ status: string }>('/api/guest/alerts', { method: 'POST', json: { email } }),
+  confirmAlerts: (token: string) => api<{ event_name: string }>('/api/guest/alerts/confirm', { method: 'POST', json: { token } }),
+  unsubscribeAlerts: (token: string) => api('/api/guest/alerts/unsubscribe', { method: 'POST', json: { token } }),
+  returnToGallery: (token: string, password?: string) =>
+    api<GuestSession>('/api/guest/return', { method: 'POST', json: { token, password } }),
+  pulse: () => api<GuestPulse>('/api/guest/pulse'),
 }
 
 export const guestExports = {

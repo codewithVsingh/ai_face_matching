@@ -17,7 +17,7 @@ export default function Notifications() {
     <>
       <PageHeader
         title="Notifications"
-        subtitle={`Updates for ${active?.org_name ?? 'this workspace'}. E-mail and WhatsApp delivery are not available yet.`}
+        subtitle={`Updates for ${active?.org_name ?? 'this workspace'}. E-mail copies are optional and set under Settings > Notifications; there is no WhatsApp or push delivery.`}
         actions={
           <>
             <Button variant="secondary" aria-pressed={unreadOnly} onClick={() => setUnreadOnly(!unreadOnly)}>
@@ -33,7 +33,7 @@ export default function Notifications() {
       {q.error && <ErrorState message={q.error.message} onRetry={() => q.refetch()} />}
       {q.data && items.length === 0 && (
         <EmptyState title={unreadOnly ? 'No unread notifications' : 'You are all caught up'}>
-          Team changes and upload problems in this workspace will appear here.
+          Team changes, upload problems and guest requests in this workspace will appear here.
         </EmptyState>
       )}
       <ul className="divide-y divide-line rounded-2xl border border-line bg-surface">

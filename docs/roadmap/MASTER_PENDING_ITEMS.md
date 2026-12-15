@@ -4,14 +4,14 @@ One backlog for everything that is unfinished, deferred or waiting for a decisio
 reports. **Each item has a future phase.** Update this file at the end of every phase instead of writing a new pending-items document.
 Severity = impact on the roadmap: **High** blocks a claim you will want to make, **Med** should be solved before real users, **Low** polish or measurement.
 
-Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (done), 11 guest portal (done), 12 AI delivery and accuracy (done, D1 labelling pending), 14 notifications (e-mail/WhatsApp), 22 billing, 23 final certification and production, 24 website.
+Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (done), 11 guest portal (done), 12 AI delivery and accuracy (done, D1 labelling pending), 14 e-mail, notifications, removal requests and guest alerts (done), 22 billing, 23 final certification and production, 24 website.
 
 ## A. Waiting for the owner
 
 | ID | Item | Sev | Phase |
 |---|---|---|---|
 | D1 | **Accuracy test - labelled run done (Phase 12 follow-up, 2026-12-15)**: 21 people, 210 faces. At the current threshold (about 0.36) roughly 1.4% of same-person pairs are missed and 2.9% of different-person pairs are wrongly matched; 0.40 gives 2.7% / 0.84%, 0.45 gives 6.2% / 0.18%. **Owner chose 0.40 (applied, was 0.363); `people_threshold` and the quality gate remain untuned.** Small set, look-alike bias (P12-2) | High | owner, now |
-| D3 | Legal review of the consent notice (draft `2026-12-v1`) | High | before any commercial use; 23 |
+| D3 | Legal review of the consent notice (draft `2026-12-v1`) **and, since Phase 14, the short wording for e-mail alert sign-up, unsubscribe and photo-removal requests** (guest pages and Help) | High | before any commercial use; 23 |
 | D5 | Is provider multipart enough, or is tus wanted? (Phase 10 kept multipart + classic fallback; no tus, no desktop sync) | Low | 23 |
 | D6 | Selfie camera on a real phone (HTTPS or localhost) **and a printed QR poster scanned by a real phone** (Phase 13) | Med | owner |
 | D7 | Accept the provisional EventLens look, name and photos | Low | 24 |
@@ -19,28 +19,28 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | P7-1 | **ClamAV installed locally 2026-12-15** (docker `afm_clamav`, 127.0.0.1:3310, signatures 28212) and `AFM_MALWARE_SCAN_MODE=required` set in `.env.local`; detection verified with the EICAR test string. Still to do for production: run it as a managed service with signature updates and monitoring, and record the DB version when certifying | Med | 23 | High | 23 |
 | P6-B01/B02/B27 | Authorise live IDrive e2 / Backblaze B2 certification; choose primary/backup provider, region, retention | High | 22/23 |
 | P6-B26/R1 | Retention policy (nothing expires by itself today) | Med | with D3 |
-| P8-1 | Support e-mail address (`AFM_SUPPORT_EMAIL`); until set, Help & Support says honestly that no contact is configured | Low | 14 |
+| P8-1 | Support e-mail address (`AFM_SUPPORT_EMAIL`): **Phase 14 uses it as the Reply-To of every system e-mail (verified locally)**; the owner still has to set it for the real installation. Until set, Help & Support says honestly that no contact is configured | Low | owner |
+| P14-1 | **Choose the SMTP provider and sending domain, set `AFM_SMTP_*` + `AFM_MAIL_FROM_ADDRESS`, publish SPF/DKIM/DMARC.** Until then e-mail is honestly shown as "not set up" and nothing is sent. Phase 14 was verified against a local test mail server only (never a real provider, never a real address) | High for commercial | owner, before 23 |
+| P14-9 | **`.env.local` on this PC sets `AFM_MATCH_THRESHOLD` to 0.45, which overrides the 0.40 default you chose.** Your running API therefore matches at 0.45 (stricter) until you remove or change that line. Found when the full test run failed on it; the tests now pin 0.40 themselves. Not changed by the assistant (your file) | Med | owner, now |
 
 ## B. Engineering follow-ups
 
 | ID | Item | Sev | Phase |
 |---|---|---|---|
 | P9-2 | **Groq un-parked 2026-12-15 on the owner's approval** (key line active in `.env.local`; one small synthetic request succeeded). The Free-plan status itself is the owner's statement; budgets stay at the Free-plan limits (8/min, 80/day, 6,000 tokens/min, 150,000 tokens/day, 10/day per workspace, 2/min per user). Two unplanned generic requests were made in Phase 09 and two small test requests on 2026-12-15 | Low | - | Med | owner, now |
-| P9-3 | Activity log category "Team" does not yet include `event.assign/unassign/update` | Low | 14 |
-| P9-4 | No bulk assignment, per-event custom roles, time-limited assignment; assignment notices are in-app only | Low | 14 |
-| P8-4 | **Invitation e-mail delivery.** Invitations are links the inviter copies; nothing is sent. Needs an e-mail provider | Med | 14 |
-| P8-5 | In-app notifications only; no e-mail/WhatsApp, no digest, no push. Kinds today: team changes, quarantined/failed uploads | Med | 14 |
+| P9-4 | No bulk assignment, per-event custom roles, time-limited assignment (assignment notices now also have an optional e-mail copy, Phase 14) | Low | - |
+| P8-5 | **Partly done in Phase 14**: notifications have an optional e-mail copy per category (in-app + e-mail only). No WhatsApp, SMS, digest or push (decided: not built) | Low | - |
 | P8-6 | **Billing and plans.** Subscription page shows real usage and quota only; no plans, prices, invoices or payment | High for commercial | 22 |
 | P8-7 | Galleries and Studio CRM appear in the sidebar as disabled "Soon" items | Low | per module phase |
 | P8-8 | Workspace deletion, ownership transfer UI and workspace rename history are not built (the last owner cannot leave; create is limited to 10 owned workspaces) | Low | 09 |
 | P8-9 | Account-level e-mail change and account deletion are not available | Med | 09 / privacy workflow |
 | P8-10 | Studio logo is stored in the database (<= 512 px). Fine for a profile image; move to object storage if logos are reused in galleries or invitations | Low | 11 |
-| P8-11 | Notifications poll every 60 s (no push/websocket); sessions list has no location/IP (on purpose) | Low | 14 |
+| P8-11 | Notifications poll every 60 s (Phase 14: paused while the tab is hidden, refreshed on focus); no push/websocket; sessions list has no location/IP (on purpose) | Low | - |
 | P8-12 | Portal bundle is one 563 kB chunk (no code splitting); lint shows only "fast refresh" style warnings | Low | 23 |
 | P8-13 | Session check for staff skips (with a warning) when the register is unreadable, so staff keep working during a register outage (guests stay gated) | Low | 23 |
 | P7-2 | Cloud security properties (bucket policy, least-privilege key, CORS, SSE, versions) not verified | High | 22/23 |
 | P7-3 | Presigned staff links cannot be revoked before their 120 s TTL | Low | 23 |
-| P7-4 | Audit gaps: quarantine, scan failure, rate-limit denials and gate closures are logged but not audited | Med | 14 |
+| P7-4 | Audit gaps: **Phase 14 now audits quarantine and processing failure** (`asset.quarantined`, `asset.processing_failed`). Rate-limit denials and gate closures stay un-audited on purpose (an attacker could flood the audit log); they are logged only | Low | 23 |
 | P7-5 | Quota-style 429s (search limit per link, active ZIP caps) keep their own response shape without `Retry-After` | Low | 11 |
 | P7-6 | Per-IP ceiling is per process; behind a proxy `AFM_TRUST_FORWARDED_FOR` must be right | Med | 23 |
 | P7-7 | Register limits: forgeable with directory + key; a record deleted before the DB applied it is undetectable; archive state is not registered | Med | 23 |
@@ -63,7 +63,7 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | P10-2 | Masonry layout is not virtualised (grid and list are); fine for a few thousand thumbnails, measure before 10,000+. The guest grid/masonry (Phase 11) is not virtualised either: it relies on `content-visibility` and 60-photo pages | Low | 23 |
 | P10-3 | Album/folder name uniqueness is enforced by the application (under an advisory lock), not by a database unique index | Low | 23 |
 | P10-4 | The trash list and "Trash" count are for the workspace roles that may trash (owner, admin, photographer); collaborators and organisers get 403 and no count | Low | - |
-| P10-5 | Worker "alive" means a heartbeat within 45 s; there is one heartbeat table, not per-worker health or alerts | Low | 14 |
+| P10-5 | Worker "alive" means a heartbeat within 45 s; there is one heartbeat table, not per-worker health or alerts | Low | 23 |
 | P10-6 | Bulk actions are capped at 2,000 photos per request (the portal says "Narrow the filters"); purge needs the exact count typed back | Low | 23 |
 | P10-7 | Tags are free text (<= 30 characters, 20 per photo) and are not shared with guests; suggestions are local templates, no AI | Low | 15 |
 | P10-8 | Classic (local-disk) uploads keep the folder hierarchy via the new `relative_path` field; older portal builds that omit it upload flat | Low | - |
@@ -72,9 +72,8 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 
 | ID | Item | Sev | Phase |
 |---|---|---|---|
-| P11-1 | **No guest -> photographer request to remove a photo.** Help tells guests to contact the studio (website/social links); only the photographer can hide or remove. Self-service today = withdraw consent / leave. Build a request form with photographer notification | Med | 14 |
 | P11-2 | Preview cannot show expired, revoked or password-entry states (it imitates a live link); test those with a real link in a private window | Low | 13 |
-| P11-3 | Studio social links and website are all shown on the event page; there is no per-field "show to guests" setting; contact e-mail/phone are never shown | Low | 14 |
+| P11-3 | Studio social links and website are all shown on the event page; there is no per-field "show to guests" setting; contact e-mail/phone are never shown | Low | later |
 | P11-4 | PWA: icons, name and colours are placeholders; install tested only in desktop Chromium; the worker scope is `/` (it caches only hashed `/assets/` and `/icons/` files, never `/api` or pages) | Low | D6 / 24 |
 | P11-5 | Real-phone test of the guest portal, selfie camera and install is not done (D6) | Med | owner |
 | P11-6 | Highlights are limited to 60, managed by workspace writers only (not collaborators or organisers) | Low | - |
@@ -104,8 +103,32 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | P13-3 | **Printed poster not scanned with a real phone**; print colour and size on paper unverified (QR decodes in software from every design and size) | Med | owner (D6) |
 | P13-4 | No per-poster scan tracking: one link printed many times counts together; use separate links per place | Low | 18 |
 | P13-5 | The QR holds the full-length link (dense at small sizes); a short-link redirect service would need a new public route and is not planned | Low | - |
-| P13-6 | The share kit opens WhatsApp or the mail app with a prefilled text; there is no in-app sending (notifications are Phase 14) | Low | 14 |
+| P13-6 | The share kit opens WhatsApp or the mail app with a prefilled text; there is no in-app sending of gallery links (decided in Phase 14: it would be a spam relay and the link is shown once). WhatsApp Business API is not built | Low | - |
 | P13-7 | A replaced password link keeps the old password; the photographer must tell guests the new link, not the password (the old link answers "unavailable") | Low | - |
+
+## B6. New in Phase 14 (known limits)
+
+| ID | Item | Sev | Phase |
+|---|---|---|---|
+| P14-2 | **Account e-mail addresses are not verified** (no verification flow exists), so an invitation or notification e-mail can go to an address nobody confirmed. Mail content therefore stays minimal (no photo data, no reasons, no names of guests). Password reset by e-mail and e-mail verification are not built | Med | 22 / 09 |
+| P14-3 | No bounce or complaint handling: a refused recipient marks the message failed (code only) and nothing more; no suppression list for repeated hard bounces | Med | 23 |
+| P14-4 | **A database restored from an older backup could bring back an alert address that was unsubscribed or deleted** (the deletion register has no `guest_unsubscribed` kind; it would be a small addition to `reconcile`). Subscriptions only live while the event does | Med | 23 (with D8) |
+| P14-5 | The return link in an alert e-mail is as sensitive as the gallery link itself (anyone who gets the e-mail can open the gallery); a password-protected link still asks for the password. The guest page says so | Low | - |
+| P14-6 | Rotating `AFM_SECRET_KEY` invalidates every confirm, unsubscribe and return link already mailed (tokens are derived, not stored) | Low | 23 |
+| P14-7 | WhatsApp Business API, SMS and push are not built (WhatsApp stays click-to-chat). "Tell me when photos of ME appear" needs retained face templates and was rejected | Low | - |
+| P14-8 | Mail templates are plain text with a minimal HTML copy; not checked in real Gmail / Outlook / Apple Mail or on a phone. No open or click tracking, by design | Low | 23 |
+| P14-10 | The guest "new photos" banner polls every 60 s while the tab is visible (no SSE/WebSocket). Alert digests: one per 6 hours at most, 10 per subscription, 500 subscriptions per event, after a 10-minute quiet period; a photo added and another hidden in the same period cancel out | Low | - |
+| P14-11 | The outbox page shows counts and the last test only; there is no per-message list of failures for the owner | Low | 23 |
+| P14-12 | Alert addresses are stored readable (needed to send) and are deleted by the rules above; no encryption at rest on top of the database | Low | 23 |
+
+## C-5. Closed in Phase 14
+
+- **P11-1** guests can ask the studio to remove one photo (anonymous, one request per guest per photo, studio decides: hide / move to trash / keep; in-app notification + optional e-mail; **Requests** tab in the event control center).
+- **P8-4** invitation e-mails (queued through the outbox, sent by the worker, copy-link flow unchanged; daily cap per workspace).
+- **P9-3** activity log "Team" now includes event assignment and removal.
+- **P8-5 (partly), P8-11 (reduced), P7-4 (reduced), P9-4 (reduced), P8-1 (reduced)** as stated in their rows.
+- New: e-mail delivery subsystem (SMTP, outbox with retries, honest "not set up" status and a real test e-mail), event-local guest e-mail alerts (double opt-in, one-click unsubscribe, return link), guest "new photos" banner. Migration **0010** (additive) is proven on a disposable database; see the Phase 14 report for whether it has been applied to `afm`.
+- **Found and fixed on the way:** the notification settings page crashed against the real API since Phase 8 (the portal expected a list of categories, the API has always returned an object; the mocked tests had copied the wrong shape).
 
 ## C-4. Closed in Phase 13
 

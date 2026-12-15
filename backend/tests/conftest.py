@@ -22,6 +22,11 @@ from sqlalchemy.orm import sessionmaker
 # Phase 7: the deletion register must never touch the repository's own register directory
 os.environ.setdefault("AFM_REGISTER_DIR", tempfile.mkdtemp(prefix="afm-test-register-"))
 os.environ.setdefault("AFM_REGISTER_SPOOL_DIR", tempfile.mkdtemp(prefix="afm-test-spool-"))
+# Tests must not depend on a developer's own `.env.local`: pin what that file may override to the
+# project defaults (the face match threshold the owner chose, 0.40, and malware scanning off - the
+# scanning tests switch it on themselves and need no scanner daemon).
+os.environ["AFM_MATCH_THRESHOLD"] = "0.40"
+os.environ["AFM_MALWARE_SCAN_MODE"] = "off"
 
 from alembic import command
 from app.config import get_settings
@@ -111,6 +116,68 @@ def _never_call_the_ai_provider(monkeypatch):
         raise AssertionError("a test reached the real AI provider; patch app.ai._post")
 
     monkeypatch.setattr(ai, "_post", refuse)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_mail(monkeypatch):
+    """The suite never talks to a real mail server, whatever the local environment says. A test that
+    needs e-mail asks for the `mailbox` fixture."""
+    from app import mailer, outbox
+
+    s = get_settings()
+    monkeypatch.setattr(s, "smtp_host", "")
+    monkeypatch.setattr(s, "mail_from_address", "")
+
+    def refuse(_msg):
+        raise AssertionError("a test tried to send real e-mail; use the `mailbox` fixture")
+
+    monkeypatch.setattr(mailer, "send", refuse)
+    outbox.reset_pause()
+
+
+class Mailbox:
+    """A stand-in mail server: collects what the worker would have sent."""
+
+    def __init__(self, session_factory) -> None:
+        self.messages: list = []
+        self.fail_with = None  # a mailer.MailError raised for every send
+        self._sf = session_factory
+
+    def send(self, msg) -> None:
+        if self.fail_with is not None:
+            raise self.fail_with
+        self.messages.append(msg)
+
+    def deliver(self, now=None) -> int:
+        from app import outbox
+
+        with self._sf() as s:
+            return outbox.deliver_due(s, now=now)
+
+    def to(self, address: str) -> list:
+        return [m for m in self.messages if m["To"] == address]
+
+    @staticmethod
+    def text(msg) -> str:
+        return msg.get_body(("plain",)).get_content()
+
+    @classmethod
+    def links(cls, msg) -> list[str]:
+        import re
+
+        return re.findall(r"https?://[^\s<>\"']+", cls.text(msg))
+
+
+@pytest.fixture
+def mailbox(monkeypatch, session_factory) -> Mailbox:
+    from app import mailer
+
+    s = get_settings()
+    monkeypatch.setattr(s, "smtp_host", "mail.example.com")
+    monkeypatch.setattr(s, "mail_from_address", "noreply@example.com")
+    box = Mailbox(session_factory)
+    monkeypatch.setattr(mailer, "send", box.send)
+    return box
 
 
 @pytest.fixture

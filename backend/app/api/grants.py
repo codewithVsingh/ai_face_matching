@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import delete, func, select, update
 
-from app import exports, register, tombstones
+from app import alerts, exports, register, tombstones
 from app.audit import audit
 from app.config import get_settings
 from app.deps import WRITE_ROLES, CurrentUser, DbSession, load_event, load_scoped
@@ -239,6 +239,7 @@ def _revoke(db, grant: AccessGrant, user, audit_action: str = "grant.revoke", **
         )
         .values(withdrawn_at=now)
     )
+    alerts.delete_for_grants(db, [grant.id])  # e-mail alert sign-ups made through this link go too
     audit(
         db,
         audit_action,

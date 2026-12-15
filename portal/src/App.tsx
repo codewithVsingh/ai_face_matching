@@ -12,6 +12,7 @@ import EventHighlights from './pages/app/EventHighlights'
 import EventLayout from './pages/app/EventLayout'
 import EventAIDelivery from './pages/app/EventAIDelivery'
 import EventPhotos from './pages/app/EventPhotos'
+import EventRequests from './pages/app/EventRequests'
 import EventTrash from './pages/app/EventTrash'
 import EventSettings from './pages/app/EventSettings'
 import EventSharing from './pages/app/EventSharing'
@@ -33,6 +34,7 @@ import InviteAccept from './pages/InviteAccept'
 import Onboarding from './pages/Onboarding'
 import Storage from './pages/app/Storage'
 import GuestEnter, { GuestEnded } from './pages/guest/GuestEnter'
+import { GuestAlertConfirm, GuestAlertUnsubscribe } from './pages/guest/GuestAlerts'
 import GuestFavorites from './pages/guest/GuestFavorites'
 import GuestFind from './pages/guest/GuestFind'
 import GuestAccess from './pages/guest/GuestAccess'
@@ -108,6 +110,7 @@ export function AppRoutes() {
           <Route path="sharing" element={<EventSharing />} />
           <Route path="highlights" element={<EventHighlights />} />
           <Route path="preview" element={<EventGuestPreview />} />
+          <Route path="requests" element={<EventRequests />} />
           <Route path="trash" element={<EventTrash />} />
           <Route path="settings" element={<EventSettings />} />
         </Route>
@@ -116,6 +119,9 @@ export function AppRoutes() {
 
       {/* guests: /g/<secret> is what QR codes and shared links open */}
       <Route path="g/:token" element={<GuestEnter />} />
+      <Route path="g/r/:token" element={<GuestEnter mode="return" />} />
+      <Route path="g/alerts/confirm" element={<GuestAlertConfirm />} />
+      <Route path="g/alerts/unsubscribe" element={<GuestAlertUnsubscribe />} />
       <Route path="guest/ended" element={<GuestEnded />} />
       <Route
         path="guest"

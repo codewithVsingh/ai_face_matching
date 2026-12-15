@@ -26,7 +26,15 @@ PUBLIC_STAFF = {
     ("POST", "/api/auth/logout"),  # always succeeds: ends the presented session, if any
     ("GET", "/healthz"),
 }
-PUBLIC_GUEST = {("POST", "/api/guest/enter"), ("GET", "/api/guest/consent-notice")}
+PUBLIC_GUEST = {
+    ("POST", "/api/guest/enter"),
+    ("GET", "/api/guest/consent-notice"),
+    # Phase 14: reached from an e-mail by someone with no guest session; each one needs a signed token
+    ("POST", "/api/guest/alerts/confirm"),
+    ("POST", "/api/guest/alerts/unsubscribe"),
+    ("POST", "/api/guest/alerts/one-click"),
+    ("POST", "/api/guest/return"),
+}
 
 
 def _routes(guest: bool):

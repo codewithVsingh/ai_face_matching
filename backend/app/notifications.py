@@ -1,6 +1,8 @@
-"""In-app notifications (Phase 8 foundation). Rows are per user AND per workspace, so a person who
-belongs to two studios sees each studio's notifications only while that studio is active.
-E-mail / WhatsApp delivery is a later phase; nothing here pretends to send anything."""
+"""Notifications (Phase 8 foundation, e-mail copy added in Phase 14). Rows are per user AND per
+workspace, so a person who belongs to two studios sees each studio's notifications only while that
+studio is active. A notification can also be copied to the person's e-mail (per category, their own
+choice) - only when an SMTP server is configured; otherwise nothing is queued and nothing pretends to
+be sent. There is no WhatsApp, digest or push delivery."""
 
 from __future__ import annotations
 
@@ -10,6 +12,7 @@ from collections.abc import Iterable
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import mailer, mailtext, outbox
 from app.models import Membership, Notification, User
 
 ADMIN_ROLES = ("owner", "admin")
@@ -17,11 +20,20 @@ CATEGORIES = {
     "team": "Team and members",
     "uploads": "Photos and uploads",
     "system": "Workspace and system",
+    "guests": "Guest requests",
 }
+# E-mail copies: on unless the person turns them off, except the noisy category (upload problems).
+EMAIL_DEFAULTS = {"team": True, "uploads": False, "system": True, "guests": True}
+EMAIL_MIN_GAP_SECONDS = 60  # one e-mail per person per category per minute; the rest stay in-app
 
 
 def category_of(kind: str) -> str:
     return kind.split(".", 1)[0] if kind.split(".", 1)[0] in CATEGORIES else "system"
+
+
+def wants_email(user: User, category: str) -> bool:
+    chosen = (user.preferences or {}).get("email", {}).get(category)
+    return EMAIL_DEFAULTS.get(category, True) if chosen is None else bool(chosen)
 
 
 def notify(
@@ -51,6 +63,18 @@ def notify(
             Notification(org_id=org_id, user_id=uid, kind=kind, title=title, body=body, link=link)
         )
         n += 1
+        category = category_of(kind)
+        if wants_email(user, category) and mailer.configured():
+            subject, text = mailtext.notification(title, body, link)
+            outbox.enqueue(
+                db,
+                kind=f"notify.{category}",
+                to_email=user.email,
+                subject=subject,
+                body=text,
+                org_id=org_id,
+                min_gap_seconds=EMAIL_MIN_GAP_SECONDS,
+            )
     return n
 
 

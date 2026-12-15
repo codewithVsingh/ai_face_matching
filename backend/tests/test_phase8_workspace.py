@@ -445,6 +445,7 @@ def test_preferences_persist_and_validate_and_support_status_is_honest(client, m
         "team": True,
         "uploads": True,
         "system": True,
+        "guests": True,  # Phase 14: guest photo-removal requests
     }
     r = client.patch(
         "/api/account/preferences",

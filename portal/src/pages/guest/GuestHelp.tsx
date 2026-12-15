@@ -100,16 +100,28 @@ export default function GuestHelp() {
       </Topic>
       <Topic id="removal" title="Asking for a photo to be removed">
         <p>
-          Only the photographer can hide or remove a photo, and there is no request form here yet. Please contact {s.studio.name}
+          Only the photographer can hide or remove a photo.
+          {s.removal_available
+            ? ' Open the photo in the viewer and choose “Ask the studio to remove this photo”. You can add a short reason; we don’t ask for your name or e-mail, and nothing is removed automatically - the studio decides, and can hide it from every guest straight away.'
+            : ' A preview cannot send requests.'}
           {site ? (
             <>
               {' '}
-              through <a href={site} target="_blank" rel="noopener noreferrer" className="underline">their website</a>
+              You can also reach {s.studio.name} through <a href={site} target="_blank" rel="noopener noreferrer" className="underline">their website</a>.
             </>
           ) : null}
-          {' '}and say which photo and why. They can hide it from every guest straight away.
         </p>
       </Topic>
+      {s.alerts_available && (
+        <Topic id="alerts" title="E-mail alerts for new photos">
+          <p>
+            On the event home page you can leave an e-mail address to be told when more photos are added. It is optional, needs a confirmation
+            e-mail, is used only for this event, and is deleted when you unsubscribe (every e-mail has a link), when the link is switched off
+            or when the event closes. It is not connected to your selfie, which is never stored: to find new photos of yourself, search
+            again.
+          </p>
+        </Topic>
+      )}
       <Topic id="privacy" title="Your privacy">
         <p>This event’s photos are visible only to people with the link. Your selfie is never stored, and face data from this event is never compared with other events. The wording of the consent notice is pending legal review by the photographer’s service provider.</p>
       </Topic>

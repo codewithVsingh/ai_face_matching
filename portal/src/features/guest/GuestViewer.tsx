@@ -13,6 +13,8 @@ type Props = {
   onFavorite: (a: GuestAsset) => void
   /** event name, used as the title when sharing */
   title: string
+  /** "ask the studio to remove this photo" (hidden when absent, e.g. in a photographer's preview) */
+  onAskRemoval?: (a: GuestAsset) => void
 }
 
 const MIN = 1
@@ -23,7 +25,7 @@ const MAX = 5
  * fullscreen, favourite, download (with progress) and share. It only ever shows what the guest API
  * returned: no file names, no metadata, and "download" appears only when the link allows it.
  */
-export function GuestViewer({ items, index, onIndexChange, onClose, onNearEnd, onFavorite, title }: Props) {
+export function GuestViewer({ items, index, onIndexChange, onClose, onNearEnd, onFavorite, title, onAskRemoval }: Props) {
   const ref = useRef<HTMLDialogElement>(null)
   const open = index !== null && items[index] !== undefined
   const item = index !== null ? items[index] : undefined
@@ -221,6 +223,13 @@ export function GuestViewer({ items, index, onIndexChange, onClose, onNearEnd, o
               </button>
             )}
           </div>
+          {onAskRemoval && (
+            <p className="pb-3 text-center">
+              <button type="button" className="text-sm text-white/70 underline underline-offset-2 hover:text-white" onClick={() => onAskRemoval(item)}>
+                Ask the studio to remove this photo
+              </button>
+            </p>
+          )}
           {error && (
             <p role="alert" className="mx-3 mb-3 rounded-lg bg-white/10 px-3 py-2 text-center text-sm">
               {error}

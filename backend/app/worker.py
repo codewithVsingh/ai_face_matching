@@ -20,7 +20,19 @@ from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, sessionmaker
 
-from app import exports, imagepolicy, jobs, profiling, scanning, tombstones, uploads
+from app import (
+    alerts,
+    exports,
+    imagepolicy,
+    jobs,
+    outbox,
+    profiling,
+    removals,
+    scanning,
+    tombstones,
+    uploads,
+)
+from app.audit import audit
 from app.config import get_settings
 from app.db import SessionLocal
 from app.faces.engine import FaceEngine
@@ -45,6 +57,8 @@ log = logging.getLogger("afm.worker")
 HEARTBEAT_EVERY_SECONDS = 10  # the portal shows processing as unavailable when these stop
 SWEEP_EVERY_SECONDS = 600  # guest data retention
 CLEANUP_EVERY_SECONDS = 30  # stored-file deletion retries and expired downloads
+MAIL_EVERY_SECONDS = 5  # outgoing e-mail delivery (does nothing unless SMTP is configured)
+ALERT_EVERY_SECONDS = 300  # guest alert digests, stale sign-ups, mail housekeeping
 
 
 class JobTerminal(Exception):
@@ -442,6 +456,16 @@ def _notify_asset_problem(db: Session, asset_id) -> None:
         if asset is None or asset.status not in ("quarantined", "failed"):
             return
         quarantined = asset.status == "quarantined"
+        audit(  # P7-4: a blocked or unprocessable upload belongs in the activity log
+            db,
+            "asset.quarantined" if quarantined else "asset.processing_failed",
+            org_id=asset.org_id,
+            event_id=asset.event_id,
+            object_type="asset",
+            object_id=asset.id,
+            decision="deny" if quarantined else "allow",
+            reason=asset.failure_code,
+        )
         notifications.notify(
             db,
             asset.org_id,
@@ -540,7 +564,7 @@ def main(argv: list[str] | None = None) -> int:
 
     log.info("worker %s started", worker_id)
     storage = pipeline.storage
-    last_sweep = last_cleanup = last_beat = 0.0
+    last_sweep = last_cleanup = last_beat = last_mail = last_alerts = 0.0
     while not stop["flag"]:
         if time.monotonic() - last_beat >= HEARTBEAT_EVERY_SECONDS or not last_beat:
             last_beat = time.monotonic()
@@ -551,6 +575,22 @@ def main(argv: list[str] | None = None) -> int:
             _guarded("expired downloads", lambda: _with_db(exports.sweep, storage))
             _guarded("expired uploads", lambda: _with_db(_expire_uploads, storage))
             _guarded("deletion register", lambda: _with_db(_reconcile_register, storage))
+        if time.monotonic() - last_mail >= MAIL_EVERY_SECONDS:
+            last_mail = time.monotonic()
+            _guarded(
+                "outgoing mail",
+                lambda: _with_db(lambda db, _s: {"mails_sent": outbox.deliver_due(db)}, storage),
+            )
+        if time.monotonic() - last_alerts >= ALERT_EVERY_SECONDS:
+            last_alerts = time.monotonic()
+            _guarded("guest alerts", lambda: _with_db(lambda db, _s: alerts.sweep(db), storage))
+            _guarded(
+                "mail housekeeping", lambda: _with_db(lambda db, _s: outbox.sweep(db), storage)
+            )
+            _guarded(
+                "removal request tidy-up",
+                lambda: _with_db(lambda db, _s: {"purged": removals.purge_resolved(db)}, storage),
+            )
         if time.monotonic() - last_sweep >= SWEEP_EVERY_SECONDS:
             last_sweep = time.monotonic()
             _guarded(

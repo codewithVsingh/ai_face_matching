@@ -198,3 +198,38 @@ Excluding a photo from face matching reuses `PATCH /api/assets/{id}` `{faces_exc
 | `GET /api/events/{id}/grants` | items add `visits` (guest sessions started through the link), `searches` (sum of selfie searches) and `last_visit_at`; counts only, previews excluded |
 
 Posters, PDFs and share messages are made in the browser; the server never sees the secret again after creation.
+
+## Phase 14 changes (e-mail, notifications, removal requests, guest alerts)
+
+**Settings** (`AFM_` prefix): `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_SECURITY` (`starttls` | `ssl` | `none`; `none` only to a loopback or private host), `SMTP_TIMEOUT_SECONDS`, `MAIL_FROM_ADDRESS`, `MAIL_FROM_NAME`, `MAIL_INVITATIONS_PER_ORG_PER_DAY` (20), `GUEST_ALERT_MAX_PER_EVENT` (500); `SUPPORT_EMAIL` becomes the `Reply-To`. E-mail is "configured" only when a host and a valid from-address are set; nothing is switched on or off by a flag.
+
+**Workspace owners and admins** (`workspace.manage`; other roles 403, other workspaces 404)
+
+| Endpoint | Notes |
+|---|---|
+| `GET /api/workspaces/{org}/email` | `{configured, problem, from_address, support_address_set, waiting, sent_24h, failed_24h, last_test {state, failure_code, created_at, finished_at}}`; `problem` is safe wording, never a secret |
+| `POST /api/workspaces/{org}/email/test` | 202 `{result: queued \| not_configured \| too_soon \| invalid_address \| duplicate}`; queues one real e-mail to the caller's own address, sent by the worker; limit 5 per hour; audited `workspace.email_test` |
+
+**Changed responses**: `POST /api/workspaces/{org}/invitations` adds `email_delivery` (`queued` \| `not_configured` \| `limit_reached` \| `invalid_address` \| `duplicate`; the copy-link flow is unchanged and the link is still returned once). `GET/PATCH /api/account/preferences` add `email` (per category, `PATCH` accepts `{email: {team: false}}`) and `email_configured`; categories are now `team, uploads, system, guests`; e-mail defaults are on for team, system and guests and off for uploads; an e-mail copy is only made when the in-app notification is also on (one mail per person and category per minute). The activity log category "Team" now includes `event.assign` and `event.unassign`.
+
+**Photographer, per event** (`settings.manage`)
+
+| Endpoint | Notes |
+|---|---|
+| `GET /api/events/{id}/removal-requests?state=open\|resolved` | `{open, items[{asset_id, filename, thumb_url, preview_url, photo: visible\|hidden\|trashed, state, requests, reasons[<=5], first_at, last_at}]}` grouped per photo |
+| `POST /api/events/{id}/removal-requests/{asset_id}/resolve` `{action: hide \| trash \| dismiss}` | reuses the existing hide and move-to-trash code; every open request for that photo is closed; audited `guest.removal_resolved` (meta `outcome`); the requesters stay anonymous |
+
+**Guest** (`/api/guest`, cookie session; a photographer's preview session gets 403 on removal requests and alert sign-up)
+
+| Endpoint | Notes |
+|---|---|
+| `POST /api/guest/assets/{id}/removal-request` `{reason?}` | 201, or 200 `{already: true}` when this guest already asked; only for photos the guest can see (404 otherwise); limits `guest.removal` 20/hour per session, 60/hour per IP address; nothing is hidden automatically; the first request for a photo notifies owners, admins and the event creator (category `guests`) |
+| `POST /api/guest/alerts` `{email}` | 202 with the same body whatever the address was (no enumeration); 409 `email_not_configured` when the installation has no mail server; limits per session 5/hour, per IP 20/hour, per address 3/day; a double opt-in mail is queued |
+| `POST /api/guest/alerts/confirm` `{token}` | 200 `{event_name}`; a button on the page the mail links to (a link opened by a mail scanner changes nothing) |
+| `POST /api/guest/alerts/unsubscribe` `{token}` and `POST /api/guest/alerts/one-click?t=` | both 204 and idempotent, whatever the token; the second is the RFC 8058 `List-Unsubscribe-Post` target (query only, body ignored) |
+| `POST /api/guest/return` `{token, password?}` | 200 `GuestSessionOut`; opens a new guest session for the **same link** through the same rules as `POST /api/guest/enter` (revoked, expired, archived, password, rate limits); the return link in a mail is as sensitive as the gallery link itself |
+| `GET /api/guest/pulse` | `{photos, photos_pending}`; the gallery polls it every 60 seconds while the tab is visible and offers "N new photos"; limit 240/hour |
+
+`GET /api/guest/session` adds `alerts_available` (mail configured, not a preview) and `removal_available` (not a preview).
+
+Failure codes stored on a message: `not_configured, invalid_address, smtp_auth, recipient_refused, sender_refused, smtp_rejected, smtp_temporary, smtp_timeout, smtp_tls, smtp_connect, unknown`. Retries after 1, 5, 30 and 120 minutes, at most 5 attempts; a refused recipient fails at once; a connection failure pauses sending for a minute without using up attempts.

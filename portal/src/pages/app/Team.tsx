@@ -70,10 +70,21 @@ function InviteDialog({ orgId, roles, open, onClose }: { orgId: string; roles: R
     >
       {created ? (
         <div className="space-y-4">
-          <Alert tone="warn">
-            No e-mail was sent. Copy this link and send it to <strong>{created.email}</strong> yourself. It works once,
-            only for that e-mail address, and expires on {formatDate(created.expires_at)}. It is shown only now.
-          </Alert>
+          {created.email_delivery === 'queued' ? (
+            <Alert tone="good">
+              An e-mail with this invitation is on its way to <strong>{created.email}</strong>. You can also copy the link below
+              and send it yourself. It works once, only for that e-mail address, and expires on {formatDate(created.expires_at)}.
+              It is shown only now.
+            </Alert>
+          ) : (
+            <Alert tone="warn">
+              {created.email_delivery === 'not_configured' && 'No e-mail was sent: this installation has no mail server set up yet. '}
+              {created.email_delivery === 'limit_reached' && 'No e-mail was sent: this workspace reached its daily limit of invitation e-mails. '}
+              {created.email_delivery !== 'not_configured' && created.email_delivery !== 'limit_reached' && 'No e-mail was sent. '}
+              Copy this link and send it to <strong>{created.email}</strong> yourself. It works once, only for that e-mail
+              address, and expires on {formatDate(created.expires_at)}. It is shown only now.
+            </Alert>
+          )}
           <div className="copy-box">
             <input readOnly aria-label="Invitation link" value={link} onFocus={(e) => e.currentTarget.select()} />
             <Button

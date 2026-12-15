@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, NavLink, Outlet } from 'react-router'
-import { accountSettings, auth } from '../../api/photographer'
+import { accountSettings, auth, emailApi } from '../../api/photographer'
 import { WorkspaceMark, CreateWorkspaceDialog } from '../../components/layout/WorkspaceSwitcher'
 import {
   Alert,
@@ -245,6 +245,103 @@ const CATEGORY_LABELS: Record<string, { title: string; hint: string }> = {
   team: { title: 'Team', hint: 'Invitations accepted, members joining or leaving, role changes.' },
   uploads: { title: 'Uploads', hint: 'Photos that were quarantined or could not be processed.' },
   system: { title: 'System', hint: 'Notices about your workspace or the service.' },
+  guests: { title: 'Guest requests', hint: 'A guest asks for a photo to be removed.' },
+}
+
+const FAILURE_WORDS: Record<string, string> = {
+  smtp_auth: 'the mail server refused the user name or password',
+  smtp_connect: 'the mail server could not be reached',
+  smtp_timeout: 'the mail server did not answer in time',
+  smtp_tls: 'a secure connection to the mail server could not be made',
+  recipient_refused: 'the mail server refused the recipient address',
+  sender_refused: 'the mail server refused the sender address',
+  smtp_rejected: 'the mail server rejected the message',
+  smtp_temporary: 'the mail server asked to try again later',
+  not_configured: 'no mail server is configured',
+  expired: 'it waited too long',
+}
+
+/** Owners and admins: is e-mail really set up, and a real test through the same queue everything uses. */
+function EmailDelivery({ orgId }: { orgId: string }) {
+  const qc = useQueryClient()
+  const toast = useToast()
+  const status = useQuery({
+    queryKey: ['email-status', orgId],
+    queryFn: () => emailApi.status(orgId),
+    refetchInterval: (q) => (q.state.data?.waiting ? 4000 : false),
+  })
+  const test = useMutation({
+    mutationFn: () => emailApi.test(orgId),
+    onSuccess: (r) => {
+      qc.invalidateQueries({ queryKey: ['email-status', orgId] })
+      if (r.result === 'queued') toast.show('Test e-mail queued. It is sent to your own address within a few seconds.', 'success')
+      else if (r.result === 'too_soon') toast.show('A test e-mail was just sent. Wait a few seconds and try again.', 'info')
+      else toast.show('No e-mail can be sent: e-mail is not set up on this installation.', 'error')
+    },
+    onError: (e) => toast.show(e.message, 'error'),
+  })
+  const s = status.data
+  const last = s?.last_test
+  return (
+    <Card>
+      <SectionHeading icon="mail" title="E-mail delivery">
+        Invitations, notification copies and guest alerts are sent through one mail server that the installation is set up with.
+      </SectionHeading>
+      {status.isPending && <Skeleton lines={3} />}
+      {status.error && <ErrorState message={status.error.message} onRetry={() => status.refetch()} />}
+      {s && !s.configured && (
+        <Alert tone="warn">
+          E-mail is <strong>not set up</strong> on this installation, so nothing is sent: {s.problem} Whoever runs the installation sets
+          <code> AFM_SMTP_HOST</code>, <code>AFM_SMTP_PORT</code>, <code>AFM_SMTP_USERNAME</code>, <code>AFM_SMTP_PASSWORD</code>,
+          <code> AFM_SMTP_SECURITY</code> and <code>AFM_MAIL_FROM_ADDRESS</code> and restarts it. Until then invitation links are copied by hand and guests
+          are not offered e-mail alerts.
+        </Alert>
+      )}
+      {s?.configured && (
+        <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+          <div className="col-span-2 sm:col-span-4">
+            <dt className="text-muted">Sends from</dt>
+            <dd className="break-all font-medium">{s.from_address}</dd>
+          </div>
+          <div>
+            <dt className="text-muted">Waiting</dt>
+            <dd className="font-medium">{s.waiting}</dd>
+          </div>
+          <div>
+            <dt className="text-muted">Sent, last 24 h</dt>
+            <dd className="font-medium">{s.sent_24h}</dd>
+          </div>
+          <div>
+            <dt className="text-muted">Failed, last 24 h</dt>
+            <dd className="font-medium">{s.failed_24h}</dd>
+          </div>
+        </dl>
+      )}
+      {s && (
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <Button variant="secondary" icon={<Icon name="mail" />} loading={test.isPending} disabled={!s.configured} onClick={() => test.mutate()}>
+            Send a test e-mail to me
+          </Button>
+          {last && (
+            <span className="text-sm text-muted" role="status">
+              Last test: {last.state === 'sent' ? `delivered to the mail server ${formatDateTime(last.finished_at ?? last.created_at)}` : last.state === 'failed' ? `failed - ${FAILURE_WORDS[last.failure_code ?? ''] ?? 'an unknown problem'}` : last.failure_code ? `waiting to retry - ${FAILURE_WORDS[last.failure_code] ?? 'an unknown problem'}` : 'waiting to be sent'}
+            </span>
+          )}
+        </div>
+      )}
+      {s?.configured && !s.support_address_set && (
+        <p className="mt-3 text-sm text-muted">
+          Tip: set <code>AFM_SUPPORT_EMAIL</code> so replies to these e-mails reach a real person.
+        </p>
+      )}
+      {s?.configured && (
+        <p className="mt-3 text-sm text-muted">
+          “Delivered to the mail server” means the server accepted the message. Whether it reaches an inbox also depends on the
+          sending domain being set up for e-mail (SPF, DKIM) with the mail provider.
+        </p>
+      )}
+    </Card>
+  )
 }
 
 export function NotificationSettings() {
@@ -253,7 +350,7 @@ export function NotificationSettings() {
   const prefs = useQuery({ queryKey: ['account', 'preferences'], queryFn: accountSettings.preferences })
   const [tz, setTz] = useState<string | null>(null)
   const update = useMutation({
-    mutationFn: (b: { notifications?: Record<string, boolean>; timezone?: string }) => accountSettings.updatePreferences(b),
+    mutationFn: (b: { notifications?: Record<string, boolean>; email?: Record<string, boolean>; timezone?: string }) => accountSettings.updatePreferences(b),
     onSuccess: (data) => {
       qc.setQueryData(['account', 'preferences'], data)
       qc.invalidateQueries({ queryKey: ['notifications'] })
@@ -262,37 +359,63 @@ export function NotificationSettings() {
     onError: (e) => toast.show(e.message, 'error'),
   })
   const zone = tz ?? prefs.data?.timezone ?? ''
+  const categories = prefs.data?.categories ?? {}
+  const notifications = prefs.data?.notifications ?? {}
+  const emailCopies = prefs.data?.email ?? {}
+  const { active, can } = useActiveWorkspace()
   return (
     <div className="settings-grid">
       <Card>
-        <SectionHeading icon="settings" title="In-app notifications">
-          Choose which kinds of notification appear in the bell. E-mail and WhatsApp notifications are not available yet.
+        <SectionHeading icon="settings" title="Notifications">
+          Choose which kinds of notification appear in the bell, and which of them you also want as an e-mail. There is no WhatsApp,
+          text-message or push delivery.
         </SectionHeading>
+        {prefs.data && !prefs.data.email_configured && (
+          <Alert tone="warn" className="mb-3">
+            E-mail is not set up on this installation yet, so e-mail copies are not sent even where they are ticked.
+          </Alert>
+        )}
         {prefs.isPending && <Skeleton lines={3} />}
         {prefs.error && <ErrorState message={prefs.error.message} onRetry={() => prefs.refetch()} />}
         <ul className="divide-y divide-line">
-          {prefs.data?.categories.map((c) => {
-            const info = CATEGORY_LABELS[c] ?? { title: c, hint: '' }
+          {Object.keys(categories).map((c) => {
+            const info = CATEGORY_LABELS[c] ?? { title: categories[c] ?? c, hint: '' }
             return (
               <li key={c} className="py-3">
-                <label className="flex cursor-pointer items-start gap-3">
-                  <input
-                    type="checkbox"
-                    className="mt-1 size-5 accent-brand-600"
-                    checked={prefs.data.notifications[c] ?? true}
-                    disabled={update.isPending}
-                    onChange={(e) => update.mutate({ notifications: { [c]: e.target.checked } })}
-                  />
-                  <span>
-                    <strong className="text-[15px]">{info.title}</strong>
-                    <span className="block text-sm text-muted">{info.hint}</span>
+                <div>
+                  <strong className="text-[15px]">{info.title}</strong>
+                  <span className="block text-sm text-muted">{info.hint}</span>
+                  <span className="mt-2 flex flex-wrap gap-x-5 gap-y-2 text-sm">
+                    <label className="flex cursor-pointer items-center gap-2">
+                      <input
+                        type="checkbox"
+                        className="size-5 accent-brand-600"
+                        aria-label={`${info.title}: in the app`}
+                        checked={notifications[c] ?? true}
+                        disabled={update.isPending}
+                        onChange={(e) => update.mutate({ notifications: { [c]: e.target.checked } })}
+                      />
+                      In the app
+                    </label>
+                    <label className="flex cursor-pointer items-center gap-2">
+                      <input
+                        type="checkbox"
+                        className="size-5 accent-brand-600"
+                        aria-label={`${info.title}: by e-mail`}
+                        checked={(notifications[c] ?? true) && (emailCopies[c] ?? false)}
+                        disabled={update.isPending || !(notifications[c] ?? true)}
+                        onChange={(e) => update.mutate({ email: { [c]: e.target.checked } })}
+                      />
+                      By e-mail
+                    </label>
                   </span>
-                </label>
+                </div>
               </li>
             )
           })}
         </ul>
       </Card>
+      {active && can('workspace.manage') && <EmailDelivery orgId={active.org_id} />}
       <Card>
         <SectionHeading icon="clock" title="Time zone">
           Used when dates and times are shown to you.

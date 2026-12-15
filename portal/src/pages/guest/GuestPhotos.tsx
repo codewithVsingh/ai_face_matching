@@ -7,6 +7,7 @@ import type { GuestAsset } from '../../api/types'
 import { Button, useToast } from '../../components/ui'
 import { DownloadError, fetchPhoto, saveBlob } from '../../features/guest/download'
 import { GuestViewer } from '../../features/guest/GuestViewer'
+import { RemovalDialog } from '../../features/guest/RemovalDialog'
 import { cn } from '../../lib/format'
 import { useGuestSession } from '../../lib/session'
 import { useToggleFavorite } from './hooks'
@@ -26,6 +27,7 @@ type Props = {
 export function GuestPhotos({ items, label, onNearEnd, layout = 'grid', selectable = true, tile }: Props) {
   const session = useGuestSession().data
   const [open, setOpen] = useState<number | null>(null)
+  const [removalFor, setRemovalFor] = useState<string | null>(null)
   const [selecting, setSelecting] = useState(false)
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const fav = useToggleFavorite()
@@ -168,7 +170,9 @@ export function GuestPhotos({ items, label, onNearEnd, layout = 'grid', selectab
         onNearEnd={onNearEnd}
         onFavorite={(a) => fav.mutate({ id: a.id, on: !a.favorite })}
         title={title}
+        onAskRemoval={session?.removal_available ? (a) => setRemovalFor(a.id) : undefined}
       />
+      <RemovalDialog assetId={removalFor} studio={session?.studio.name ?? ''} onClose={() => setRemovalFor(null)} />
     </>
   )
 }

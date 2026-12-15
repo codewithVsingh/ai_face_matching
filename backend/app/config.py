@@ -122,6 +122,19 @@ class Settings(BaseSettings):
     # where the portal's Help page sends people; empty = "not configured" (nothing is pretended)
     support_email: str = ""
 
+    # Phase 14: outgoing e-mail through any standard SMTP server. An empty host means "not
+    # configured": nothing is sent and the portal says so plainly. Never log or return the password.
+    smtp_host: str = ""
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_security: str = Field(default="starttls", pattern="^(starttls|ssl|none)$")
+    smtp_timeout_seconds: int = Field(default=20, ge=3, le=120)
+    mail_from_address: str = ""
+    mail_from_name: str = "EventLens"
+    mail_invitations_per_org_per_day: int = Field(default=20, ge=1)
+    guest_alert_max_per_event: int = Field(default=500, ge=1)
+
     # Phase 9: optional AI text assistance (Groq, free plan only). The key is the only switch: present =
     # the two tools are available, absent = local templates. Never log or return it.
     groq_api_key: str = ""

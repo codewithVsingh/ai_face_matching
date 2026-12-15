@@ -311,11 +311,11 @@ describe('settings and notifications', () => {
   it('saves a notification preference', async () => {
     const mock = mockFetch({
       ...shellRoutes(owner),
-      'GET /api/account/preferences': { body: { notifications: { team: true, uploads: true, system: true }, timezone: null, categories: ['team', 'uploads', 'system'] } },
-      'PATCH /api/account/preferences': { body: { notifications: { team: true, uploads: false, system: true }, timezone: null, categories: ['team', 'uploads', 'system'] } },
+      'GET /api/account/preferences': { body: { notifications: { team: true, uploads: true, system: true }, email: { team: true, uploads: false, system: true }, email_configured: false, timezone: null, categories: { team: 'Team and members', uploads: 'Photos and uploads', system: 'Workspace and system' } } },
+      'PATCH /api/account/preferences': { body: { notifications: { team: true, uploads: false, system: true }, email: { team: true, uploads: false, system: true }, email_configured: false, timezone: null, categories: { team: 'Team and members', uploads: 'Photos and uploads', system: 'Workspace and system' } } },
     })
     renderApp(<AppRoutes />, '/app/settings/notifications')
-    await userEvent.click(await screen.findByRole('checkbox', { name: /Uploads/ }))
+    await userEvent.click(await screen.findByRole('checkbox', { name: /Uploads: in the app/ }))
     await waitFor(() => expect(mock.calls.some((c) => c.key === 'PATCH /api/account/preferences')).toBe(true))
     expect(JSON.parse(String(mock.calls.find((c) => c.key === 'PATCH /api/account/preferences')?.body))).toEqual({ notifications: { uploads: false } })
   })

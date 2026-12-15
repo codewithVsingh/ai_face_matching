@@ -82,7 +82,9 @@ export type Invitation = {
   expired: boolean
   invited_by: string | null
 }
-export type InvitationCreated = Invitation & { token: string; accept_path: string; delivery: 'link' }
+/** `email_delivery`: what happened to the e-mail copy of the invitation; the link is always shown as well */
+export type InvitationEmail = 'queued' | 'not_configured' | 'limit_reached' | 'invalid_address' | 'duplicate'
+export type InvitationCreated = Invitation & { token: string; accept_path: string; delivery: 'link'; email_delivery: InvitationEmail }
 export type InvitationPreview = {
   workspace_name: string
   role: Role
@@ -109,7 +111,41 @@ export type AppNotification = {
 }
 export type NotificationPage = { items: AppNotification[]; unread: number }
 export type SessionInfo = { id: string; label: string; created_at: string; expires_at: string; current: boolean }
-export type Preferences = { notifications: Record<string, boolean>; timezone: string | null; categories: string[] }
+export type Preferences = {
+  notifications: Record<string, boolean>
+  /** per category: also send me an e-mail copy */
+  email: Record<string, boolean>
+  /** false = this installation cannot send e-mail yet, so the e-mail choices have no effect */
+  email_configured: boolean
+  timezone: string | null
+  categories: Record<string, string>
+}
+// ---- e-mail delivery and guest requests (Phase 14) ----
+export type EmailStatus = {
+  configured: boolean
+  problem: string | null
+  from_address: string | null
+  support_address_set: boolean
+  waiting: number
+  sent_24h: number
+  failed_24h: number
+  last_test: { state: 'queued' | 'sending' | 'sent' | 'failed'; failure_code: string | null; created_at: string; finished_at: string | null } | null
+}
+export type EmailTestResult = { result: 'queued' | 'not_configured' | 'too_soon' | 'invalid_address' | 'duplicate' }
+export type RemovalRequestGroup = {
+  asset_id: string
+  filename: string
+  thumb_url: string
+  preview_url: string
+  photo: 'visible' | 'hidden' | 'trashed'
+  state: 'open' | 'hidden' | 'trashed' | 'dismissed'
+  requests: number
+  reasons: string[]
+  first_at: string
+  last_at: string
+}
+export type RemovalRequestPage = { open: number; items: RemovalRequestGroup[] }
+export type RemovalAction = 'hide' | 'trash' | 'dismiss'
 export type SupportInfo = { configured: boolean; email: string | null; message: string | null }
 export type WorkspaceUsage = Membership & {
   original_bytes: number
@@ -394,6 +430,9 @@ export type GuestSession = {
   can_download: boolean
   download_quality: DownloadQuality
   expires_at: string
+  /** e-mail alerts need an SMTP server on the platform; a photographer's preview cannot sign anybody up */
+  alerts_available: boolean
+  removal_available: boolean
   face_search: {
     available: boolean
     consent_given: boolean
@@ -413,6 +452,7 @@ export type GuestAsset = {
   favorite: boolean
 }
 export type GuestAssetPage = { total: number; items: GuestAsset[] }
+export type GuestPulse = { photos: number; photos_pending: number }
 export type GuestAlbum = { id: string; title: string; photo_count: number; cover_url: string | null }
 export type GuestFolder = {
   id: string

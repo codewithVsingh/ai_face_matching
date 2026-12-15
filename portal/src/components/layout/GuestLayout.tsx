@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { guest } from '../../api/guest'
 import { accentVars } from '../../features/guest/theme'
+import { NewPhotosBanner } from '../../features/guest/NewPhotosBanner'
 import { registerGuestShell, useGuestManifest } from '../../features/guest/pwa'
 import { useGuestSession } from '../../lib/session'
 import { Icon, type IconName } from '../ui'
@@ -116,6 +117,7 @@ export function GuestLayout() {
             <span className="truncate text-xs text-muted">{s.event.name}</span>
           </header>
           <main id="main" className="guest-main">
+            <NewPhotosBanner />
             <Outlet />
             <footer className="border-t border-line py-5 text-center text-xs text-muted">
               <p className="mx-auto max-w-xl px-4">

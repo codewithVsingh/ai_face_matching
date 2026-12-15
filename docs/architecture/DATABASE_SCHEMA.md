@@ -131,3 +131,16 @@ Album and folder names are unique per event (albums) and per parent folder (fold
 * `access_grant.preview` (boolean, default false) and `access_grant.preview_of_kind`: a photographer's temporary preview session. Preview grants have a random discarded token hash, expire in two hours, and are excluded from the link list, the "published" state and guest activity.
 * `export_job` scope check now allows `selected` (a guest's chosen photos).
 * Downgrade deletes `selected` export rows, restores the check and drops the columns and table. Tested in `tests/test_migration_0004.py::test_0009_*`.
+
+
+## Phase 14 changes (migration `0010`, additive; NOT yet applied to `afm`, see the Phase 14 report)
+
+Three new tables, nothing existing is changed. Downgrade drops them (queued e-mail, removal requests and alert sign-ups are lost; photos, events and grants are untouched). Tested in `tests/test_migration_0010.py` (up, down, up again, data survival, models == migrations, constraints) on a disposable database.
+
+| Table | Purpose and key points |
+|---|---|
+| `outbound_message` | The e-mail outbox. Requests only **enqueue**; the worker sends. `kind`, `to_email`, `subject`, `body` and `unsubscribe_url` (both **wiped when the row is `sent` or `failed`**, because invitation and guest links live only in the body), `state` `queued/sending/sent/failed`, `attempts`, `next_attempt_at`, `leased_at` (a stuck `sending` row is reclaimed after 10 minutes), `failure_code` (a short code, never the provider's text), `dedupe_key` (partial unique index while queued or sending), `created_at/sent_at/finished_at`. FK to `organization` and `event` (cascade). Finished rows are deleted 14 days later, queued rows older than 3 days are expired. |
+| `photo_removal_request` | A guest asking the studio to remove one photo. `asset_id`, `guest_session_id` (SET NULL when the session is purged), optional `reason` (<= 300 characters, check constraint), `state` `open/hidden/trashed/dismissed`, `resolved_at`, `resolved_by`. Partial unique index `(asset_id, guest_session_id) WHERE state = 'open'`: one open request per guest per photo. **No name, e-mail or any contact detail is collected.** Resolved rows are deleted after 30 days; all rows go with the photo or the event (cascade). |
+| `guest_subscription` | A guest's optional "tell me when more photos are added" for **one event**. `grant_id` (cascade), `email`, `state` `pending/active`, `confirmed_at`, count watermark (`notified_count`, `seen_count`, `seen_at`), `last_notified_at`, `alerts_sent`. Unique `(event_id, lower(email))`. Deleted on unsubscribe, link revoke or replace, link expiry, event archive, event delete; pending sign-ups after 48 hours; no more than 10 alerts per subscription. The address is never used for another event and there is no face data in this table. |
+
+Mail links are **not stored**: confirm / unsubscribe / return tokens are derived on demand (`HMAC-SHA256(secret_key, purpose:id)`), so rotating `AFM_SECRET_KEY` invalidates every link already mailed (backlog P14-6).

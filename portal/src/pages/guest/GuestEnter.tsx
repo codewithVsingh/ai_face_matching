@@ -1,15 +1,18 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { guest } from '../../api/guest'
+import { guest, guestExtras } from '../../api/guest'
 import { ApiError } from '../../api/http'
 import { Alert, Button, Card, PageSpinner, TextField } from '../../components/ui'
 import { APP_NAME } from '../../lib/brand'
 
 type View = 'entering' | 'password' | 'invalid' | 'throttled' | 'error'
 
-/** `/g/:token` - what a QR code or shared link opens. */
-export default function GuestEnter() {
+/**
+ * `/g/:token` - what a QR code or shared link opens. `mode="return"` is `/g/r/:token`, the link in an
+ * e-mail alert: it opens the same gallery under the same rules (it is as private as the link itself).
+ */
+export default function GuestEnter({ mode = 'link' }: { mode?: 'link' | 'return' }) {
   const { token = '' } = useParams()
   const navigate = useNavigate()
   const qc = useQueryClient()
@@ -19,7 +22,7 @@ export default function GuestEnter() {
   const started = useRef(false)
 
   const enter = useMutation({
-    mutationFn: (pw?: string) => guest.enter(token, pw),
+    mutationFn: (pw?: string) => (mode === 'return' ? guestExtras.returnToGallery(token, pw) : guest.enter(token, pw)),
     onSuccess: (session) => {
       qc.removeQueries({ queryKey: ['guest'] })
       qc.setQueryData(['guest', 'session'], session)
@@ -71,7 +74,9 @@ export default function GuestEnter() {
         <Card className="mt-6">
           <h1 className="font-display text-2xl font-semibold">This link isn’t working</h1>
           <p className="mt-2 text-[15px] text-muted">
-            It may have expired, been switched off by the photographer, or been copied incompletely. Ask them for a new link or QR code.
+            {mode === 'return'
+              ? 'It may have expired, the photographer may have switched the gallery link off, or you may have unsubscribed. Ask the photographer for a new link or QR code.'
+              : 'It may have expired, been switched off by the photographer, or been copied incompletely. Ask them for a new link or QR code.'}
           </p>
         </Card>
       )}

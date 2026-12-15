@@ -17,16 +17,19 @@ from app.api import (
     auth,
     dashboard,
     drive,
+    email_status,
     event_exports,
     event_team,
     events,
     grants,
     guest,
     guest_exports,
+    guest_extras,
     guest_preview,
     highlights,
     notifications,
     people,
+    removal_requests,
     uploads,
     workspaces,
 )
@@ -97,15 +100,18 @@ app.include_router(grants.router)
 app.include_router(highlights.router)
 app.include_router(guest_preview.router)
 app.include_router(guest.router)
+app.include_router(guest_extras.router)
 app.include_router(guest_exports.router)
 app.include_router(event_exports.router)
 app.include_router(people.router)
+app.include_router(removal_requests.router)
 app.include_router(ai_delivery.router)
 app.include_router(activity.router)
 app.include_router(workspaces.router)
 app.include_router(workspaces.public_router)
 app.include_router(notifications.router)
 app.include_router(account_settings.router)
+app.include_router(email_status.router)
 
 DbSession = Annotated[Session, Depends(get_db)]
 

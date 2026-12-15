@@ -75,3 +75,10 @@ No new runtime dependency was added in Phase 7 (HMAC, hashing, sockets and Postg
 |---|---|---|---|
 | 2026-12-15 | `qrcode` 1.5.4 (portal runtime) | MIT | reads the QR module matrix so the poster draws whole-pixel modules (`portal/src/features/qr/drawPoster.ts`) |
 | 2026-12-15 | `jsqr` 1.4.0 (portal dev only) | Apache-2.0 | decodes the rendered poster in tests and the browser walkthrough; not shipped |
+
+## Phase 14 dependencies (no code copied)
+
+| Date | Package | Licence | Use |
+|---|---|---|---|
+| 2026-12-15 | Python `smtplib`, `email.message` (standard library) | PSF | sending and building the e-mails; **no new Python or portal dependency was added** |
+| 2026-12-15 | Mailpit v1.22 (the Supabase CLI's local image, `public.ecr.aws/supabase/mailpit`, already on this PC) | MIT | **development only**: a throw-away container that catches e-mail on loopback ports for the browser walkthrough; removed afterwards; not installed, bundled or distributed with the product |

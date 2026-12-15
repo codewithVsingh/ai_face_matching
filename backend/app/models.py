@@ -1003,3 +1003,133 @@ class RegisterApplied(Base):
     __tablename__ = "register_applied"
     record_id: Mapped[str] = mapped_column(sa.Text, primary_key=True)
     applied_at: Mapped[datetime] = created()
+
+
+# ---- Phase 14: outgoing e-mail, guest removal requests, event-local alerts -------------------------
+MESSAGE_STATES = ("queued", "sending", "sent", "failed")
+REMOVAL_STATES = ("open", "hidden", "trashed", "dismissed")
+SUBSCRIPTION_STATES = ("pending", "active")
+MAX_REMOVAL_REASON_CHARS = 300
+
+
+class OutboundMessage(Base):
+    """One e-mail waiting to be sent (or already sent). Requests only *enqueue*; the worker delivers,
+    so a slow or broken mail server can never slow a request down or lose a message. The body (which
+    may carry a one-time link) is wiped as soon as the message is sent or given up, and the row is
+    removed a couple of weeks later. Only a failure CODE is kept, never the server's own text."""
+
+    __tablename__ = "outbound_message"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("organization.id", ondelete="CASCADE")
+    )
+    event_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("event.id", ondelete="CASCADE")
+    )
+    kind: Mapped[str] = mapped_column(sa.Text)  # e.g. "team.invitation", "guest.alert"
+    to_email: Mapped[str] = mapped_column(sa.Text)
+    subject: Mapped[str] = mapped_column(sa.Text)
+    # plain text; the HTML part is derived from it when the message is sent
+    body: Mapped[str | None] = mapped_column(sa.Text)
+    unsubscribe_url: Mapped[str | None] = mapped_column(sa.Text)  # guest mails only
+    state: Mapped[str] = mapped_column(sa.Text, server_default="queued")
+    attempts: Mapped[int] = mapped_column(sa.Integer, server_default=text("0"))
+    next_attempt_at: Mapped[datetime] = created()
+    leased_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    failure_code: Mapped[str | None] = mapped_column(sa.Text)
+    dedupe_key: Mapped[str | None] = mapped_column(sa.Text)
+    created_at: Mapped[datetime] = created()
+    sent_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    __table_args__ = (
+        CheckConstraint(_in("state", MESSAGE_STATES), name="state_valid"),
+        Index("ix_outbound_message_state_next_attempt_at", "state", "next_attempt_at"),
+        Index("ix_outbound_message_org_id_kind_created_at", "org_id", "kind", "created_at"),
+        Index(
+            "uq_outbound_message_dedupe_key_pending",
+            "dedupe_key",
+            unique=True,
+            postgresql_where=text("dedupe_key IS NOT NULL AND state IN ('queued', 'sending')"),
+        ),
+    )
+
+
+class PhotoRemovalRequest(Base):
+    """A guest asking the photographer to remove one photo (P11-1). Nothing about the guest is kept
+    except the anonymous session that sent it (so one guest cannot flood a photo); the session link
+    is cleared when that session is purged. The photographer decides; nothing is hidden automatically."""
+
+    __tablename__ = "photo_removal_request"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    event_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    asset_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    guest_session_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("guest_session.id", ondelete="SET NULL")
+    )
+    reason: Mapped[str | None] = mapped_column(sa.Text)
+    state: Mapped[str] = mapped_column(sa.Text, server_default="open")
+    created_at: Mapped[datetime] = created()
+    resolved_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    resolved_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("app_user.id", ondelete="SET NULL")
+    )
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["asset_id", "event_id"],
+            ["media_asset.id", "media_asset.event_id"],
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["event_id", "org_id"], ["event.id", "event.org_id"], ondelete="CASCADE"
+        ),
+        CheckConstraint(_in("state", REMOVAL_STATES), name="state_valid"),
+        CheckConstraint(
+            f"reason IS NULL OR length(reason) <= {MAX_REMOVAL_REASON_CHARS}", name="reason_length"
+        ),
+        Index("ix_photo_removal_request_event_id_state", "event_id", "state"),
+        Index(
+            "uq_photo_removal_request_open_per_session",
+            "asset_id",
+            "guest_session_id",
+            unique=True,
+            postgresql_where=text("state = 'open'"),
+        ),
+    )
+
+
+class GuestSubscription(Base):
+    """A guest's optional "tell me when more photos are added" for ONE event, through ONE link (Phase
+    14). Only the address is kept - no name, no face data, no selfie - and only for this event: it is
+    deleted when the guest unsubscribes, when the link is revoked or replaced, when the event is
+    archived and with the event. Never read by anything outside this event. `notified_count` is the
+    number of photos this link could see at the last alert (a count, not a timestamp, because photos
+    become visible when processing ends, not when they are uploaded)."""
+
+    __tablename__ = "guest_subscription"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    event_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    grant_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("access_grant.id", ondelete="CASCADE")
+    )
+    email: Mapped[str] = mapped_column(sa.Text)
+    state: Mapped[str] = mapped_column(sa.Text, server_default="pending")
+    created_at: Mapped[datetime] = created()
+    confirmed_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    notified_count: Mapped[int] = mapped_column(sa.Integer, server_default=text("0"))
+    seen_count: Mapped[int] = mapped_column(sa.Integer, server_default=text("0"))
+    seen_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    last_notified_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    alerts_sent: Mapped[int] = mapped_column(sa.Integer, server_default=text("0"))
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["event_id", "org_id"], ["event.id", "event.org_id"], ondelete="CASCADE"
+        ),
+        CheckConstraint(_in("state", SUBSCRIPTION_STATES), name="state_valid"),
+        Index(
+            "uq_guest_subscription_event_id_email", "event_id", sa.func.lower(email), unique=True
+        ),
+        Index("ix_guest_subscription_grant_id", "grant_id"),
+        Index("ix_guest_subscription_state_created_at", "state", "created_at"),
+    )

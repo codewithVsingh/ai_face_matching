@@ -30,6 +30,8 @@ const session = (over: Partial<GuestSession> = {}): GuestSession => ({
   albums_count: 2,
   highlights_count: 0,
   album_id: null,
+  alerts_available: false,
+  removal_available: true,
   can_download: false,
   download_quality: 'web',
   expires_at: '2030-01-01T00:00:00Z',
@@ -244,12 +246,13 @@ describe('guest private access, help and discovery', () => {
     expect(document.body.textContent).not.toMatch(/token|secret/i)
   })
 
-  it('help covers consent withdrawal and is honest that photo removal goes through the photographer', async () => {
+  it('help covers consent withdrawal and explains the real removal request (the studio decides)', async () => {
     const calls: string[] = []
     mockFetch(guestApi(session({ face_search: { available: true, consent_given: true, searches_remaining: 9, photos_pending: 0 } }), { 'POST /api/guest/consent/withdraw': () => (calls.push('w'), { body: {} }) } as never))
     renderApp(<GuestHelp />, '/guest/help')
     expect(await screen.findByRole('heading', { name: /asking for a photo to be removed/i })).toBeInTheDocument()
-    expect(screen.getByText(/there is no request form here yet/i)).toBeInTheDocument()
+    expect(screen.getByText(/Ask the studio to remove this photo/i)).toBeInTheDocument()
+    expect(screen.getByText(/nothing is removed automatically/i)).toBeInTheDocument()
     expect(screen.getByText(/pending legal review/i)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Withdraw consent' }))
     await userEvent.click(await screen.findByRole('button', { name: /withdraw and delete/i }))

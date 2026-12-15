@@ -17,7 +17,7 @@ from pydantic import (
 )
 from sqlalchemy import and_, delete, func, or_, select, update
 
-from app import delivery, exports, jobs, permissions, tombstones, watermark
+from app import alerts, delivery, exports, jobs, permissions, tombstones, watermark
 from app.audit import audit
 from app.deps import (
     OWNER_ONLY,
@@ -515,6 +515,7 @@ def _set_state(db, event: Event, new_state: str, actor: uuid.UUID) -> list[uuid.
     leftovers: list[uuid.UUID] = []
     if new_state == "archived":
         _purge_face_data(db, event.id)
+        alerts.delete_for_event(db, event.id)  # nobody is told about photos of a closed event
         leftovers = exports.expire_for_event(db, event, actor)
         action = "event.archive"
     else:

@@ -27,7 +27,7 @@ CATEGORIES: dict[str, tuple[str, ...]] = {
     "guests": ("guest.",),
     "downloads": ("export.", "guest.export."),
     "people": ("people.",),
-    "team": ("team.", "workspace.", "user."),
+    "team": ("team.", "workspace.", "user.", "event.assign", "event.unassign"),
 }
 
 

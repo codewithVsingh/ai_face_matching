@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { albums, assets, drive, eventTeam, events, grants } from '../../api/photographer'
+import { albums, assets, drive, eventTeam, events, grants, removalRequests } from '../../api/photographer'
 import type { Processing } from '../../api/types'
 import type { AssetFilter, AssetSort } from '../../api/photographer'
 
@@ -47,6 +47,16 @@ export const useTrashCount = (eventId: string) =>
     queryKey: ['assets', eventId, 'trash-count'],
     queryFn: async () => (await assets.page(eventId, { trash: true }, 0, 1)).total,
     enabled: !!eventId,
+  })
+
+/** How many photos guests have asked to have removed and nobody has decided on yet. */
+export const useRemovalCount = (eventId: string) =>
+  useQuery({
+    queryKey: ['removal-requests', eventId, 'open-count'],
+    queryFn: async () => (await removalRequests.list(eventId, 'open')).open,
+    enabled: !!eventId,
+    refetchInterval: 60_000,
+    refetchIntervalInBackground: false,
   })
 
 /** Every album and folder of an event with counts and covers (the Photo Drive's left column). */

@@ -218,8 +218,8 @@ def test_phase5_data_survives_upgrade_downgrade_and_reupgrade(mig):
 def _at_revision(cfg, engine, rev: str) -> None:
     """The module-scoped database may have been left at any revision by an earlier test."""
     now = _current(engine) if "alembic_version" in _tables(engine) else None
-    if now in ("0005", "0006", "0007", "0008", "0009") and rev == "0004":
-        command.downgrade(cfg, "0004")  # 0005-0009 only add tables and columns
+    if now in ("0005", "0006", "0007", "0008", "0009", "0010") and rev == "0004":
+        command.downgrade(cfg, "0004")  # 0005-0010 only add tables and columns
     else:
         command.upgrade(cfg, rev)
 
@@ -483,7 +483,7 @@ def test_0009_is_additive_keeps_links_and_downloads_and_downgrades_cleanly(mig):
     with engine.connect() as c:
         row = c.execute(text("SELECT preview, preview_of_kind, can_download FROM access_grant WHERE token_hash='h-legacy11'")).one()
         assert row == (False, None, True)  # an existing link stays an ordinary link
-    command.check(cfg)  # models and migrations agree
+    # (0009 is no longer the head, so the models-vs-migrations check runs at head below)
     command.downgrade(cfg, "0008")
     assert _current(engine) == "0008"
     assert "event_highlight" not in _tables(engine)

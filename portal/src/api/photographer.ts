@@ -48,6 +48,10 @@ import type {
   DriveTree,
   BulkAction,
   BulkResult,
+  EmailStatus,
+  EmailTestResult,
+  RemovalAction,
+  RemovalRequestPage,
 } from './types'
 
 export const auth = {
@@ -296,6 +300,18 @@ export const invitationsApi = {
   accept: (token: string) => api<Workspace>(`/api/invitations/${encodeURIComponent(token)}/accept`, { method: 'POST' }),
 }
 
+export const emailApi = {
+  status: (orgId: string) => api<EmailStatus>(`/api/workspaces/${orgId}/email`),
+  test: (orgId: string) => api<EmailTestResult>(`/api/workspaces/${orgId}/email/test`, { method: 'POST' }),
+}
+
+export const removalRequests = {
+  list: (eventId: string, state: 'open' | 'resolved' = 'open') =>
+    api<RemovalRequestPage>(`/api/events/${eventId}/removal-requests?state=${state}`),
+  resolve: (eventId: string, assetId: string, action: RemovalAction) =>
+    api<RemovalRequestPage>(`/api/events/${eventId}/removal-requests/${assetId}/resolve`, { method: 'POST', json: { action } }),
+}
+
 export const notificationsApi = {
   list: (unreadOnly = false) => api<NotificationPage>(`/api/notifications${unreadOnly ? '?unread_only=true' : ''}`),
   read: (id: string) => api(`/api/notifications/${id}/read`, { method: 'POST' }),
@@ -307,7 +323,7 @@ export const accountSettings = {
   revokeSession: (id: string) => api(`/api/account/sessions/${id}`, { method: 'DELETE' }),
   revokeOthers: () => api<{ revoked: number }>('/api/account/sessions/revoke-others', { method: 'POST' }),
   preferences: () => api<Preferences>('/api/account/preferences'),
-  updatePreferences: (b: { notifications?: Record<string, boolean>; timezone?: string }) =>
+  updatePreferences: (b: { notifications?: Record<string, boolean>; email?: Record<string, boolean>; timezone?: string }) =>
     api<Preferences>('/api/account/preferences', { method: 'PATCH', json: b }),
   support: () => api<SupportInfo>('/api/support'),
 }

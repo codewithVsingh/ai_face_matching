@@ -76,17 +76,22 @@ def current_guest(request: Request, db: DbSession) -> GuestContext:
 Guest = Annotated[GuestContext, Depends(current_guest)]
 
 
-def visible_asset_filter(ctx: GuestContext) -> list[ColumnElement[bool]]:
-    """WHERE clauses selecting exactly the photos this guest is allowed to see."""
+def visible_filter(event_id: uuid.UUID, album_id: uuid.UUID | None) -> list[ColumnElement[bool]]:
+    """WHERE clauses selecting the photos a link for this event (and optional album) may show."""
     clauses: list[ColumnElement[bool]] = [
-        MediaAsset.event_id == ctx.event.id,
+        MediaAsset.event_id == event_id,
         MediaAsset.status == "ready",
         MediaAsset.hidden_at.is_(None),
         MediaAsset.deleted_at.is_(None),  # trashed photos are withdrawn from every guest view
     ]
-    if ctx.grant.album_id is not None:  # album-scoped link
-        clauses.append(MediaAsset.album_id == ctx.grant.album_id)
+    if album_id is not None:  # album-scoped link
+        clauses.append(MediaAsset.album_id == album_id)
     return clauses
+
+
+def visible_asset_filter(ctx: GuestContext) -> list[ColumnElement[bool]]:
+    """WHERE clauses selecting exactly the photos this guest is allowed to see."""
+    return visible_filter(ctx.event.id, ctx.grant.album_id)
 
 
 def load_visible_asset(db, ctx: GuestContext, asset_id: uuid.UUID) -> MediaAsset:

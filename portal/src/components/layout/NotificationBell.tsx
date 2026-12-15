@@ -11,6 +11,8 @@ export function useNotifications() {
     queryKey: NOTIFICATIONS_KEY,
     queryFn: () => notificationsApi.list(),
     refetchInterval: 60_000,
+    refetchIntervalInBackground: false, // a hidden tab does not poll; it refreshes when you come back
+    refetchOnWindowFocus: true,
     staleTime: 20_000,
   })
 }

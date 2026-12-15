@@ -28,7 +28,7 @@ from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from app import consent as consent_notice
-from app import exports, guest_view, jobs, register, tombstones, watermark
+from app import exports, guest_view, jobs, mailer, register, tombstones, watermark
 from app.api.assets import bytes_response, file_response
 from app.audit import audit
 from app.config import get_settings
@@ -123,6 +123,9 @@ class GuestSessionOut(BaseModel):
     access: GuestAccessOut
     albums_count: int = 0
     highlights_count: int = 0
+    # Phase 14: "tell me when more photos are added" needs an SMTP server; a preview can not send
+    alerts_available: bool = False
+    removal_available: bool = True
 
 
 class GuestAssetOut(BaseModel):
@@ -229,6 +232,8 @@ def _session_out(db, ctx: GuestContext) -> GuestSessionOut:
         ),
         albums_count=guest_view.album_count(db, ctx),
         highlights_count=guest_view.highlight_count(db, ctx),
+        alerts_available=mailer.configured() and not grant.preview,
+        removal_available=not grant.preview,
         album_id=ctx.grant.album_id,
         can_download=ctx.grant.can_download,
         download_quality=ctx.grant.download_quality,
@@ -335,13 +340,31 @@ def enter(
         raise RateLimited(guest_entry_limiter.retry_after(), "Too many attempts. Try again later.")
     enforce(db, "guest.enter", ip_key)
 
-    now = datetime.now(UTC)
     row = db.execute(
         select(AccessGrant, Event)
         .join(Event, (Event.id == AccessGrant.event_id) & (Event.org_id == AccessGrant.org_id))
         .where(AccessGrant.token_hash == token_hash(body.token))
     ).first()
     grant, event = (row[0], row[1]) if row else (None, None)
+    return admit(db, request, response, storage, grant, event, body.password, ip_key)
+
+
+def admit(
+    db,
+    request: Request,
+    response: Response,
+    storage,
+    grant: AccessGrant | None,
+    event: Event | None,
+    password: str | None,
+    ip_key: str,
+    *,
+    via: str | None = None,
+) -> GuestSessionOut:
+    """The one way into a gallery: checks the link (unknown / revoked / expired / event archived all
+    answer alike), the password for password links, ends this browser's previous guest session and
+    opens a new one. Used by the link itself and by the return link in alert e-mails (same rules)."""
+    now = datetime.now(UTC)
     reason = None
     if grant is None:
         reason = "unknown"
@@ -371,12 +394,12 @@ def enter(
     if grant.kind == "password":
         gkey = f"grant:{grant.id}"
         grant_password_limiter.raise_if_blocked(db, gkey)
-        if not body.password:
+        if not password:
             raise HTTPException(
                 status.HTTP_401_UNAUTHORIZED,
                 {"code": "password_required", "message": "This gallery needs a password"},
             )
-        if not verify_password(body.password, grant.password_hash):
+        if not verify_password(password, grant.password_hash):
             grant_password_limiter.record_failure(db, gkey)
             guest_entry_limiter.record_failure(db, ip_key)
             audit(
@@ -432,6 +455,7 @@ def enter(
         event_id=grant.event_id,
         object_type="guest_session",
         object_id=session.id,
+        **({"via": via} if via else {}),
     )
     db.commit()
     tombstones.run_and_commit(db, storage, leftovers)
