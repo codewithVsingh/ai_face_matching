@@ -17,7 +17,7 @@ Backlog: `docs/roadmap/MASTER_PENDING_ITEMS.md` (closed: P10-1; reduced: P10-7, 
 
 ## 1. Phase 14 checkpoint
 
-`main` = `663c551` (Phase 14 `e970bd3` and the docs commits are pushed up to `35e6201`; `663c551` is a docs-only commit that was still local). Tree clean at the start; `afm` at 0010; website hash `44236a66...f1819` (re-checked at the end: **unchanged**).
+`main` = `663c551` (Phase 14 `e970bd3` and the docs commits are pushed up to `35e6201`; `663c551` is a docs-only commit; it is already on `origin/main`). Tree clean at the start; `afm` at 0010; website hash `44236a66...f1819` (re-checked at the end: **unchanged**).
 
 ## 2. What was delivered
 
@@ -112,7 +112,7 @@ P15-1 to P15-9 in the backlog (watermark options, fonts and scripts, unsaved-cha
 
 * `afm` at **0011 (head)**; backup file above (keep it until you have reviewed Phase 15).
 * The dev API (8000, launcher PID in `backups\run\api.pid`) and worker (`worker.pid`) were restarted on the final Phase 15 code with your normal settings. ClamAV container `afm_clamav` runs. Your Vite on 5173 was not touched.
-* **Committed locally as `7ac6ce1` on 2026-12-16 at the owner's word (53 modified and 23 new files); not pushed.** `main` was `663c551` before it; `663c551` is also unpushed.
+* **Committed locally as `7ac6ce1` on 2026-12-16 at the owner's word (53 modified and 23 new files); not pushed.** `main` was `663c551` before it, which is the current `origin/main`.
 
 ## 11. Reminders
 
