@@ -112,7 +112,7 @@ P15-1 to P15-9 in the backlog (watermark options, fonts and scripts, unsaved-cha
 
 * `afm` at **0011 (head)**; backup file above (keep it until you have reviewed Phase 15).
 * The dev API (8000, launcher PID in `backups\run\api.pid`) and worker (`worker.pid`) were restarted on the final Phase 15 code with your normal settings. ClamAV container `afm_clamav` runs. Your Vite on 5173 was not touched.
-* **Committed locally as `7ac6ce1` on 2026-12-16 at the owner's word (53 modified and 23 new files); not pushed.** `main` was `663c551` before it, which is the current `origin/main`.
+* **Committed locally as `7ac6ce1` on 2026-12-16 at the owner's word (53 modified and 23 new files) and pushed the same day (`origin/main` = `6dbeec2`).** `main` was `663c551` before it.
 
 ## 11. Reminders
 
