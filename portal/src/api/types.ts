@@ -2,6 +2,23 @@
 
 export type Membership = { org_id: string; org_name: string; role: 'owner' | 'photographer' }
 export type Me = { id: string; email: string; display_name: string; memberships: Membership[] }
+export type WorkspaceUsage = Membership & {
+  original_bytes: number
+  preview_bytes: number
+  thumbnail_bytes: number
+  export_bytes: number
+  total_bytes: number
+  photo_count: number
+  event_count: number
+  pending_deletions: number
+  /** Phase 6 additions (absent from older servers) */
+  quota_bytes?: number | null
+  available_bytes?: number | null
+  reserved_bytes?: number
+  pending_uploads?: number
+  trashed_photo_count?: number
+}
+export type AccountUsage = { total_bytes: number; organizations: WorkspaceUsage[] }
 
 export type EventItem = {
   id: string
@@ -42,6 +59,20 @@ export type Asset = {
   thumb_url: string
   preview_url: string
   duplicate: boolean
+  /** machine-readable reason when processing failed (storage_unavailable, image_too_large, ...) */
+  failure_code?: string | null
+  /** true when the photo is in the trash */
+  deleted?: boolean
+  image_format?: string | null
+}
+/** An upload that has not finished yet (direct-to-storage session). Holds no file data or URLs. */
+export type UploadSessionInfo = {
+  id: string
+  event_id: string
+  state: string
+  filename: string
+  size: number
+  expires_at: string
 }
 export type AssetPage = { total: number; items: Asset[] }
 
@@ -82,7 +113,12 @@ export type GuestSession = {
   can_download: boolean
   download_quality: DownloadQuality
   expires_at: string
-  face_search: { available: boolean; consent_given: boolean; searches_remaining: number; photos_pending: number }
+  face_search: {
+    available: boolean
+    consent_given: boolean
+    searches_remaining: number
+    photos_pending: number
+  }
 }
 export type GuestAsset = {
   id: string

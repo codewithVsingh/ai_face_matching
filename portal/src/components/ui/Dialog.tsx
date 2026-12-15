@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef } from 'react'
 import type { ReactNode } from 'react'
 import { cn } from '../../lib/format'
+import { Icon } from './Icon'
 
 type Props = {
   open: boolean
@@ -42,13 +43,20 @@ export function Dialog({ open, onClose, title, children, footer, size = 'md', hi
     >
       {open && (
         <div className="flex max-h-[85dvh] flex-col">
-          <div className={cn('px-6 pt-5', hideTitle && 'sr-only')}>
+          <div className={cn('dialog-heading px-6 pt-5', hideTitle && 'sr-only')}>
             <h2 id={titleId} className="font-display text-xl font-semibold">
               {title}
             </h2>
+            {!hideTitle && (
+              <button type="button" aria-label="Close dialog" className="dialog-close" onClick={onClose}>
+                <Icon name="close" />
+              </button>
+            )}
           </div>
           <div className="overflow-y-auto px-6 py-4">{children}</div>
-          {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-line px-6 py-4">{footer}</div>}
+          {footer && (
+            <div className="flex flex-wrap justify-end gap-2 border-t border-line px-6 py-4">{footer}</div>
+          )}
         </div>
       )}
     </dialog>

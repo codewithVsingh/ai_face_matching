@@ -21,6 +21,7 @@ export default function EventSettings() {
   const patch = useMutation({
     mutationFn: (b: Parameters<typeof events.patch>[1]) => events.patch(event.id, b),
     onSuccess: (ev) => {
+      qc.invalidateQueries({ queryKey: ['account-usage'] })
       qc.setQueryData(['event', event.id], ev)
       qc.invalidateQueries({ queryKey: ['events'] })
       qc.invalidateQueries({ queryKey: ['assets', event.id] })
@@ -40,13 +41,26 @@ export default function EventSettings() {
           className="mt-4 grid gap-4 sm:grid-cols-2"
           onSubmit={(e) => {
             e.preventDefault()
-            patch.mutate({ name: name.trim(), event_date: date || null }, { onSuccess: () => toast.show('Saved.', 'success') })
+            patch.mutate(
+              { name: name.trim(), event_date: date || null },
+              { onSuccess: () => toast.show('Saved.', 'success') },
+            )
           }}
         >
-          <TextField label="Event name" value={name} onChange={(e) => setName(e.target.value)} maxLength={200} required />
+          <TextField
+            label="Event name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            maxLength={200}
+            required
+          />
           <TextField label="Date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
           <div className="sm:col-span-2">
-            <Button type="submit" loading={patch.isPending && !confirmFace && !confirmArchive} disabled={!dirty || !name.trim()}>
+            <Button
+              type="submit"
+              loading={patch.isPending && !confirmFace && !confirmArchive}
+              disabled={!dirty || !name.trim()}
+            >
               Save changes
             </Button>
           </div>
@@ -60,23 +74,32 @@ export default function EventSettings() {
           <div className="max-w-xl">
             <h2 className="font-display text-xl font-semibold">Face matching (“Find my photos”)</h2>
             <p className="mt-1 text-[15px] text-muted">
-              Lets guests find their own photos with a selfie. It is <strong>off by default</strong>. When on, faces in this event’s photos are
-              turned into numeric templates, used only for searches inside this event.
+              Lets guests find their own photos with a selfie. It is <strong>off by default</strong>. When on,
+              faces in this event’s photos are turned into numeric templates, used only for searches inside
+              this event.
             </p>
           </div>
-          <Badge tone={event.face_search_enabled ? 'accent' : 'neutral'}>{event.face_search_enabled ? 'On' : 'Off'}</Badge>
+          <Badge tone={event.face_search_enabled ? 'accent' : 'neutral'}>
+            {event.face_search_enabled ? 'On' : 'Off'}
+          </Badge>
         </div>
         <ul className="mt-4 list-disc space-y-1 pl-5 text-[15px] text-muted">
           <li>Guests must agree to a notice before their selfie is used, and can withdraw at any time.</li>
           <li>Selfies are never stored. A guest only gets photos their link already lets them see.</li>
           <li>Turning it off deletes every face template of this event.</li>
-          <li>Please make sure the people in the photos and your client are happy with face matching before you switch it on.</li>
+          <li>
+            Please make sure the people in the photos and your client are happy with face matching before you
+            switch it on.
+          </li>
         </ul>
         {event.face_search_enabled && p && (
           <p className="mt-4 text-sm" role="status" aria-live="polite">
-            {p.faces_indexed} face{p.faces_indexed === 1 ? '' : 's'} indexed across {p.assets.ready ?? 0} ready photo{(p.assets.ready ?? 0) === 1 ? '' : 's'}
+            {p.faces_indexed} face{p.faces_indexed === 1 ? '' : 's'} indexed across {p.assets.ready ?? 0}{' '}
+            ready photo{(p.assets.ready ?? 0) === 1 ? '' : 's'}
             {pendingCount(p) > 0 && ` · ${pendingCount(p)} still being prepared`}
-            {(p.jobs.queued ?? 0) > 0 && ` · ${p.jobs.queued} job${p.jobs.queued === 1 ? '' : 's'} waiting for the worker`}.
+            {(p.jobs.queued ?? 0) > 0 &&
+              ` · ${p.jobs.queued} job${p.jobs.queued === 1 ? '' : 's'} waiting for the worker`}
+            .
           </p>
         )}
         <div className="mt-5">
@@ -97,7 +120,9 @@ export default function EventSettings() {
       </Card>
 
       <Card>
-        <h2 className="font-display text-xl font-semibold">{event.state === 'active' ? 'Archive event' : 'Archived event'}</h2>
+        <h2 className="font-display text-xl font-semibold">
+          {event.state === 'active' ? 'Archive event' : 'Archived event'}
+        </h2>
         <p className="mt-1 text-[15px] text-muted">
           {event.state === 'active'
             ? 'Archiving closes the gallery to guests (their links stop working), stops new uploads, deletes this event’s face templates and removes any download ZIPs. Your photos are kept.'
@@ -109,7 +134,16 @@ export default function EventSettings() {
               Archive this event…
             </Button>
           ) : (
-            <Button variant="secondary" loading={patch.isPending} onClick={() => patch.mutate({ state: 'active' }, { onSuccess: () => toast.show('Event restored.', 'success') })}>
+            <Button
+              variant="secondary"
+              loading={patch.isPending}
+              onClick={() =>
+                patch.mutate(
+                  { state: 'active' },
+                  { onSuccess: () => toast.show('Event restored.', 'success') },
+                )
+              }
+            >
               Restore event
             </Button>
           )}
@@ -126,15 +160,30 @@ export default function EventSettings() {
         busy={patch.isPending}
         error={patch.error?.message}
         onClose={() => setConfirmFace(null)}
-        onConfirm={() => patch.mutate({ face_search_enabled: confirmFace === 'on' }, { onSuccess: () => toast.show(confirmFace === 'on' ? 'Face matching is on. Photos are being indexed.' : 'Face matching is off. Face data deleted.', 'success') })}
+        onConfirm={() =>
+          patch.mutate(
+            { face_search_enabled: confirmFace === 'on' },
+            {
+              onSuccess: () =>
+                toast.show(
+                  confirmFace === 'on'
+                    ? 'Face matching is on. Photos are being indexed.'
+                    : 'Face matching is off. Face data deleted.',
+                  'success',
+                ),
+            },
+          )
+        }
       >
         {confirmFace === 'on' ? (
           <p>
-            Every photo in this event will be scanned for faces in the background. Guests will see “Find my photos” and must consent first.
+            Every photo in this event will be scanned for faces in the background. Guests will see “Find my
+            photos” and must consent first.
           </p>
         ) : (
           <p>
-            All face templates for this event are deleted, pending indexing is cancelled, and guests’ saved “my photos” lists are cleared. Photos themselves are untouched.
+            All face templates for this event are deleted, pending indexing is cancelled, and guests’ saved
+            “my photos” lists are cleared. Photos themselves are untouched.
           </p>
         )}
       </ConfirmDialog>
@@ -145,9 +194,14 @@ export default function EventSettings() {
         busy={patch.isPending}
         error={patch.error?.message}
         onClose={() => setConfirmArchive(false)}
-        onConfirm={() => patch.mutate({ state: 'archived' }, { onSuccess: () => toast.show('Event archived.', 'success') })}
+        onConfirm={() =>
+          patch.mutate({ state: 'archived' }, { onSuccess: () => toast.show('Event archived.', 'success') })
+        }
       >
-        <p>Guests with a link are locked out right away, face templates and download ZIPs are deleted, and you can restore the event later.</p>
+        <p>
+          Guests with a link are locked out right away, face templates and download ZIPs are deleted, and you
+          can restore the event later.
+        </p>
       </ConfirmDialog>
     </div>
   )
@@ -174,11 +228,14 @@ function WatermarkCard({ event }: { event: EventItem }) {
         <div className="max-w-xl">
           <h2 className="font-display text-xl font-semibold">Watermark</h2>
           <p className="mt-1 text-[15px] text-muted">
-            Text stamped across the photos guests see: the gallery, previews and web-size downloads. Your own views and the original files are never stamped.
-            Guests whose link offers full-size originals get those clean.
+            Text stamped across the photos guests see: the gallery, previews and web-size downloads. Your own
+            views and the original files are never stamped. Guests whose link offers full-size originals get
+            those clean.
           </p>
         </div>
-        <Badge tone={event.watermark_text ? 'accent' : 'neutral'}>{event.watermark_text ? 'On' : 'Off'}</Badge>
+        <Badge tone={event.watermark_text ? 'accent' : 'neutral'}>
+          {event.watermark_text ? 'On' : 'Off'}
+        </Badge>
       </div>
       <form
         className="mt-4 flex flex-wrap items-end gap-3"
@@ -218,8 +275,9 @@ function DeleteEventCard({ event }: { event: EventItem }) {
     <Card className="border-rose-700/30">
       <h2 className="font-display text-xl font-semibold text-rose-700">Delete event</h2>
       <p className="mt-1 text-[15px] text-muted">
-        Permanently deletes all {event.asset_count} photo{event.asset_count === 1 ? '' : 's'} (originals and previews), share links, guest data and downloads of this event.
-        A short record stays in your activity log saying it was deleted, by whom and when - never the photos or any face data.
+        Permanently deletes all {event.asset_count} photo{event.asset_count === 1 ? '' : 's'} (originals and
+        previews), share links, guest data and downloads of this event. A short record stays in your activity
+        log saying it was deleted, by whom and when - never the photos or any face data.
       </p>
       <div className="mt-4">
         {archived ? (
@@ -227,7 +285,10 @@ function DeleteEventCard({ event }: { event: EventItem }) {
             Delete this event…
           </Button>
         ) : (
-          <Alert tone="neutral">Archive the event first. That closes it to guests and deletes its face data; then it can be deleted for good.</Alert>
+          <Alert tone="neutral">
+            Archive the event first. That closes it to guests and deletes its face data; then it can be
+            deleted for good.
+          </Alert>
         )}
       </div>
       <Dialog open={open} onClose={() => setOpen(false)} title="Delete this event for good?" size="sm">

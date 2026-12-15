@@ -6,7 +6,15 @@ import type { Asset, EventItem } from '../../api/types'
 import { Lightbox } from '../../components/Lightbox'
 import type { LightboxItem } from '../../components/Lightbox'
 import { PhotoGrid } from '../../components/PhotoGrid'
-import { Alert, Button, ConfirmDialog, EmptyState, PageSpinner, SelectField, useToast } from '../../components/ui'
+import {
+  Alert,
+  Button,
+  ConfirmDialog,
+  EmptyState,
+  PageSpinner,
+  SelectField,
+  useToast,
+} from '../../components/ui'
 import { EventDownloadDialog } from '../../features/exports/EventDownloadDialog'
 import { UploadPanel } from '../../features/upload/UploadPanel'
 import { buildTree, flattenTree } from '../../lib/folders'
@@ -38,7 +46,12 @@ export default function EventPhotos() {
 
   const viewable = useMemo(() => items.filter((a) => a.status === 'ready'), [items])
   const lightboxItems: LightboxItem[] = useMemo(
-    () => viewable.map((a, i) => ({ id: a.id, src: a.preview_url, alt: `Photo ${i + 1} of ${viewable.length}: ${a.original_filename}` })),
+    () =>
+      viewable.map((a, i) => ({
+        id: a.id,
+        src: a.preview_url,
+        alt: `Photo ${i + 1} of ${viewable.length}: ${a.original_filename}`,
+      })),
     [viewable],
   )
   const folderOptions = useMemo(() => flattenTree(buildTree(uploadFolders.data ?? [])), [uploadFolders.data])
@@ -54,12 +67,21 @@ export default function EventPhotos() {
   }, [q])
 
   const refresh = () => {
-    qc.invalidateQueries({ queryKey: ['assets', event.id] })
+    qc.invalidateQueries({ queryKey: ['account-usage'] })
+    qc.invalidateQueries({ queryKey: ['assets', event.id] }) // also refreshes the Trash count
     qc.invalidateQueries({ queryKey: ['albums', event.id] })
     qc.invalidateQueries({ queryKey: ['event', event.id] })
   }
   const bulk = useMutation({
-    mutationFn: async ({ ids, run, verb }: { ids: string[]; run: (id: string) => Promise<unknown>; verb: string }) => {
+    mutationFn: async ({
+      ids,
+      run,
+      verb,
+    }: {
+      ids: string[]
+      run: (id: string) => Promise<unknown>
+      verb: string
+    }) => {
       const results = await Promise.allSettled(ids.map(run))
       const failed = results.filter((r) => r.status === 'rejected').length
       return { verb, ok: ids.length - failed, failed }
@@ -83,10 +105,18 @@ export default function EventPhotos() {
     })
   const ids = [...selected]
   const hide = (list: string[], hidden: boolean) =>
-    bulk.mutate({ ids: list, verb: hidden ? 'Hid' : 'Restored', run: (id) => assetsApi.patch(id, { hidden }) })
+    bulk.mutate({
+      ids: list,
+      verb: hidden ? 'Hid' : 'Restored',
+      run: (id) => assetsApi.patch(id, { hidden }),
+    })
   // opt photos out of (or back into) face matching; the photo itself stays visible
   const matchFaces = (list: string[], excluded: boolean) =>
-    bulk.mutate({ ids: list, verb: excluded ? 'Stopped face matching for' : 'Re-enabled face matching for', run: (id) => assetsApi.patch(id, { faces_excluded: excluded }) })
+    bulk.mutate({
+      ids: list,
+      verb: excluded ? 'Stopped face matching for' : 'Re-enabled face matching for',
+      run: (id) => assetsApi.patch(id, { faces_excluded: excluded }),
+    })
 
   const proc = processing.data?.assets
   const nProcessing = (proc?.uploaded ?? 0) + (proc?.processing ?? 0)
@@ -132,10 +162,14 @@ export default function EventPhotos() {
 
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3 border-t border-line pt-5">
         <div className="min-w-48">
-          <SelectField label="Show" value={albumFilter} onChange={(e) => {
+          <SelectField
+            label="Show"
+            value={albumFilter}
+            onChange={(e) => {
               setAlbumFilter(e.target.value)
               setSelected(new Set())
-            }}>
+            }}
+          >
             <option value="">All photos</option>
             {albums.data?.map((a) => (
               <option key={a.id} value={a.id}>
@@ -145,15 +179,17 @@ export default function EventPhotos() {
           </SelectField>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-        <Button variant="secondary" size="sm" onClick={() => setDownloading(true)} disabled={total === 0}>
-          Download…
-        </Button>
-        <p className="text-sm text-muted" role="status" aria-live="polite">
-          {total} photo{total === 1 ? '' : 's'}
-          {nProcessing > 0 && ` · ${nProcessing} being prepared`}
-          {nProblem > 0 && ` · ${nProblem} with problems`}
-          {event.face_search_enabled && processing.data && ` · ${processing.data.faces_indexed} faces indexed`}
-        </p>
+          <Button variant="secondary" size="sm" onClick={() => setDownloading(true)} disabled={total === 0}>
+            Download…
+          </Button>
+          <p className="text-sm text-muted" role="status" aria-live="polite">
+            {total} photo{total === 1 ? '' : 's'}
+            {nProcessing > 0 && ` · ${nProcessing} being prepared`}
+            {nProblem > 0 && ` · ${nProblem} with problems`}
+            {event.face_search_enabled &&
+              processing.data &&
+              ` · ${processing.data.faces_indexed} faces indexed`}
+          </p>
         </div>
       </div>
 
@@ -184,7 +220,7 @@ export default function EventPhotos() {
             </>
           )}
           <Button size="sm" variant="danger" onClick={() => setDeleting(ids)}>
-            Delete…
+            Move to trash…
           </Button>
           <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
             Clear
@@ -196,7 +232,9 @@ export default function EventPhotos() {
       {q.error && <Alert>{q.error.message}</Alert>}
       {!q.isPending && items.length === 0 && (
         <EmptyState title={albumFilter ? 'No photos in this album' : 'No photos yet'}>
-          {albumFilter ? 'Upload into this album above, or move photos here.' : 'Drop your event photos above. Guests only see them once you share a link.'}
+          {albumFilter
+            ? 'Upload into this album above, or move photos here.'
+            : 'Drop your event photos above. Guests only see them once you share a link.'}
         </EmptyState>
       )}
       {items.length > 0 && (
@@ -235,19 +273,29 @@ export default function EventPhotos() {
                 Move…
               </Button>
               {event.face_search_enabled && (
-                <Button size="sm" variant="secondary" onClick={() => matchFaces([current.id], !current.faces_excluded)}>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => matchFaces([current.id], !current.faces_excluded)}
+                >
                   {current.faces_excluded ? 'Match faces again' : 'Don’t match faces'}
                 </Button>
               )}
               <Button size="sm" variant="danger" onClick={() => setDeleting([current.id])}>
-                Delete…
+                Move to trash…
               </Button>
             </>
           )
         }
       />
 
-      <EventDownloadDialog open={downloading} eventId={event.id} albumId={albumFilter} albumTitle={albumFilter ? albumTitle(albumFilter) : undefined} onClose={() => setDownloading(false)} />
+      <EventDownloadDialog
+        open={downloading}
+        eventId={event.id}
+        albumId={albumFilter}
+        albumTitle={albumFilter ? albumTitle(albumFilter) : undefined}
+        onClose={() => setDownloading(false)}
+      />
       <MoveDialog
         open={moving !== null}
         eventId={event.id}
@@ -265,19 +313,20 @@ export default function EventPhotos() {
       />
       <ConfirmDialog
         open={deleting !== null}
-        title={`Delete ${deleting?.length ?? 0} photo${deleting?.length === 1 ? '' : 's'}?`}
-        confirmLabel="Delete permanently"
-        danger
+        title={`Move ${deleting?.length ?? 0} photo${deleting?.length === 1 ? '' : 's'} to the trash?`}
+        confirmLabel="Move to trash"
         busy={bulk.isPending}
         error={bulk.error?.message}
         onClose={() => setDeleting(null)}
         onConfirm={() => {
-          bulk.mutate({ ids: deleting ?? [], verb: 'Deleted', run: (id) => assetsApi.remove(id) })
+          bulk.mutate({ ids: deleting ?? [], verb: 'Moved to the trash:', run: (id) => assetsApi.trash(id) })
           setViewer(null)
         }}
       >
         <p>
-          The originals, previews and any face data for {deleting?.length === 1 ? 'this photo' : 'these photos'} are removed. This cannot be undone.
+          {deleting?.length === 1 ? 'This photo disappears' : 'These photos disappear'} for guests, from download
+          ZIPs and from face matching straight away. Nothing is erased yet: open the Trash tab to put{' '}
+          {deleting?.length === 1 ? 'it' : 'them'} back, or to delete for good.
         </p>
       </ConfirmDialog>
     </div>

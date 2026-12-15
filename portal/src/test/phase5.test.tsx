@@ -54,8 +54,34 @@ describe('download quality on a share link', () => {
     const m = mockFetch({
       'GET /api/events/e1/grants': { body: [] },
       'GET /api/events/e1/albums': { body: [] },
-      'GET /api/events/e1/guest-activity': { body: { guest_sessions: 0, active_guest_sessions: 0, searches: 0, consents_active: 0, consents_withdrawn: 0 } },
-      'POST /api/events/e1/grants': { status: 201, body: { id: 'g', event_id: 'e1', kind: 'invite', label: null, album_id: null, can_download: true, download_quality: 'original', expires_at: null, revoked_at: null, created_at: '2026-12-01T00:00:00Z', active_sessions: 0, token: 't', path: '/g/t', url: 'u' } },
+      'GET /api/events/e1/guest-activity': {
+        body: {
+          guest_sessions: 0,
+          active_guest_sessions: 0,
+          searches: 0,
+          consents_active: 0,
+          consents_withdrawn: 0,
+        },
+      },
+      'POST /api/events/e1/grants': {
+        status: 201,
+        body: {
+          id: 'g',
+          event_id: 'e1',
+          kind: 'invite',
+          label: null,
+          album_id: null,
+          can_download: true,
+          download_quality: 'original',
+          expires_at: null,
+          revoked_at: null,
+          created_at: '2026-12-01T00:00:00Z',
+          active_sessions: 0,
+          token: 't',
+          path: '/g/t',
+          url: 'u',
+        },
+      },
     })
     renderApp(withEvent(event(), <EventSharing />))
     return m
@@ -66,36 +92,54 @@ describe('download quality on a share link', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Create your first link' }))
     expect(screen.queryByRole('combobox', { name: /what a download contains/i })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('checkbox', { name: /allow downloads/i }))
-    expect(screen.getByRole('combobox', { name: /what a download contains/i })).toHaveValue('web')
+    expect(screen.getByRole('combobox', { name: /what a download contains/i })).toHaveTextContent('Web size')
   })
 
   it('sends the chosen quality', async () => {
     const m = setup()
     await userEvent.click(await screen.findByRole('button', { name: 'Create your first link' }))
     await userEvent.click(screen.getByRole('checkbox', { name: /allow downloads/i }))
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: /what a download contains/i }), 'original')
+    await userEvent.click(screen.getByRole('combobox', { name: /what a download contains/i }))
+    await userEvent.click(screen.getByRole('option', { name: /Full-size original/ }))
     expect(screen.getByText(/location, camera and other hidden details removed/i)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Create link' }))
-    await waitFor(() => expect(body(m, 'POST /api/events/e1/grants')).toMatchObject({ can_download: true, download_quality: 'original' }))
+    await waitFor(() =>
+      expect(body(m, 'POST /api/events/e1/grants')).toMatchObject({
+        can_download: true,
+        download_quality: 'original',
+      }),
+    )
   })
 
   it('does not send a stale "original" when downloads are switched off again', async () => {
     const m = setup()
     await userEvent.click(await screen.findByRole('button', { name: 'Create your first link' }))
     await userEvent.click(screen.getByRole('checkbox', { name: /allow downloads/i }))
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: /what a download contains/i }), 'original')
+    await userEvent.click(screen.getByRole('combobox', { name: /what a download contains/i }))
+    await userEvent.click(screen.getByRole('option', { name: /Full-size original/ }))
     await userEvent.click(screen.getByRole('checkbox', { name: /allow downloads/i }))
     await userEvent.click(screen.getByRole('button', { name: 'Create link' }))
-    await waitFor(() => expect(body(m, 'POST /api/events/e1/grants')).toMatchObject({ can_download: false, download_quality: 'web' }))
+    await waitFor(() =>
+      expect(body(m, 'POST /api/events/e1/grants')).toMatchObject({
+        can_download: false,
+        download_quality: 'web',
+      }),
+    )
   })
 })
 
 // ---- settings: watermark and deleting for good ------------------------------------------------
 describe('event settings', () => {
-  const setup = (ev: EventItem, role: 'owner' | 'photographer' = 'owner', extra: Record<string, never | object> = {}) => {
+  const setup = (
+    ev: EventItem,
+    role: 'owner' | 'photographer' = 'owner',
+    extra: Record<string, never | object> = {},
+  ) => {
     const m = mockFetch({
       'GET /api/auth/me': { body: me(role) },
-      'GET /api/events/e1/processing': { body: { assets: {}, jobs: {}, faces_indexed: 0, face_search_enabled: true } },
+      'GET /api/events/e1/processing': {
+        body: { assets: {}, jobs: {}, faces_indexed: 0, face_search_enabled: true },
+      },
       'PATCH /api/events/e1': ({ body: b }) => ({ body: { ...ev, ...JSON.parse(String(b)) } }),
       ...extra,
     })
@@ -115,8 +159,13 @@ describe('event settings', () => {
   it('shows the server’s reason when the text cannot be used', async () => {
     mockFetch({
       'GET /api/auth/me': { body: me() },
-      'GET /api/events/e1/processing': { body: { assets: {}, jobs: {}, faces_indexed: 0, face_search_enabled: true } },
-      'PATCH /api/events/e1': { status: 422, body: { detail: 'Use letters, digits and common punctuation.' } },
+      'GET /api/events/e1/processing': {
+        body: { assets: {}, jobs: {}, faces_indexed: 0, face_search_enabled: true },
+      },
+      'PATCH /api/events/e1': {
+        status: 422,
+        body: { detail: 'Use letters, digits and common punctuation.' },
+      },
     })
     renderApp(withEvent(event(), <EventSettings />))
     await userEvent.type(await screen.findByRole('textbox', { name: 'Watermark text' }), 'नमस्ते')
@@ -179,10 +228,30 @@ const gSession = (over: object = {}, faces: object = {}) => ({
   face_search: { available: true, consent_given: true, searches_remaining: 5, photos_pending: 0, ...faces },
   ...over,
 })
-const gAsset = (id: string) => ({ id, album_id: null, width: 100, height: 100, captured_at: null, thumb_url: `/t/${id}`, preview_url: `/p/${id}`, download_url: `/d/${id}`, favorite: true })
+const gAsset = (id: string) => ({
+  id,
+  album_id: null,
+  width: 100,
+  height: 100,
+  captured_at: null,
+  thumb_url: `/t/${id}`,
+  preview_url: `/p/${id}`,
+  download_url: `/d/${id}`,
+  favorite: true,
+})
 const zip = (over: Partial<ExportItem> = {}): ExportItem => ({
-  id: 'x1', scope: 'favorites', quality: 'web', state: 'queued', photo_count: 2, file_count: 0, byte_size: null,
-  created_at: '2026-12-01T00:00:00Z', expires_at: '2030-01-01T00:00:00Z', error: null, download_url: null, ...over,
+  id: 'x1',
+  scope: 'favorites',
+  quality: 'web',
+  state: 'queued',
+  photo_count: 2,
+  file_count: 0,
+  byte_size: null,
+  created_at: '2026-12-01T00:00:00Z',
+  expires_at: '2030-01-01T00:00:00Z',
+  error: null,
+  download_url: null,
+  ...over,
 })
 
 describe('guest ZIP downloads', () => {
@@ -215,7 +284,16 @@ describe('guest ZIP downloads', () => {
   it('offers the finished ZIP as a link, with its size and expiry', async () => {
     mockFetch({
       'GET /api/guest/session': { body: gSession() },
-      'GET /api/guest/exports': { body: [zip({ state: 'ready', file_count: 2, byte_size: 3_500_000, download_url: '/api/guest/exports/x1/download' })] },
+      'GET /api/guest/exports': {
+        body: [
+          zip({
+            state: 'ready',
+            file_count: 2,
+            byte_size: 3_500_000,
+            download_url: '/api/guest/exports/x1/download',
+          }),
+        ],
+      },
       ...favs,
     })
     renderApp(<GuestFavorites />)
@@ -228,7 +306,15 @@ describe('guest ZIP downloads', () => {
     mockFetch({
       'GET /api/guest/session': { body: gSession() },
       'GET /api/guest/exports': { body: [] },
-      'POST /api/guest/exports': { status: 422, body: { detail: { code: 'too_many_photos', message: 'That is more than 1000 photos. Pick an album or your favourites instead.' } } },
+      'POST /api/guest/exports': {
+        status: 422,
+        body: {
+          detail: {
+            code: 'too_many_photos',
+            message: 'That is more than 1000 photos. Pick an album or your favourites instead.',
+          },
+        },
+      },
       ...favs,
     })
     renderApp(<GuestFavorites />)
@@ -237,7 +323,11 @@ describe('guest ZIP downloads', () => {
   })
 
   it('says whether the ZIP holds web-size or full-size photos', async () => {
-    mockFetch({ 'GET /api/guest/session': { body: gSession({ download_quality: 'original' }) }, 'GET /api/guest/exports': { body: [] }, ...favs })
+    mockFetch({
+      'GET /api/guest/session': { body: gSession({ download_quality: 'original' }) },
+      'GET /api/guest/exports': { body: [] },
+      ...favs,
+    })
     renderApp(<GuestFavorites />)
     expect(await screen.findByText(/location and camera details removed/i)).toBeInTheDocument()
   })
@@ -245,7 +335,9 @@ describe('guest ZIP downloads', () => {
   it('removes a download when asked', async () => {
     const m = mockFetch({
       'GET /api/guest/session': { body: gSession() },
-      'GET /api/guest/exports': { body: [zip({ state: 'ready', file_count: 2, byte_size: 10, download_url: '/x' })] },
+      'GET /api/guest/exports': {
+        body: [zip({ state: 'ready', file_count: 2, byte_size: 10, download_url: '/x' })],
+      },
       'DELETE /api/guest/exports/x1': { status: 204 },
       ...favs,
     })
@@ -260,7 +352,9 @@ describe('guest "photos still being prepared" note', () => {
     mockFetch({
       'GET /api/guest/session': { body: gSession({}, { photos_pending: pending }) },
       'GET /api/guest/matches': { body: { count: 0, matches: [] } },
-      'GET /api/guest/consent-notice': { body: { version: 'v1', purpose: 'selfie_search', text: 'We compare.' } },
+      'GET /api/guest/consent-notice': {
+        body: { version: 'v1', purpose: 'selfie_search', text: 'We compare.' },
+      },
     })
 
   it('appears while photos are still being scanned', async () => {
@@ -290,7 +384,15 @@ describe('People', () => {
     truncated: false,
     faces: Array.from({ length: n }, (_, i) => ({ id: first + i, asset_id: `a${first + i}` })),
   })
-  const listing = { threshold: 0.45, faces: 7, people: 3, seen_once: 1, offset: 0, limit: 24, items: [group(1, 4), group(10, 2)] }
+  const listing = {
+    threshold: 0.45,
+    faces: 7,
+    people: 3,
+    seen_once: 1,
+    offset: 0,
+    limit: 24,
+    items: [group(1, 4), group(10, 2)],
+  }
 
   it('explains why it is empty when face matching is off or the event is archived', async () => {
     mockFetch({})
@@ -320,7 +422,9 @@ describe('People', () => {
     renderApp(withEvent(event(), <EventPeople />))
     await userEvent.click(await screen.findByRole('button', { name: 'Delete the face data of person 1' }))
     expect(m.calls.some((c) => c.key === 'POST /api/events/e1/people/remove')).toBe(false) // not yet
-    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete face data' }))
+    await userEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete face data' }),
+    )
     expect(await screen.findByText('Deleted 4 face templates from 4 photos.')).toBeInTheDocument()
     expect(body(m, 'POST /api/events/e1/people/remove')).toEqual({ face_ids: [1, 2, 3, 4] })
   })
@@ -331,8 +435,12 @@ describe('People', () => {
       'POST /api/events/e1/people/hide': { body: { photos_hidden: 2 } },
     })
     renderApp(withEvent(event(), <EventPeople />))
-    await userEvent.click(await screen.findByRole('button', { name: 'Hide the photos of person 2 from guests' }))
-    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Hide photos' }))
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Hide the photos of person 2 from guests' }),
+    )
+    await userEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Hide photos' }),
+    )
     expect(await screen.findByText('Hid 2 photos from guests.')).toBeInTheDocument()
     expect(body(m, 'POST /api/events/e1/people/hide')).toEqual({ face_ids: [10, 11] })
   })
@@ -351,14 +459,56 @@ describe('People', () => {
 describe('Activity', () => {
   const page = {
     items: [
-      { id: 3, created_at: '2026-12-14T10:00:00Z', action: 'event.delete', actor: 'Asha', event_id: 'e9', event_name: null, object_type: 'event', decision: 'allow', details: { assets: 12 } },
-      { id: 2, created_at: '2026-12-14T09:00:00Z', action: 'guest.enter', actor: null, event_id: 'e1', event_name: 'Wedding', object_type: 'grant', decision: 'deny', details: { reason: 'revoked' } },
+      {
+        id: 3,
+        created_at: '2026-12-14T10:00:00Z',
+        action: 'event.delete',
+        actor: 'Asha',
+        event_id: 'e9',
+        event_name: null,
+        object_type: 'event',
+        decision: 'allow',
+        details: { assets: 12 },
+      },
+      {
+        id: 2,
+        created_at: '2026-12-14T09:00:00Z',
+        action: 'guest.enter',
+        actor: null,
+        event_id: 'e1',
+        event_name: 'Wedding',
+        object_type: 'grant',
+        decision: 'deny',
+        details: { reason: 'revoked' },
+      },
     ],
     next_before: null,
   }
   const deletions = [
-    { id: 'd1', kind: 'event', event_id: 'e9', event_name: null, deleted_by: 'Asha', asset_count: 12, created_at: '2026-12-14T10:00:00Z', completed_at: null, files_remaining: 5, attempts: 2 },
-    { id: 'd2', kind: 'asset', event_id: 'e1', event_name: 'Wedding', deleted_by: 'Asha', asset_count: 1, created_at: '2026-12-13T10:00:00Z', completed_at: '2026-12-13T10:00:01Z', files_remaining: 0, attempts: 0 },
+    {
+      id: 'd1',
+      kind: 'event',
+      event_id: 'e9',
+      event_name: null,
+      deleted_by: 'Asha',
+      asset_count: 12,
+      created_at: '2026-12-14T10:00:00Z',
+      completed_at: null,
+      files_remaining: 5,
+      attempts: 2,
+    },
+    {
+      id: 'd2',
+      kind: 'asset',
+      event_id: 'e1',
+      event_name: 'Wedding',
+      deleted_by: 'Asha',
+      asset_count: 1,
+      created_at: '2026-12-13T10:00:00Z',
+      completed_at: '2026-12-13T10:00:01Z',
+      files_remaining: 0,
+      attempts: 0,
+    },
   ]
   const routes = (role: 'owner' | 'photographer') => ({
     'GET /api/auth/me': { body: me(role) },
@@ -381,7 +531,9 @@ describe('Activity', () => {
     const m = mockFetch(routes('owner'))
     renderApp(<Activity />)
     await userEvent.click(await screen.findByRole('button', { name: 'Share links' }))
-    await waitFor(() => expect(m.fn.mock.calls.some(([u]) => String(u).includes('category=sharing'))).toBe(true))
+    await waitFor(() =>
+      expect(m.fn.mock.calls.some(([u]) => String(u).includes('category=sharing'))).toBe(true),
+    )
   })
 
   it('sends non-owners back to the dashboard without asking for the log', async () => {
@@ -399,12 +551,26 @@ describe('Activity', () => {
 
 describe('describeActivity', () => {
   it('writes plain sentences and falls back to the raw name for unknown actions', () => {
-    expect(describeActivity({ action: 'people.remove', decision: 'allow', details: { faces: 3, photos: 1 } })).toBe('Deleted the face data of 3 faces (1 photo)')
-    expect(describeActivity({ action: 'guest.export.request', decision: 'allow', details: { photos: 1 } })).toBe('A guest asked for a ZIP of 1 photo')
-    expect(describeActivity({ action: 'guest.search', decision: 'allow', details: { result_count: 5 } })).toBe('A guest searched for their photos (5 matches)')
-    expect(describeActivity({ action: 'guest.search', decision: 'allow', details: { result_count: 1 } })).toBe('A guest searched for their photos (1 match)')
-    expect(describeActivity({ action: 'user.register', decision: 'allow', details: {} })).toBe('Created the account')
-    expect(describeActivity({ action: 'something.new', decision: 'allow', details: {} })).toBe('something.new')
-    expect(describeActivity({ action: 'guest.enter', decision: 'deny', details: {} })).toBe('Refused: a guest opened a link')
+    expect(
+      describeActivity({ action: 'people.remove', decision: 'allow', details: { faces: 3, photos: 1 } }),
+    ).toBe('Deleted the face data of 3 faces (1 photo)')
+    expect(
+      describeActivity({ action: 'guest.export.request', decision: 'allow', details: { photos: 1 } }),
+    ).toBe('A guest asked for a ZIP of 1 photo')
+    expect(
+      describeActivity({ action: 'guest.search', decision: 'allow', details: { result_count: 5 } }),
+    ).toBe('A guest searched for their photos (5 matches)')
+    expect(
+      describeActivity({ action: 'guest.search', decision: 'allow', details: { result_count: 1 } }),
+    ).toBe('A guest searched for their photos (1 match)')
+    expect(describeActivity({ action: 'user.register', decision: 'allow', details: {} })).toBe(
+      'Created the account',
+    )
+    expect(describeActivity({ action: 'something.new', decision: 'allow', details: {} })).toBe(
+      'something.new',
+    )
+    expect(describeActivity({ action: 'guest.enter', decision: 'deny', details: {} })).toBe(
+      'Refused: a guest opened a link',
+    )
   })
 })

@@ -33,3 +33,10 @@ export const useProcessing = (eventId: string, poll?: boolean) =>
     queryFn: () => events.processing(eventId),
     refetchInterval: (q) => ((poll ?? pendingCount(q.state.data) > 0) ? 3000 : false),
   })
+
+/** How many photos are in this event's trash (cheap: one row requested, only the total is used). */
+export const useTrashCount = (eventId: string) =>
+  useQuery({
+    queryKey: ['assets', eventId, 'trash-count'],
+    queryFn: async () => (await assets.page(eventId, { trash: true }, 0, 1)).total,
+  })

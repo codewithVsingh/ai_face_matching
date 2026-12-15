@@ -2,8 +2,19 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useOutletContext } from 'react-router'
 import { albums as albumsApi } from '../../api/photographer'
-import type { Album, EventItem } from '../../api/types'
-import { Alert, Button, Card, ConfirmDialog, EmptyState, PageSpinner, PromptDialog, useToast } from '../../components/ui'
+import type { Album, EventItem, GrantCreated } from '../../api/types'
+import {
+  Alert,
+  Button,
+  Card,
+  ConfirmDialog,
+  EmptyState,
+  Icon,
+  PageSpinner,
+  PromptDialog,
+  useToast,
+} from '../../components/ui'
+import { LinkReadyDialog, NewLinkDialog } from '../../features/sharing/ShareLinkDialogs'
 import { buildTree } from '../../lib/folders'
 import type { FolderNode } from '../../lib/folders'
 import { useAlbums, useFolders } from './queries'
@@ -16,7 +27,12 @@ type Dlg =
   | { kind: 'rename-folder'; album: Album; folder: FolderNode }
   | { kind: 'delete-folder'; album: Album; folder: FolderNode }
 
-function FolderList({ nodes, onAdd, onRename, onDelete }: {
+function FolderList({
+  nodes,
+  onAdd,
+  onRename,
+  onDelete,
+}: {
   nodes: FolderNode[]
   onAdd: (f: FolderNode) => void
   onRename: (f: FolderNode) => void
@@ -30,43 +46,91 @@ function FolderList({ nodes, onAdd, onRename, onDelete }: {
             <span className="mr-2 text-[15px]" aria-label={`Folder ${f.name}`}>
               📁 {f.name}
             </span>
-            <Button size="sm" variant="ghost" onClick={() => onAdd(f)} aria-label={`Add a subfolder inside ${f.name}`}>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => onAdd(f)}
+              aria-label={`Add a subfolder inside ${f.name}`}
+            >
               + Subfolder
             </Button>
-            <Button size="sm" variant="ghost" onClick={() => onRename(f)} aria-label={`Rename folder ${f.name}`}>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => onRename(f)}
+              aria-label={`Rename folder ${f.name}`}
+            >
               Rename
             </Button>
-            <Button size="sm" variant="ghost" onClick={() => onDelete(f)} aria-label={`Delete folder ${f.name}`}>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => onDelete(f)}
+              aria-label={`Delete folder ${f.name}`}
+            >
               Delete
             </Button>
           </div>
-          {f.children.length > 0 && <FolderList nodes={f.children} onAdd={onAdd} onRename={onRename} onDelete={onDelete} />}
+          {f.children.length > 0 && (
+            <FolderList nodes={f.children} onAdd={onAdd} onRename={onRename} onDelete={onDelete} />
+          )}
         </li>
       ))}
     </ul>
   )
 }
 
-function AlbumCard({ album, setDlg, disabled }: { album: Album; setDlg: (d: Dlg) => void; disabled: boolean }) {
+function AlbumCard({
+  album,
+  setDlg,
+  disabled,
+  onShare,
+}: {
+  album: Album
+  setDlg: (d: Dlg) => void
+  disabled: boolean
+  onShare: () => void
+}) {
   const folders = useFolders(album.id)
   const tree = buildTree(folders.data ?? [])
   return (
-    <Card>
+    <Card className="album-card">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
+          <span className="album-mark">
+            <Icon name="folder" />
+          </span>
           <h2 className="font-display text-xl font-semibold">{album.title}</h2>
           <p className="text-sm text-muted">
             {album.asset_count} photo{album.asset_count === 1 ? '' : 's'}
           </p>
         </div>
         <div className="flex flex-wrap gap-1.5">
-          <Button size="sm" variant="secondary" disabled={disabled} onClick={() => setDlg({ kind: 'new-folder', album, parent: null })}>
+          <Button size="sm" disabled={disabled} onClick={onShare} icon={<Icon name="qr" />}>
+            Share &amp; QR code
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={disabled}
+            onClick={() => setDlg({ kind: 'new-folder', album, parent: null })}
+          >
             New folder
           </Button>
-          <Button size="sm" variant="secondary" disabled={disabled} onClick={() => setDlg({ kind: 'rename-album', album })}>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={disabled}
+            onClick={() => setDlg({ kind: 'rename-album', album })}
+          >
             Rename
           </Button>
-          <Button size="sm" variant="secondary" disabled={disabled} onClick={() => setDlg({ kind: 'delete-album', album })}>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={disabled}
+            onClick={() => setDlg({ kind: 'delete-album', album })}
+          >
             Delete
           </Button>
         </div>
@@ -74,7 +138,9 @@ function AlbumCard({ album, setDlg, disabled }: { album: Album; setDlg: (d: Dlg)
       {folders.isPending ? (
         <p className="mt-3 text-sm text-muted">Loading folders…</p>
       ) : tree.length === 0 ? (
-        <p className="mt-3 text-sm text-muted">No folders yet. Folders are optional - use them to split an album (e.g. “Rings”, “Dance floor”).</p>
+        <p className="mt-3 text-sm text-muted">
+          No folders yet. Folders are optional - use them to split an album (e.g. “Rings”, “Dance floor”).
+        </p>
       ) : (
         <div className="mt-3">
           <FolderList
@@ -95,6 +161,8 @@ export default function EventAlbums() {
   const toast = useToast()
   const albums = useAlbums(event.id)
   const [dlg, setDlg] = useState<Dlg | null>(null)
+  const [sharingAlbum, setSharingAlbum] = useState<Album | null>(null)
+  const [created, setCreated] = useState<GrantCreated | null>(null)
   const close = () => setDlg(null)
 
   const run = useMutation({
@@ -114,7 +182,8 @@ export default function EventAlbums() {
     <div>
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <p className="max-w-xl text-[15px] text-muted">
-          Albums group photos (ceremony, party…). A share link can be limited to one album. Folders inside an album are optional.
+          Albums group photos (ceremony, party…). A share link can be limited to one album. Folders inside an
+          album are optional.
         </p>
         <Button disabled={event.state !== 'active'} onClick={() => setDlg({ kind: 'new-album' })}>
           New album
@@ -123,14 +192,44 @@ export default function EventAlbums() {
       {albums.isPending && <PageSpinner />}
       {albums.error && <Alert>{albums.error.message}</Alert>}
       {albums.data?.length === 0 && (
-        <EmptyState title="No albums yet">Photos can live without albums. Create one when you want to group or separately share them.</EmptyState>
+        <EmptyState title="No albums yet">
+          Photos can live without albums. Create one when you want to group or separately share them.
+        </EmptyState>
       )}
       <div className="grid gap-4">
         {albums.data?.map((a) => (
-          <AlbumCard key={a.id} album={a} setDlg={setDlg} disabled={event.state !== 'active'} />
+          <AlbumCard
+            key={a.id}
+            album={a}
+            setDlg={setDlg}
+            disabled={event.state !== 'active'}
+            onShare={() => setSharingAlbum(a)}
+          />
         ))}
       </div>
 
+      <div className="album-sharing-guide">
+        <Icon name="qr" />
+        <div>
+          <h2>One album. Its own invitation.</h2>
+          <p>
+            Use Share &amp; QR code on an album to create a link limited to its photos. Choose a password,
+            expiry and download permissions before generating the QR code. Save the link and QR when they
+            appear; secret links are shown only once.
+          </p>
+        </div>
+      </div>
+      <NewLinkDialog
+        event={event}
+        initialAlbumId={sharingAlbum?.id}
+        open={sharingAlbum !== null}
+        onClose={() => setSharingAlbum(null)}
+        onCreated={(g) => {
+          setSharingAlbum(null)
+          setCreated(g)
+        }}
+      />
+      <LinkReadyDialog created={created} onClose={() => setCreated(null)} />
       <PromptDialog
         open={dlg?.kind === 'new-album'}
         title="New album"
@@ -149,7 +248,9 @@ export default function EventAlbums() {
         busy={run.isPending}
         error={err}
         onClose={close}
-        onSubmit={(v) => dlg?.kind === 'rename-album' && exec(() => albumsApi.rename(dlg.album.id, v), 'Album renamed.')}
+        onSubmit={(v) =>
+          dlg?.kind === 'rename-album' && exec(() => albumsApi.rename(dlg.album.id, v), 'Album renamed.')
+        }
       />
       <PromptDialog
         open={dlg?.kind === 'new-folder'}
@@ -159,7 +260,10 @@ export default function EventAlbums() {
         busy={run.isPending}
         error={err}
         onClose={close}
-        onSubmit={(v) => dlg?.kind === 'new-folder' && exec(() => albumsApi.createFolder(dlg.album.id, v, dlg.parent?.id ?? null), 'Folder created.')}
+        onSubmit={(v) =>
+          dlg?.kind === 'new-folder' &&
+          exec(() => albumsApi.createFolder(dlg.album.id, v, dlg.parent?.id ?? null), 'Folder created.')
+        }
       />
       <PromptDialog
         open={dlg?.kind === 'rename-folder'}
@@ -169,7 +273,10 @@ export default function EventAlbums() {
         busy={run.isPending}
         error={err}
         onClose={close}
-        onSubmit={(v) => dlg?.kind === 'rename-folder' && exec(() => albumsApi.patchFolder(dlg.folder.id, { name: v }), 'Folder renamed.')}
+        onSubmit={(v) =>
+          dlg?.kind === 'rename-folder' &&
+          exec(() => albumsApi.patchFolder(dlg.folder.id, { name: v }), 'Folder renamed.')
+        }
       />
       <ConfirmDialog
         open={dlg?.kind === 'delete-album'}
@@ -179,10 +286,14 @@ export default function EventAlbums() {
         busy={run.isPending}
         error={err}
         onClose={close}
-        onConfirm={() => dlg?.kind === 'delete-album' && exec(() => albumsApi.remove(dlg.album.id), 'Album deleted.')}
+        onConfirm={() =>
+          dlg?.kind === 'delete-album' && exec(() => albumsApi.remove(dlg.album.id), 'Album deleted.')
+        }
       >
         <p>
-          “{dlg?.kind === 'delete-album' ? dlg.album.title : ''}” and its folders are removed. The photos are <strong>not</strong> deleted - they become unfiled. Links limited to this album stop showing anything.
+          “{dlg?.kind === 'delete-album' ? dlg.album.title : ''}” and its folders are removed. The photos are{' '}
+          <strong>not</strong> deleted - they become unfiled. Links limited to this album stop showing
+          anything.
         </p>
       </ConfirmDialog>
       <ConfirmDialog
@@ -193,10 +304,14 @@ export default function EventAlbums() {
         busy={run.isPending}
         error={err}
         onClose={close}
-        onConfirm={() => dlg?.kind === 'delete-folder' && exec(() => albumsApi.removeFolder(dlg.folder.id), 'Folder deleted.')}
+        onConfirm={() =>
+          dlg?.kind === 'delete-folder' &&
+          exec(() => albumsApi.removeFolder(dlg.folder.id), 'Folder deleted.')
+        }
       >
         <p>
-          “{dlg?.kind === 'delete-folder' ? dlg.folder.name : ''}” and any folders inside it are removed. The photos stay in the album, unfiled.
+          “{dlg?.kind === 'delete-folder' ? dlg.folder.name : ''}” and any folders inside it are removed. The
+          photos stay in the album, unfiled.
         </p>
       </ConfirmDialog>
     </div>

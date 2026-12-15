@@ -10,10 +10,13 @@ import EventAlbums from './pages/app/EventAlbums'
 import EventLayout from './pages/app/EventLayout'
 import EventPeople from './pages/app/EventPeople'
 import EventPhotos from './pages/app/EventPhotos'
+import EventTrash from './pages/app/EventTrash'
 import EventSettings from './pages/app/EventSettings'
 import EventSharing from './pages/app/EventSharing'
 import Events from './pages/app/Events'
 import Activity from './pages/app/Activity'
+import { AccountLayout, Profile, Security } from './pages/app/Account'
+import Storage from './pages/app/Storage'
 import GuestEnter, { GuestEnded } from './pages/guest/GuestEnter'
 import GuestFavorites from './pages/guest/GuestFavorites'
 import GuestFind from './pages/guest/GuestFind'
@@ -49,11 +52,17 @@ export function AppRoutes() {
       >
         <Route index element={<Events />} />
         <Route path="activity" element={<Activity />} />
+        <Route path="account" element={<AccountLayout />}>
+          <Route index element={<Profile />} />
+          <Route path="security" element={<Security />} />
+        </Route>
+        <Route path="storage" element={<Storage />} />
         <Route path="events/:eventId" element={<EventLayout />}>
           <Route index element={<EventPhotos />} />
           <Route path="albums" element={<EventAlbums />} />
           <Route path="people" element={<EventPeople />} />
           <Route path="sharing" element={<EventSharing />} />
+          <Route path="trash" element={<EventTrash />} />
           <Route path="settings" element={<EventSettings />} />
         </Route>
         <Route path="*" element={<Navigate to="/app" replace />} />

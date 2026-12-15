@@ -19,7 +19,7 @@ const sizes: Record<Size, string> = {
 
 export function buttonClass(variant: Variant = 'primary', size: Size = 'md', extra?: string) {
   return cn(
-    'inline-flex items-center justify-center gap-2 rounded-lg font-medium transition-colors',
+    'ui-button inline-flex items-center justify-center gap-2 rounded-lg font-medium transition-colors',
     'disabled:cursor-not-allowed select-none whitespace-nowrap',
     variants[variant],
     sizes[size],
@@ -34,7 +34,17 @@ type Props = ButtonHTMLAttributes<HTMLButtonElement> & {
   icon?: ReactNode
 }
 
-export function Button({ variant = 'primary', size = 'md', loading, icon, className, children, disabled, type, ...rest }: Props) {
+export function Button({
+  variant = 'primary',
+  size = 'md',
+  loading,
+  icon,
+  className,
+  children,
+  disabled,
+  type,
+  ...rest
+}: Props) {
   return (
     <button
       type={type ?? 'button'}
