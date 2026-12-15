@@ -68,3 +68,10 @@ The local S3-compatible store used for tests is still the Silo container describ
 | `pnpm audit` | MIT (pnpm) | dependency vulnerability scan of the portal |
 
 No new runtime dependency was added in Phase 7 (HMAC, hashing, sockets and PostgreSQL features are from the standard library, SQLAlchemy and the existing stack).
+
+## Phase 13 dependencies (no code copied)
+
+| Date | Package | Licence | Use |
+|---|---|---|---|
+| 2026-12-15 | `qrcode` 1.5.4 (portal runtime) | MIT | reads the QR module matrix so the poster draws whole-pixel modules (`portal/src/features/qr/drawPoster.ts`) |
+| 2026-12-15 | `jsqr` 1.4.0 (portal dev only) | Apache-2.0 | decodes the rendered poster in tests and the browser walkthrough; not shipped |

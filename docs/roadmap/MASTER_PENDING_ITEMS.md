@@ -13,7 +13,7 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | D1 | **Accuracy test - labelled run done (Phase 12 follow-up, 2026-12-15)**: 21 people, 210 faces. At the current threshold (about 0.36) roughly 1.4% of same-person pairs are missed and 2.9% of different-person pairs are wrongly matched; 0.40 gives 2.7% / 0.84%, 0.45 gives 6.2% / 0.18%. **Owner chose 0.40 (applied, was 0.363); `people_threshold` and the quality gate remain untuned.** Small set, look-alike bias (P12-2) | High | owner, now |
 | D3 | Legal review of the consent notice (draft `2026-12-v1`) | High | before any commercial use; 23 |
 | D5 | Is provider multipart enough, or is tus wanted? (Phase 10 kept multipart + classic fallback; no tus, no desktop sync) | Low | 23 |
-| D6 | Selfie camera on a real phone (HTTPS or localhost) | Med | 11 |
+| D6 | Selfie camera on a real phone (HTTPS or localhost) **and a printed QR poster scanned by a real phone** (Phase 13) | Med | owner |
 | D7 | Accept the provisional EventLens look, name and photos | Low | 24 |
 | D8-P7 | Backup retention period to state publicly; where the deletion register lives in production (separate/object-lock volume) and who holds its key | High | 23 |
 | P7-1 | **ClamAV installed locally 2026-12-15** (docker `afm_clamav`, 127.0.0.1:3310, signatures 28212) and `AFM_MALWARE_SCAN_MODE=required` set in `.env.local`; detection verified with the EICAR test string. Still to do for production: run it as a managed service with signature updates and monitoring, and record the DB version when certifying | Med | 23 | High | 23 |
@@ -94,6 +94,22 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | P12-6 | Excluding from face matching is one photo at a time on the AI Delivery page (the Photo Drive remains the place for bulk work); guest delivery totals cover the whole event, with no date range or per-link breakdown | Low | 18 |
 | P12-7 | The "many searches found nothing" hint is advisory (fixed 40% rule), not a measured quality alarm | Low | 18 |
 | P12-8 | Evaluation scripts are run by hand; their outputs (`data/eval/`) contain embeddings and file paths of real people's photos and are gitignored: keep them on this PC | Med | owner |
+
+## B5. New in Phase 13 (known limits)
+
+| ID | Item | Sev | Phase |
+|---|---|---|---|
+| P13-1 | **A QR code cannot be made for an old link** (the secret is hashed and shown once, by design). The photographer uses *Replace & QR*, which ends the old link and signs its guests out. Revisit only if reprinting proves painful (an encrypted-secret option was considered and rejected for now) | Low | - |
+| P13-2 | Poster designs are provisional: three templates, system fonts, no uploaded backgrounds, no saved per-event design; the story size is PNG only | Low | 15 |
+| P13-3 | **Printed poster not scanned with a real phone**; print colour and size on paper unverified (QR decodes in software from every design and size) | Med | owner (D6) |
+| P13-4 | No per-poster scan tracking: one link printed many times counts together; use separate links per place | Low | 18 |
+| P13-5 | The QR holds the full-length link (dense at small sizes); a short-link redirect service would need a new public route and is not planned | Low | - |
+| P13-6 | The share kit opens WhatsApp or the mail app with a prefilled text; there is no in-app sending (notifications are Phase 14) | Low | 14 |
+| P13-7 | A replaced password link keeps the old password; the photographer must tell guests the new link, not the password (the old link answers "unavailable") | Low | - |
+
+## C-4. Closed in Phase 13
+
+- QR Studio (designs, sizes, PNG/PDF), share kit, Replace link, per-link usage counts. No migration (`afm` stays at 0009).
 
 ## C-3. Closed in Phase 12
 

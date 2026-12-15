@@ -189,3 +189,12 @@ All three need a workspace writer (owner, admin, photographer); collaborators, o
 | `POST /api/events/{id}/ai-delivery/rescan` `{scope?: failed\|unscanned\|needs_attention\|all, asset_ids?}` | 202 `{queued, skipped_waiting, skipped_excluded}`; fresh job key per call; photos already waiting or excluded are skipped; 409 when archived or face search is off; 422 `too_many` above 2,000; audited `event.ai.rescan` |
 
 Excluding a photo from face matching reuses `PATCH /api/assets/{id}` `{faces_excluded: true}` (unchanged).
+
+## Phase 13 changes (QR Studio and sharing)
+
+| Endpoint | Notes |
+|---|---|
+| `POST /api/grants/{id}/replace` `{expires_at?}` | 201 `GrantCreated` (secret shown once, as at creation). Same kind, label, album, download flags and quality; a password link keeps its password; the old link is revoked in the same transaction (sessions ended, match lists deleted, consent ended, ZIPs expired, register note). Needs `sharing.manage` (others 403/404); archived event 409; a preview grant 404; if the old link has expired `expires_at` is required and must be in the future (422). Audited `grant.replace` |
+| `GET /api/events/{id}/grants` | items add `visits` (guest sessions started through the link), `searches` (sum of selfie searches) and `last_visit_at`; counts only, previews excluded |
+
+Posters, PDFs and share messages are made in the browser; the server never sees the secret again after creation.

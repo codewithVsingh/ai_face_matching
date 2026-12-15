@@ -353,6 +353,10 @@ export type Grant = {
   revoked_at: string | null
   created_at: string
   active_sessions: number
+  /** counts only: guest sessions started through this link, selfie searches, latest visit */
+  visits: number
+  searches: number
+  last_visit_at: string | null
 }
 export type DownloadQuality = 'web' | 'original'
 export type GrantCreated = Grant & { token: string; path: string; url: string }

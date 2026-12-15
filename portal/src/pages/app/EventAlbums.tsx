@@ -238,7 +238,7 @@ export default function EventAlbums() {
           setCreated(g)
         }}
       />
-      <LinkReadyDialog created={created} onClose={() => setCreated(null)} />
+      <LinkReadyDialog created={created} event={event} onClose={() => setCreated(null)} />
       <PromptDialog
         open={dlg?.kind === 'new-album'}
         title="New album"

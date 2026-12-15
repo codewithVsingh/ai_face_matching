@@ -55,6 +55,10 @@ class GrantOut(BaseModel):
     revoked_at: datetime | None
     created_at: datetime
     active_sessions: int = 0
+    # Phase 13: usage of this link, counts only (a preview is not a visit; no guest is identified)
+    visits: int = 0
+    searches: int = 0
+    last_visit_at: datetime | None = None
 
 
 class GrantCreated(GrantOut):
@@ -64,7 +68,13 @@ class GrantCreated(GrantOut):
     url: str
 
 
-def _out(g: AccessGrant, active_sessions: int = 0) -> GrantOut:
+def _out(
+    g: AccessGrant,
+    active_sessions: int = 0,
+    visits: int = 0,
+    searches: int = 0,
+    last_visit_at: datetime | None = None,
+) -> GrantOut:
     return GrantOut(
         id=g.id,
         event_id=g.event_id,
@@ -77,6 +87,9 @@ def _out(g: AccessGrant, active_sessions: int = 0) -> GrantOut:
         revoked_at=g.revoked_at,
         created_at=g.created_at,
         active_sessions=active_sessions,
+        visits=visits,
+        searches=searches,
+        last_visit_at=last_visit_at,
     )
 
 
@@ -169,23 +182,35 @@ def list_grants(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> list[G
             .group_by(GuestSession.grant_id)
         ).all()
     )
+    usage = {
+        gid: (n, int(found), last)
+        for gid, n, found, last in db.execute(
+            select(
+                GuestSession.grant_id,
+                func.count(),
+                func.coalesce(func.sum(GuestSession.search_count), 0),
+                func.max(GuestSession.created_at),
+            )
+            .where(GuestSession.event_id == event.id)
+            .group_by(GuestSession.grant_id)
+        ).all()
+    }
     grants = db.scalars(
         select(AccessGrant)
         .where(AccessGrant.event_id == event.id, AccessGrant.preview.is_(False))
         .order_by(AccessGrant.created_at.desc())
     )
-    return [_out(g, sessions.get(g.id, 0)) for g in grants]
+    return [_out(g, sessions.get(g.id, 0), *usage.get(g.id, (0, 0, None))) for g in grants]
 
 
 def _load_grant(db, user, grant_id: uuid.UUID) -> AccessGrant:
     return load_scoped(db, user, AccessGrant, grant_id, "Link", WRITE_ROLES, "sharing.manage")
 
 
-@router.delete("/grants/{grant_id}", status_code=status.HTTP_204_NO_CONTENT)
-def revoke_grant(grant_id: uuid.UUID, user: CurrentUser, db: DbSession, storage: Storage) -> None:
-    """Revoke a link. Every guest session that entered through it stops working at once, and the
-    match lists those guests had are deleted (derived data is removed with the access)."""
-    grant = _load_grant(db, user, grant_id)
+def _revoke(db, grant: AccessGrant, user, audit_action: str = "grant.revoke", **audit_meta):
+    """End a link: every guest session that entered through it stops working at once, the match
+    lists those guests had are deleted and their ZIPs expire. Does NOT commit: returns the ZIP
+    leftovers for `tombstones.run_and_commit` so the caller can do it in one transaction."""
     now = datetime.now(UTC)
     # D8: written first and durably, outside the database, so a restored older backup cannot make
     # this link valid again (a register outage never blocks a revocation: see append_best_effort)
@@ -216,15 +241,91 @@ def revoke_grant(grant_id: uuid.UUID, user: CurrentUser, db: DbSession, storage:
     )
     audit(
         db,
-        "grant.revoke",
+        audit_action,
         org_id=grant.org_id,
         event_id=grant.event_id,
         actor=user.id,
         object_type="grant",
         object_id=grant.id,
+        **audit_meta,
     )
+    return leftovers
+
+
+@router.delete("/grants/{grant_id}", status_code=status.HTTP_204_NO_CONTENT)
+def revoke_grant(grant_id: uuid.UUID, user: CurrentUser, db: DbSession, storage: Storage) -> None:
+    """Revoke a link. Every guest session that entered through it stops working at once, and the
+    match lists those guests had are deleted (derived data is removed with the access)."""
+    grant = _load_grant(db, user, grant_id)
+    leftovers = _revoke(db, grant, user)
     db.commit()
     tombstones.run_and_commit(db, storage, leftovers)
+
+
+class ReplaceIn(BaseModel):
+    # only needed when the old link has already expired: a replacement never silently lives longer
+    expires_at: datetime | None = None
+
+
+@router.post(
+    "/grants/{grant_id}/replace", response_model=GrantCreated, status_code=status.HTTP_201_CREATED
+)
+def replace_grant(
+    grant_id: uuid.UUID,
+    user: CurrentUser,
+    db: DbSession,
+    storage: Storage,
+    body: ReplaceIn | None = None,
+) -> GrantCreated:
+    """Make a fresh link with the same settings and end the old one, in one step. This is how a
+    photographer gets a new QR code for a link whose secret (shown once) is gone. A password link
+    keeps its password. Guests who used the old link are signed out."""
+    old = _load_grant(db, user, grant_id)
+    if old.preview:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Link not found")
+    event = load_event(db, user, old.event_id, need="sharing.manage")
+    if event.state != "active":
+        raise HTTPException(status.HTTP_409_CONFLICT, "Event is archived")
+    now = datetime.now(UTC)
+    expires = old.expires_at
+    given = body.expires_at if body else None
+    if given is not None:
+        if given.tzinfo is None:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, "expires_at needs a time zone (e.g. ...Z)"
+            )
+        expires = given
+    if expires is not None and expires <= now:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "The old link has expired: choose a new expiry time for the replacement",
+        )
+    token = new_token()
+    new = AccessGrant(
+        org_id=old.org_id,
+        event_id=old.event_id,
+        album_id=old.album_id,
+        kind=old.kind,
+        label=old.label,
+        token_hash=token_hash(token),
+        password_hash=old.password_hash,
+        can_download=old.can_download,
+        download_quality=old.download_quality,
+        expires_at=expires,
+        created_by=user.id,
+    )
+    db.add(new)
+    db.flush()
+    leftovers = _revoke(db, old, user, audit_action="grant.replace", replaced_by=str(new.id))
+    db.commit()
+    tombstones.run_and_commit(db, storage, leftovers)
+    path = f"/g/{token}"
+    return GrantCreated(
+        **_out(new).model_dump(),
+        token=token,
+        path=path,
+        url=get_settings().public_url.rstrip("/") + path,
+    )
 
 
 @router.get("/events/{event_id}/guest-activity")
@@ -233,7 +334,9 @@ def guest_activity(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> dic
     event = load_event(db, user, event_id, need="sharing.manage")
     now = datetime.now(UTC)
     real = GuestSession.grant_id.in_(
-        select(AccessGrant.id).where(AccessGrant.event_id == event.id, AccessGrant.preview.is_(False))
+        select(AccessGrant.id).where(
+            AccessGrant.event_id == event.id, AccessGrant.preview.is_(False)
+        )
     )  # a photographer's own preview is not guest engagement
     sessions_total, searches = db.execute(
         select(func.count(), func.coalesce(func.sum(GuestSession.search_count), 0)).where(

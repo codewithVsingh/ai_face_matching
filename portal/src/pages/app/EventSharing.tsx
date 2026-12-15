@@ -33,6 +33,16 @@ export default function EventSharing() {
   const [creating, setCreating] = useState(false)
   const [created, setCreated] = useState<GrantCreated | null>(null)
   const [revoking, setRevoking] = useState<Grant | null>(null)
+  const [replacing, setReplacing] = useState<Grant | null>(null)
+  const replace = useMutation({
+    mutationFn: (g: Grant) => grantsApi.replace(g.id),
+    onSuccess: (fresh) => {
+      qc.invalidateQueries({ queryKey: ['grants', event.id] })
+      qc.invalidateQueries({ queryKey: ['activity', event.id] })
+      setReplacing(null)
+      setCreated(fresh)
+    },
+  })
   const revoke = useMutation({
     mutationFn: (id: string) => grantsApi.revoke(id),
     onSuccess: () => {
@@ -129,17 +139,32 @@ export default function EventSharing() {
                     </td>
                     <td className="px-4 py-3 text-sm">
                       {g.active_sessions} guest{g.active_sessions === 1 ? '' : 's'}
+                      <span className="mt-0.5 block text-xs text-muted">
+                        {g.visits} visit{g.visits === 1 ? '' : 's'} · {g.searches} search{g.searches === 1 ? '' : 'es'}
+                        {g.last_visit_at ? ` · last ${formatDateTime(g.last_visit_at)}` : ''}
+                      </span>
                     </td>
                     <td className="px-4 py-3 text-right">
                       {!g.revoked_at && (
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => setRevoking(g)}
-                          aria-label={`Revoke ${g.label ?? 'link'}`}
-                        >
-                          Revoke
-                        </Button>
+                        <div className="flex justify-end gap-2">
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => setReplacing(g)}
+                            disabled={event.state !== 'active'}
+                            aria-label={`Replace ${g.label ?? 'link'} and make a QR code`}
+                          >
+                            Replace &amp; QR
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => setRevoking(g)}
+                            aria-label={`Revoke ${g.label ?? 'link'}`}
+                          >
+                            Revoke
+                          </Button>
+                        </div>
                       )}
                     </td>
                   </tr>
@@ -182,7 +207,22 @@ export default function EventSharing() {
           setCreated(g)
         }}
       />
-      <LinkReadyDialog created={created} onClose={() => setCreated(null)} />
+      <LinkReadyDialog created={created} event={event} onClose={() => setCreated(null)} />
+      <ConfirmDialog
+        open={replacing !== null}
+        title="Replace this link?"
+        confirmLabel="Replace link"
+        busy={replace.isPending}
+        error={replace.error?.message}
+        onClose={() => setReplacing(null)}
+        onConfirm={() => replacing && replace.mutate(replacing)}
+      >
+        <p>
+          A link’s secret is shown only once, so a QR code for “{replacing?.label ?? 'this link'}” can only be made
+          from a new link. The new link has the same settings{replacing?.kind === 'password' ? ' and the same password' : ''}. The old
+          link stops working now: guests using it are signed out and their saved “my photos” lists are deleted.
+        </p>
+      </ConfirmDialog>
       <ConfirmDialog
         open={revoking !== null}
         title="Revoke this link?"

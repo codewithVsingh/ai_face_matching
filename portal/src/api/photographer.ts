@@ -213,6 +213,9 @@ export const grants = {
     },
   ) => api<GrantCreated>(`/api/events/${eventId}/grants`, { method: 'POST', json: b }),
   revoke: (id: string) => api(`/api/grants/${id}`, { method: 'DELETE' }),
+  /** a fresh link with the same settings; the old one is ended (guests signed out) */
+  replace: (id: string, expiresAt?: string) =>
+    api<GrantCreated>(`/api/grants/${id}/replace`, { method: 'POST', json: expiresAt ? { expires_at: expiresAt } : {} }),
   activity: (eventId: string) => api<GuestActivity>(`/api/events/${eventId}/guest-activity`),
 }
 

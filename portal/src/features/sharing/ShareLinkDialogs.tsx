@@ -4,6 +4,7 @@ import { useRef, useState } from 'react'
 import { grants as grantsApi } from '../../api/photographer'
 import type { DownloadQuality, EventItem, GrantCreated } from '../../api/types'
 import { Alert, Button, CheckField, Dialog, SelectField, TextField, useToast } from '../../components/ui'
+import { QrStudioDialog } from '../qr/QrStudioDialog'
 import { useAlbums } from '../../pages/app/queries'
 
 type NewLinkProps = {
@@ -161,8 +162,9 @@ function NewLinkForm({ event, onClose, onCreated, initialAlbumId = '' }: Omit<Ne
   )
 }
 
-export function LinkReadyDialog({ created, onClose }: { created: GrantCreated | null; onClose: () => void }) {
+export function LinkReadyDialog({ created, event, onClose }: { created: GrantCreated | null; event: EventItem; onClose: () => void }) {
   const toast = useToast()
+  const [studio, setStudio] = useState(false)
   const canvas = useRef<HTMLCanvasElement>(null)
   const url = created ? `${window.location.origin}${created.path}` : ''
   const copy = async () => {
@@ -183,13 +185,21 @@ export function LinkReadyDialog({ created, onClose }: { created: GrantCreated | 
       URL.revokeObjectURL(a.href)
     })
   }
+  const close = () => {
+    setStudio(false)
+    onClose()
+  }
   return (
+    <>
+    <QrStudioDialog created={studio ? created : null} event={event} onClose={() => setStudio(false)} />
     <Dialog
-      open={created !== null}
-      onClose={onClose}
+      open={created !== null && !studio}
+      onClose={() => {
+        if (!studio) close() // opening the poster window closes this one on purpose: keep the link
+      }}
       title="Your link is ready"
       size="md"
-      footer={<Button onClick={onClose}>Done</Button>}
+      footer={<Button onClick={close}>Done</Button>}
     >
       {created && (
         <div className="space-y-4">
@@ -221,12 +231,18 @@ export function LinkReadyDialog({ created, onClose }: { created: GrantCreated | 
               level="M"
               title="QR code for the share link"
             />
-            <Button size="sm" variant="secondary" onClick={downloadQr}>
-              Download QR code
-            </Button>
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button size="sm" onClick={() => setStudio(true)}>
+                Design poster &amp; share
+              </Button>
+              <Button size="sm" variant="secondary" onClick={downloadQr}>
+                Download QR code
+              </Button>
+            </div>
           </div>
         </div>
       )}
     </Dialog>
+    </>
   )
 }

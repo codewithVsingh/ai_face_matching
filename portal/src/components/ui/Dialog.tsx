@@ -9,7 +9,7 @@ type Props = {
   title: string
   children: ReactNode
   footer?: ReactNode
-  size?: 'sm' | 'md' | 'lg'
+  size?: 'sm' | 'md' | 'lg' | 'xl'
   /** hide the visible title (still read by screen readers) */
   hideTitle?: boolean
 }
@@ -39,6 +39,7 @@ export function Dialog({ open, onClose, title, children, footer, size = 'md', hi
         size === 'sm' && 'max-w-sm',
         size === 'md' && 'max-w-lg',
         size === 'lg' && 'max-w-2xl',
+        size === 'xl' && 'max-w-5xl',
       )}
     >
       {open && (
