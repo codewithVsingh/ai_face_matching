@@ -1,6 +1,6 @@
 # Phase 14 - E-mail delivery, notifications, guest photo-removal requests and event-local alerts: completion report
 
-Date: 2026-12-15. Built and tested locally; **committed locally as `e970bd3`, not pushed** (waiting for your word to push). Nothing was deployed and **no e-mail was sent to any real address**: the browser walkthrough used a throw-away local mail catcher and `@example.com` addresses only.
+Date: 2026-12-15. Built and tested locally; **committed as `e970bd3` and pushed to `origin/main` (`35e6201`)**. Nothing was deployed and **no e-mail was sent to any real address**: the browser walkthrough used a throw-away local mail catcher and `@example.com` addresses only.
 Backlog: `docs/roadmap/MASTER_PENDING_ITEMS.md` (closed: P11-1, P8-4, P9-3; reduced: P8-5, P8-1, P7-4, P8-11, P9-4; new limits P14-1 to P14-12). Decisions: `docs/OPEN_DECISIONS.md` (D3 extended, **D10** and **D11** new).
 
 ## Verdicts (given separately)
@@ -102,7 +102,7 @@ P14-1 (no real provider: **you choose**), P14-2 (unverified account e-mails, no 
 
 * `afm` at **0010 (head)**; backup file above (keep it until you have reviewed Phase 14).
 * API (8000, launcher PID in `backups\run\api.pid`) and worker (`worker.pid`) restarted on the final Phase 14 code with your normal settings: **no mail server is configured there**, so the portal there shows "not set up" and sends nothing. ClamAV container `afm_clamav` runs. Your Vite on 5173 was not touched.
-* Committed locally as `e970bd3` (on top of `30442bb`); nothing pushed.
+* Committed as `e970bd3` (on top of `30442bb`) and pushed with the docs commit `35e6201`.
 
 ## 11. Reminders
 
