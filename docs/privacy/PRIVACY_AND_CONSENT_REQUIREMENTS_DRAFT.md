@@ -1,0 +1,55 @@
+# Privacy and consent requirements - DRAFT (Phase 7)
+
+> **Status: engineering draft. Not legal advice and not legally certified.** Decision **D3** (legal
+> review of the consent wording and of the places the product will operate) is still open. Nothing here
+> may be quoted to customers or guests as a compliance claim until counsel has reviewed it.
+
+This document turns the privacy rules the platform already follows into written requirements, marks
+which are **implemented and tested locally**, which are **partly implemented**, and which are **future
+work**. It does not add any biometric capability.
+
+## 1. What is processed and why
+
+| Data | Purpose | Kept | Where |
+|---|---|---|---|
+| Event photographs | delivering the photographer's work to guests | until the owner deletes (R1: manual) | storage provider, never public |
+| Face embeddings (YuNet + SFace) of photographs | *rank* the photos of one event for a guest who asked to find themselves | per event, until face data/photo/event is deleted or event archived | database, event-local |
+| Guest selfie | one-time query vector for that search | **never stored** (embedding is computed in memory and discarded) | - |
+| Guest match list | show the guest "my photos" | until the guest session ends or consent is withdrawn | database |
+| Consent record | proof the guest agreed to the notice version | until the owner deletes the event; a withdrawal is recorded on the row (`withdrawn_at`) and as an id-only fact in the deletion register | database + register |
+| Deletion / revocation register (D8) | keep deletions deleted after a restore | indefinitely, *ids and storage keys only* - no names, e-mail, faces or photos | external register directory |
+
+## 2. Requirements
+
+| # | Requirement | Status |
+|---|---|---|
+| P1 | **Biometric purpose limitation** - face vectors are used only to rank photos inside the event that produced them. No cross-event or global identity index. | Implemented, tested (event-local queries; standing rule) |
+| P2 | **Explicit consent before any selfie is processed** - a selfie search is refused (`consent_required`) unless the guest accepted the current notice version for *this event*. | Implemented, tested (Phase 5) |
+| P3 | **Event-specific authorisation** - a facial match only *orders* photos the guest's link already allows; it never grants access. | Implemented, tested (`visible_asset_filter`, isolation sweep) |
+| P4 | **Minimisation** - no selfie retained; embeddings not exposed through any API; register holds ids only; rate-limit counters hold a keyed hash, never an IP or e-mail; audit logs hold ids, not content. | Implemented, tested (`test_rate_limit_counters_store_no_identity`, register minimality test) |
+| P5 | **Withdrawal** - a guest can withdraw consent at any time; their match list is deleted, the consent row is marked withdrawn, and the withdrawal is written to the D8 register so a restored older database cannot revive it. | Implemented, tested (including restore scenario in `phase07_d8_recovery.py`) |
+| P6 | **Selfie handling** - request body size limited; the image is decoded, embedded and dropped; it is not written to disk or storage; no copy in logs. | Implemented; storage-side absence tested in earlier phases |
+| P7 | **Separate retention for photographs and biometric data** - archiving an event deletes its embeddings and ZIPs while keeping the photographs; deleting a person's face data does not delete the photo. | Implemented (Phase 5) |
+| P8 | **Backup retention** - backups of the database and objects keep deleted material until the backup itself is rotated. The *duration* is an owner/legal decision (D8 note). | **Open decision** - not chosen. Restores are safe (register), but retention length is unset |
+| P9 | **Permanent deletion** - owner-only, typed-name confirmation; removes rows and every object (original, thumbnail, preview, watermarked, ZIP, face index). Cannot be undone by a restore (register). | Implemented, tested |
+| P10 | **Guest privacy requests** - a guest can withdraw consent and end their session (deletes favourites, matches, ZIPs); requests about *other people's* appearance go through the photographer (D2: photographer-mediated removal). | Implemented for withdrawal/exit; access/erasure *requests workflow* (verification, SLA, log) **not built** |
+| P11 | **Children** - no age detection; the product must not be used with minors' faces until policy and legal review. Test data uses adults who consented. | **Open** (D3) - policy only, no technical control |
+| P12 | **Third-party selfies** - a guest could upload someone else's selfie. The notice states the guest must be the person pictured; the match only ranks photos already visible to that link, so impact is limited to ordering. | Notice text draft; no technical identity verification (not feasible) |
+| P13 | **Transactional notifications** - service e-mails (login, password reset, "your photos are ready") are allowed; no e-mail sending exists yet (Phase 8+). | Future |
+| P14 | **Marketing consent separate** - no marketing mail without a separate, unticked opt-in; never bundled with the biometric consent. | Future (no marketing mail exists) |
+| P15 | **Guest rights summary** - the notice must tell guests: what is processed, for how long, that they can withdraw, how to ask the photographer, and who the controller is. | Draft text in `backend/app/consent.py` (version `2026-12-v1`) - needs legal review |
+| P16 | **Biometric expansion is out of scope** - no new models, no face clustering across events, no demographic inference, no competitor photos as biometric data. | Standing rule |
+
+## 3. What must happen before this can be called compliant
+
+1. Counsel reviews the consent text and the controller/processor roles for each jurisdiction (India DPDP, GDPR, others) - **D3**.
+2. Owner chooses backup retention durations (P8) and the document/age policy (P11).
+3. A guest-request workflow (P10) is designed (identity check, deadline, audit).
+4. Independent security review / penetration test of the deployed system (not done in Phase 7).
+
+## 4. Verification pointers
+
+`backend/tests/test_phase7_register.py` (withdrawal and revocation survive restore),
+`backend/tests/test_phase7_isolation.py` (a guest/staff of one event or workspace cannot reach another),
+`backend/scripts/phase07_d8_recovery.py` (end-to-end recovery with consents), existing Phase 5 tests for
+consent-gated search and selfie non-retention.

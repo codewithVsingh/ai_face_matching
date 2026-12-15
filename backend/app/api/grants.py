@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import delete, func, select, update
 
-from app import exports, tombstones
+from app import exports, register, tombstones
 from app.audit import audit
 from app.config import get_settings
 from app.deps import WRITE_ROLES, CurrentUser, DbSession, load_event
@@ -199,6 +199,16 @@ def revoke_grant(grant_id: uuid.UUID, user: CurrentUser, db: DbSession, storage:
     match lists those guests had are deleted (derived data is removed with the access)."""
     grant = _load_grant(db, user, grant_id)
     now = datetime.now(UTC)
+    # D8: written first and durably, outside the database, so a restored older backup cannot make
+    # this link valid again (a register outage never blocks a revocation: see append_best_effort)
+    register.note(
+        db,
+        "grant_revoked",
+        str(grant.id),
+        org_id=grant.org_id,
+        event_id=grant.event_id,
+        best_effort=True,
+    )
     if grant.revoked_at is None:
         grant.revoked_at = now
     session_ids = select(GuestSession.id).where(GuestSession.grant_id == grant.id)

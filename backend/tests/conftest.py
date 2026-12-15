@@ -6,6 +6,8 @@ from __future__ import annotations
 import io
 import itertools
 import os
+import shutil
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -16,6 +18,10 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import sessionmaker
+
+# Phase 7: the deletion register must never touch the repository's own register directory
+os.environ.setdefault("AFM_REGISTER_DIR", tempfile.mkdtemp(prefix="afm-test-register-"))
+os.environ.setdefault("AFM_REGISTER_SPOOL_DIR", tempfile.mkdtemp(prefix="afm-test-spool-"))
 
 from alembic import command
 from app.config import get_settings
@@ -62,6 +68,18 @@ def session_factory(db_engine):
     return sessionmaker(bind=db_engine, autoflush=False, expire_on_commit=False)
 
 
+def _wipe_register() -> None:
+    from app import register, web_security
+
+    d = get_settings().register_dir
+    assert "afm-test-register-" in str(d) or os.environ.get("AFM_REGISTER_DIR"), d
+    shutil.rmtree(d, ignore_errors=True)
+    shutil.rmtree(get_settings().register_spool_dir, ignore_errors=True)
+    register._invalidate()
+    register._verified.clear()
+    web_security.ip_ceiling._hits.clear()
+
+
 @pytest.fixture(autouse=True)
 def _clean_db(request):
     """Empty every table before each DB test (only if the test actually uses the database)."""
@@ -80,6 +98,7 @@ def _clean_db(request):
         ]
         c.execute(text(f"TRUNCATE {', '.join(tables)} RESTART IDENTITY CASCADE"))
     reset_all()
+    _wipe_register()
     yield
 
 

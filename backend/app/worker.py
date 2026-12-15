@@ -19,7 +19,7 @@ from pathlib import Path
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
-from app import exports, imagepolicy, jobs, profiling, tombstones, uploads
+from app import exports, imagepolicy, jobs, profiling, scanning, tombstones, uploads
 from app.config import get_settings
 from app.db import SessionLocal
 from app.faces.engine import FaceEngine
@@ -34,6 +34,7 @@ from app.models import (
     ProcessingJob,
     StorageObject,
 )
+from app.resources import ensure_scratch_space
 from app.retention import purge_guest_data
 from app.storage import get_storage
 from app.storage.base import StorageAdapter, canonical_key, object_key
@@ -131,6 +132,7 @@ class Pipeline:
     def _download(self, store, obj: StorageObject) -> Path:
         """Stream the original into a private scratch file (bounded memory; PIL needs a seekable
         file). The caller deletes it."""
+        ensure_scratch_space(obj.byte_size or 0)  # ScratchSpaceLow is retryable (job is retried)
         fd, name = tempfile.mkstemp(prefix="afm-proc-", suffix=".bin")
         path = Path(name)
         try:
@@ -209,6 +211,18 @@ class Pipeline:
         profiling.count("scratch_bytes", scratch.stat().st_size if profiling.ENABLED else 0)
         lap = profiling.lap_to("original_download", lap)
         try:
+            if scanning.enabled():
+                # Before anything is decoded or derived: an unscannable file is never published.
+                # ScanUnavailable propagates to the generic failure path: retried, then `failed`
+                verdict = scanning.scan_file(scratch)
+                if not verdict.clean:
+                    asset.status = "quarantined"
+                    asset.failure_code = "malware_detected"
+                    asset.failure_reason = "The file was flagged by the malware scanner."
+                    log.warning(
+                        "asset %s quarantined: scanner signature %s", asset.id, verdict.signature
+                    )
+                    raise JobTerminal("malware_detected", "malware_detected")
             try:
                 facts = imagepolicy.inspect_file(
                     scratch, settings.max_decoded_pixels, settings.max_image_frames
@@ -431,6 +445,17 @@ def _expire_uploads(db: Session, storage) -> dict[str, int]:
     return {"uploads_expired": uploads.expire_stale(db, registry)}
 
 
+def _reconcile_register(db: Session, storage) -> dict[str, int]:
+    """D8: apply deletion/revocation records this database has not applied yet (it heals itself
+    after a restore) and drop expired rate-limit counters. Both are idempotent."""
+    from app import ratelimit, reconcile, register
+
+    out = {"spool_moved": register.flush_spool()}
+    out |= {k: v for k, v in reconcile.reconcile(db, storage).items() if k != "already_applied"}
+    out["rate_limit_rows_dropped"] = ratelimit.expire_before(db)
+    return out
+
+
 def _with_db(fn, storage):
     with SessionLocal() as db:
         counts = fn(db, storage)
@@ -470,6 +495,7 @@ def main(argv: list[str] | None = None) -> int:
             _guarded("file deletion retries", lambda: _with_db(tombstones.sweep, storage))
             _guarded("expired downloads", lambda: _with_db(exports.sweep, storage))
             _guarded("expired uploads", lambda: _with_db(_expire_uploads, storage))
+            _guarded("deletion register", lambda: _with_db(_reconcile_register, storage))
         if time.monotonic() - last_sweep >= SWEEP_EVERY_SECONDS:
             last_sweep = time.monotonic()
             _guarded(

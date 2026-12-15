@@ -12,6 +12,7 @@
     afm usage reconcile [--org ID]
     afm usage physical [--org ID]       what is stored, by category (live / trashed / exports / staging)
     afm queue stats
+    afm register status|verify|reconcile|backfill|ack-missing   deletion/revocation register (D8)
 
 The selfie is read, embedded in memory and never written anywhere.
 """
@@ -261,6 +262,48 @@ def _cmd_usage(args: argparse.Namespace) -> int:
         return 0 if not findings else 3
 
 
+def _cmd_register(args: argparse.Namespace) -> int:
+    """D8: the deletion/revocation register. `reconcile` is what to run after ANY restore."""
+    from app import reconcile, register
+    from app.db import SessionLocal
+    from app.storage import get_storage
+
+    with SessionLocal() as db:
+        if args.action == "status":
+            st = register.gate_state(db, fresh=True)
+            _json(
+                {
+                    "guests_may_enter": st.open,
+                    "reason": st.reason,
+                    "pending": len(st.pending),
+                    "invalid_files": st.invalid,
+                    "missing_from_register": st.missing,
+                }
+            )
+            return 0 if st.open else 3
+        if args.action == "verify":
+            valid, invalid = register.load()
+            _json({"valid": len(valid), "invalid_files": invalid})
+            return 0 if not invalid else 3
+        if args.action == "reconcile":
+            res = reconcile.reconcile(db, get_storage())
+            res["guests_may_enter"] = register.gate_state(db, fresh=True).open
+            _json(res)
+            return 0 if res["failed"] == 0 and res["invalid"] == 0 else 3
+        if args.action == "backfill":
+            _json({"added": reconcile.backfill(db)})
+            return 0
+        if args.action == "ack-missing":
+            if not args.yes:
+                print(
+                    "refusing: pass --yes to forget records the register has lost", file=sys.stderr
+                )
+                return 2
+            _json({"forgotten": reconcile.acknowledge_missing(db)})
+            return 0
+    return 0
+
+
 def _cmd_queue(args: argparse.Namespace) -> int:
     from app import storageops
     from app.db import SessionLocal
@@ -367,6 +410,11 @@ def main(argv: list[str] | None = None) -> int:
     us.add_argument("action", choices=["reconcile", "physical"])
     us.add_argument("--org")
     us.set_defaults(fn=_cmd_usage)
+
+    rg_ = sub.add_parser("register", help="deletion/revocation register (backup reconciliation)")
+    rg_.add_argument("action", choices=["status", "verify", "reconcile", "backfill", "ack-missing"])
+    rg_.add_argument("--yes", action="store_true")
+    rg_.set_defaults(fn=_cmd_register)
 
     q = sub.add_parser("queue", help="processing queue statistics")
     q.add_argument("action", choices=["stats"])

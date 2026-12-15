@@ -44,6 +44,8 @@ from app.models import (
     Organization,
     StorageObject,
 )
+from app.ratelimit import enforce
+from app.resources import ScratchSpaceLow, ensure_scratch_space
 from app.storage import get_storage
 from app.storage.base import (
     EXT_FOR_TYPE,
@@ -222,9 +224,16 @@ def _upload_asset(
     folder_id: uuid.UUID | None,
 ) -> AssetOut:
     lap = profiling.lap()
+    enforce(db, "upload.classic", str(user.id))
     event = load_event(db, user, event_id)
     if event.state != "active":
         raise HTTPException(status.HTTP_409_CONFLICT, "Event is archived")
+    try:
+        ensure_scratch_space(get_settings().max_upload_bytes)
+    except ScratchSpaceLow:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "The server is short of disk space. Try later."
+        ) from None
     if folder_id and not album_id:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "folder_id requires album_id")
     if album_id and not db.scalar(
@@ -524,7 +533,11 @@ def get_asset_file(
     db: DbSession,
     storage: Storage,
 ) -> StreamingResponse:
+    enforce(db, "asset.file", str(user.id))
     asset = load_asset(db, user, asset_id)
+    if asset.status == "quarantined" and kind == "original":
+        # a quarantined original (malware verdict or unreadable image) is never handed out
+        raise HTTPException(status.HTTP_409_CONFLICT, "This file is quarantined")
     obj = db.scalar(
         select(StorageObject).where(StorageObject.asset_id == asset.id, StorageObject.kind == kind)
     )
@@ -685,7 +698,10 @@ def asset_link(
     Once issued it is a bearer credential until it expires: it cannot be revoked early (see the
     security review), which is why the lifetime is short and nothing is cached or logged."""
     response.headers["Cache-Control"] = "no-store"
+    enforce(db, "asset.link", str(user.id))
     asset = load_asset(db, user, asset_id)
+    if asset.status == "quarantined" and kind == "original":
+        raise HTTPException(status.HTTP_409_CONFLICT, "This file is quarantined")
     obj = db.scalar(
         select(StorageObject).where(StorageObject.asset_id == asset.id, StorageObject.kind == kind)
     )

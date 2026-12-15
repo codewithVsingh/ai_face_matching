@@ -16,6 +16,7 @@ from typing import Annotated
 from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy import ColumnElement, select
 
+from app import register
 from app.deps import DbSession
 from app.models import AccessGrant, Event, GuestSession, MediaAsset
 from app.security import token_hash
@@ -31,7 +32,23 @@ class GuestContext:
     event: Event
 
 
+def ensure_gate_open(db) -> None:
+    """D8: after a restore, guests stay out until the deletion/revocation register is reconciled.
+    Unreadable register, bad records or an unavailable database also close it (fail closed)."""
+    state = register.gate_state(db)
+    if not state.open:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            {
+                "code": "reconciliation_pending",
+                "message": "This gallery is temporarily unavailable. Please try again later.",
+            },
+            headers={"Retry-After": "60"},
+        )
+
+
 def current_guest(request: Request, db: DbSession) -> GuestContext:
+    ensure_gate_open(db)
     unauth = HTTPException(status.HTTP_401_UNAUTHORIZED, "Guest session is not valid")
     token = request.cookies.get(GUEST_COOKIE)
     if not token:

@@ -99,3 +99,14 @@ Everything destructive is a dry run unless `--apply` is given.
 When a photo becomes `ready` the worker (and only the worker) may schedule later, separately authorised work
 (for example face indexing when the event enables it) using the tenant/event/asset ids; no URL or credential
 is passed. Phase 6 adds no biometric processing.
+
+## Phase 7 changes
+
+- **429** (every limiter, one shape): `Retry-After` header and body `{"detail": "...", "code": "rate_limited", "retry_after_seconds": N}`. New limits: registration, login (failure-based), guest entry/search, classic upload, upload initiate/part-URLs/complete, staff `original`/signed link, guest photo and download requests, ZIP export creation and download.
+- **403 `csrf_origin`**: unsafe method with a cross-site `Origin`/`Referer` or `Sec-Fetch-Site: cross-site`.
+- **413 `body_too_large`**: JSON body over `max_json_body_bytes` (1 MiB), upload over `max_upload_bytes`+1 MiB, selfie over `max_selfie_bytes`+1 MiB (checked on `Content-Length` and while streaming).
+- **503 `reconciliation_pending`** (guest endpoints, `Retry-After: 60`): the deletion register is not reconciled / unreadable / altered. **503 `register_unavailable`**: a permanent deletion was refused because it could not be recorded (nothing deleted). **503** on uploads when scratch disk is nearly full.
+- **409** on `GET /api/assets/{id}/original` and its `/link` for a quarantined asset.
+- `/docs`, `/redoc`, `/openapi.json` exist only when `AFM_ENV=dev`.
+- Every response carries `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`, `Cross-Origin-Resource-Policy`, `Permissions-Policy`, a CSP, and `/api/` responses `Cache-Control: no-store`.
+- Operator CLI: `afm register status|verify|reconcile|backfill|ack-missing`.

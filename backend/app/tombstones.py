@@ -22,6 +22,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import register
 from app.models import DeletionTombstone
 from app.storage.base import StorageAdapter
 from app.storage.registry import resolve
@@ -54,7 +55,20 @@ def record(
     asset_count: int = 0,
     actor: uuid.UUID | None = None,
 ) -> DeletionTombstone:
-    """Add a tombstone to the caller's transaction (the caller commits)."""
+    """Add a tombstone to the caller's transaction (the caller commits).
+
+    Phase 7 (D8): the deletion is ALSO written to the external register, BEFORE the caller's
+    transaction commits, so an older backup restored later cannot resurrect it. If the register
+    cannot be written, this raises `RegisterError` and nothing is deleted (fail closed)."""
+    if kind in ("asset", "event"):
+        register.note(
+            db,
+            f"{kind}_deleted",
+            str(subject_id),
+            org_id=org_id,
+            event_id=event_id,
+            data={"keys": sorted(set(keys))},
+        )
     tombstone = DeletionTombstone(
         org_id=org_id,
         event_id=event_id,

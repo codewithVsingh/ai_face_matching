@@ -22,6 +22,7 @@ from app.config import get_settings
 from app.deps import DbSession
 from app.guest_deps import Guest, GuestContext, visible_asset_filter
 from app.models import ExportJob, Favorite, GuestMatch, MediaAsset, StorageObject
+from app.ratelimit import enforce
 from app.storage import get_storage
 from app.storage.base import StorageAdapter
 
@@ -57,6 +58,7 @@ def request_export(body: ExportRequest, ctx: Guest, db: DbSession) -> ExportOut:
     settings = get_settings()
     if not ctx.grant.can_download:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Downloads are not allowed for this link")
+    enforce(db, "export.create", f"guest:{ctx.session.id}")
     if body.album_id is not None and body.scope != "all":
         raise _bad("bad_request", "album_id can only be used with scope 'all'.")
     active = (
@@ -159,6 +161,7 @@ def get_export(export_id: uuid.UUID, ctx: Guest, db: DbSession) -> ExportOut:
 @router.get("/{export_id}/download")
 def download_export(export_id: uuid.UUID, ctx: Guest, db: DbSession, storage: Storage):
     e = _own(db, ctx, export_id)
+    enforce(db, "guest.download", str(ctx.session.id))
     response = zip_response(storage, e, "photos.zip")
     audit(
         db,

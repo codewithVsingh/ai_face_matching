@@ -14,12 +14,14 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app import imagepolicy, uploads
 from app.api.assets import AssetOut, _out
 from app.deps import WRITE_ROLES, CurrentUser, DbSession, load_event
 from app.models import UPLOAD_ACTIVE_STATES, MediaAsset, Membership, UploadSession
+from app.ratelimit import RateLimited, enforce
+from app.resources import ScratchSpaceLow, ensure_scratch_space
 from app.storage import get_storage
 from app.storage.base import StorageAdapter
 from app.storage.registry import StorageRegistry
@@ -155,6 +157,7 @@ def create_upload(
 ) -> UploadOut:
     """Reserve space and get restricted URL(s) to upload ONE file to private staging."""
     response.headers.update(NO_STORE)
+    enforce(db, "upload.initiate", str(user.id))
     event = load_event(db, user, event_id)
     try:
         session, created = uploads.initiate(
@@ -237,6 +240,7 @@ def renew_urls(
     """Fresh signed URL(s) for an ACTIVE session (an expired URL is renewed here; an expired,
     canceled or finished session is not)."""
     response.headers.update(NO_STORE)
+    enforce(db, "upload.urls", str(user.id))
     session = load_session(db, user, session_id)
     try:
         urls = uploads.sign_urls(db, registry, session, body.parts)
@@ -252,7 +256,24 @@ def complete_upload(
     """Verify and commit. Idempotent. The request carries no parts or sizes: the server asks the
     storage provider what it really holds."""
     response.headers.update(NO_STORE)
+    enforce(db, "upload.complete", str(user.id))
     session = load_session(db, user, session_id)
+    busy = db.scalar(
+        select(func.count())
+        .select_from(UploadSession)
+        .where(
+            UploadSession.org_id == session.org_id,
+            UploadSession.state == "finalizing",
+            UploadSession.id != session.id,
+        )
+    )
+    if session.state != "verified" and (busy or 0) >= uploads.get_settings().max_finalizing_per_org:
+        # Verification reads the whole staged file: cap how many run at once per workspace.
+        raise RateLimited(3, "Several uploads are being verified. Try again in a few seconds.")
+    try:
+        ensure_scratch_space(session.declared_size)
+    except ScratchSpaceLow:
+        raise RateLimited(30, "The server is short of disk space. Try again later.") from None
     try:
         done = uploads.finalize(db, registry, user, session)
     except uploads.UploadError as exc:

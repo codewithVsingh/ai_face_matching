@@ -238,7 +238,7 @@ def test_the_workspace_lock_is_free_while_a_standard_upload_writes_its_object(
                     {"o": org_id},
                 )
                 seen.append(True)
-            except Exception:  # noqa: BLE001 - any failure to take the lock means it was held
+            except Exception:
                 seen.append(False)
             finally:
                 other.rollback()
@@ -307,3 +307,35 @@ def test_the_physical_usage_report_separates_live_trashed_and_unfinished_bytes_f
     )
     assert report["photo_files_live_bytes"] > 0 and report["photo_files_trashed_bytes"] > 0
     assert live["id"] != gone["id"]
+
+
+def test_u07_the_reservation_really_takes_the_workspace_row_lock(client, ev, db, session_factory):
+    """Deterministic version of the race test (the threaded test could not tell if the lock was
+    removed: the window is tiny). While another transaction holds the workspace row lock, a new
+    upload reservation must WAIT; it proceeds only after the lock is released."""
+    import threading
+    import time
+
+    from app import usage as usage_mod
+
+    holder = session_factory()
+    try:
+        org_id = holder.query(Organization.id).scalar()
+        usage_mod.lock_org(holder, org_id)  # simulates a concurrent quota decision in flight
+        done = threading.Event()
+        box: dict = {}
+
+        def attempt():
+            box["r"] = start(client, ev["id"], jpeg_bytes(140), key=new_key())
+            done.set()
+
+        t = threading.Thread(target=attempt)
+        t.start()
+        assert not done.wait(1.0), "the reservation did not wait for the workspace lock"
+        holder.commit()  # releases the row lock
+        assert done.wait(10), "the reservation never resumed"
+        t.join()
+        assert box["r"].status_code == 201
+    finally:
+        holder.close()
+        time.sleep(0)

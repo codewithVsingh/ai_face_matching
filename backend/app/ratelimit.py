@@ -1,55 +1,193 @@
-"""Failed-login throttle (brute-force protection).
+"""Rate limiting backed by PostgreSQL (Phase 7), so every API process shares the same counters.
 
-In-memory and per-process: fine for a single API process in development. For multiple API
-processes or a real deployment move the counters to the database or a shared store (Phase 7).
+Why PostgreSQL: it is already required, one atomic `INSERT ... ON CONFLICT DO UPDATE` is a correct
+shared counter, and no new service (Redis) is needed. Cost: one small write per limited request,
+fine at this scale; a very large deployment would move the hot buckets to a dedicated store.
+
+Two kinds of limiter share the same table:
+
+* `FailureLimiter` - counts only failures (wrong password, wrong grant password, ...) and blocks
+  once a key has too many inside the window; `clear` forgets a key after a success.
+* `enforce(...)` - counts every call to an endpoint and answers 429 once a key is over its limit.
+
+The estimate is a sliding-window counter (this window plus the unexpired share of the previous
+one), so a burst cannot double up at a window boundary. Counters are written on their own
+transaction: a request that later fails or rolls back still counts. The bucket key is an HMAC of
+the caller's identity (e-mail, IP, user id), never the identity itself.
 """
 
 from __future__ import annotations
 
-import threading
+import hashlib
+import hmac
+import math
+import random
 import time
-from collections import defaultdict, deque
+from datetime import UTC, datetime, timedelta
+
+from fastapi import HTTPException, Request
+from sqlalchemy import delete, text
+from sqlalchemy.orm import Session
+
+from app.config import get_settings
+from app.models import RateLimitCounter
+
+# name -> (max requests, window seconds). Deliberately generous for normal use; every value can be
+# overridden with AFM_RATE_LIMIT_OVERRIDES='{"upload.initiate": "30/60"}'.
+DEFAULT_LIMITS: dict[str, tuple[int, int]] = {
+    "register": (10, 3600),  # per client IP
+    "auth.any": (120, 60),  # login/logout/password calls per client IP
+    "guest.enter": (60, 3600),  # every entry attempt per IP (failures are limited separately)
+    "upload.classic": (600, 60),  # per user
+    "upload.initiate": (1200, 60),
+    "upload.urls": (3000, 60),
+    "upload.complete": (1200, 60),
+    "asset.link": (600, 60),  # signed URL generation, per user
+    "asset.file": (1800, 60),  # direct staff downloads, per user
+    "guest.file": (600, 60),  # a guest's photo requests, per guest session
+    "guest.download": (120, 60),  # single "download original/web" calls, per guest session
+    "export.create": (10, 3600),  # ZIP generation requests, per user / per guest session
+    "guest.search": (60, 3600),  # per IP (also the existing failure-style limiter below)
+}
+
+_PRUNE_PROBABILITY = 0.02
+
+
+class RateLimited(HTTPException):
+    """429 with a machine-readable body and a `Retry-After` header (see app.web_security)."""
+
+    def __init__(self, retry_after: int, message: str = "Too many requests. Try again shortly."):
+        super().__init__(429, message, headers={"Retry-After": str(retry_after)})
+        self.retry_after = retry_after
+
+
+def _digest(name: str, key: str) -> str:
+    secret = get_settings().secret_key.encode()
+    return hmac.new(secret, f"{name}|{key}".encode(), hashlib.sha256).hexdigest()[:40]
+
+
+def client_ip(request: Request) -> str:
+    if get_settings().trust_forwarded_for:
+        fwd = request.headers.get("x-forwarded-for", "")
+        if fwd:  # the LAST entry is the one our own proxy appended
+            return fwd.split(",")[-1].strip() or "?"
+    return request.client.host if request.client else "?"
+
+
+def _own_session(db: Session) -> Session:
+    # Never the global SessionLocal: in tests (and in scripts) the request session is bound to a
+    # disposable database and this must follow it.
+    return Session(bind=db.get_bind(), autoflush=False, expire_on_commit=False)
+
+
+def _estimate(s: Session, bucket: str, window: int, now: float) -> float:
+    idx = int(now // window)
+    rows = dict(
+        s.execute(
+            text(
+                "SELECT window_idx, hits FROM rate_limit_counter "
+                "WHERE bucket = :b AND window_idx IN (:cur, :prev)"
+            ),
+            {"b": bucket, "cur": idx, "prev": idx - 1},
+        ).all()
+    )
+    frac_prev = 1.0 - (now % window) / window
+    return rows.get(idx, 0) + rows.get(idx - 1, 0) * frac_prev
+
+
+def _add(s: Session, bucket: str, window: int, now: float) -> None:
+    idx = int(now // window)
+    s.execute(
+        text(
+            "INSERT INTO rate_limit_counter (bucket, window_idx, hits, expires_at) "
+            "VALUES (:b, :w, 1, :exp) ON CONFLICT (bucket, window_idx) "
+            "DO UPDATE SET hits = rate_limit_counter.hits + 1"
+        ),
+        {"b": bucket, "w": idx, "exp": datetime.fromtimestamp((idx + 2) * window, UTC)},
+    )
+    if random.random() < _PRUNE_PROBABILITY:
+        s.execute(delete(RateLimitCounter).where(RateLimitCounter.expires_at < datetime.now(UTC)))
+
+
+def _retry_after(window: int, now: float) -> int:
+    return max(1, math.ceil(window - (now % window)))
 
 
 class FailureLimiter:
-    def __init__(self, max_failures: int, window_seconds: int) -> None:
-        self.max_failures = max_failures
-        self.window = window_seconds
-        self._hits: dict[str, deque[float]] = defaultdict(deque)
-        self._lock = threading.Lock()
+    """Blocks a key after `max_failures` failures inside `window_seconds`."""
 
-    def _prune(self, key: str, now: float) -> deque[float]:
-        q = self._hits[key]
-        while q and now - q[0] > self.window:
-            q.popleft()
-        return q
+    def __init__(self, name: str, max_failures: int, window_seconds: int) -> None:
+        self.name, self.max_failures, self.window = name, max_failures, window_seconds
 
-    def blocked(self, key: str) -> bool:
-        with self._lock:
-            return len(self._prune(key, time.monotonic())) >= self.max_failures
+    def _bucket(self, key: str) -> str:
+        return _digest(self.name, key)
 
-    def record_failure(self, key: str) -> None:
-        with self._lock:
-            now = time.monotonic()
-            self._prune(key, now).append(now)
+    def blocked(self, db: Session, key: str) -> bool:
+        if not get_settings().rate_limit_enabled:
+            return False
+        with _own_session(db) as s:
+            return _estimate(s, self._bucket(key), self.window, time.time()) >= self.max_failures
 
-    def clear(self, key: str) -> None:
-        with self._lock:
-            self._hits.pop(key, None)
+    def retry_after(self) -> int:
+        return _retry_after(self.window, time.time())
 
-    def reset(self) -> None:
-        with self._lock:
-            self._hits.clear()
+    def record_failure(self, db: Session, key: str) -> None:
+        with _own_session(db) as s:
+            _add(s, self._bucket(key), self.window, time.time())
+            s.commit()
+
+    def clear(self, db: Session, key: str) -> None:
+        with _own_session(db) as s:
+            s.execute(delete(RateLimitCounter).where(RateLimitCounter.bucket == self._bucket(key)))
+            s.commit()
+
+    def raise_if_blocked(self, db: Session, key: str) -> None:
+        if self.blocked(db, key):
+            raise RateLimited(self.retry_after(), "Too many attempts. Try again later.")
 
 
-login_limiter = FailureLimiter(max_failures=5, window_seconds=15 * 60)
-# Guest side. All are counters of events inside a sliding window ("failures" for entry, plain hits
-# for searches), in memory and per process, like login_limiter.
-guest_entry_limiter = FailureLimiter(max_failures=20, window_seconds=15 * 60)  # per client IP
-grant_password_limiter = FailureLimiter(max_failures=10, window_seconds=15 * 60)  # per grant
-search_limiter = FailureLimiter(max_failures=60, window_seconds=60 * 60)  # per client IP
+login_limiter = FailureLimiter("login", max_failures=5, window_seconds=15 * 60)
+guest_entry_limiter = FailureLimiter("guest-entry", 20, 15 * 60)  # per client IP
+grant_password_limiter = FailureLimiter("grant-password", 10, 15 * 60)  # per grant
+search_limiter = FailureLimiter("search", 60, 60 * 60)  # per client IP
 
 
 def reset_all() -> None:
-    for lim in (login_limiter, guest_entry_limiter, grant_password_limiter, search_limiter):
-        lim.reset()
+    """Kept for the test harness; the tables are emptied with the rest of the test database."""
+
+
+def limit_for(name: str) -> tuple[int, int]:
+    maximum, window = DEFAULT_LIMITS[name]
+    override = get_settings().rate_limit_overrides.get(name)
+    if override:
+        m, _, w = override.partition("/")
+        maximum, window = int(m), int(w or window)
+    return maximum, window
+
+
+def enforce(db: Session, name: str, key: str) -> None:
+    """Count one call of `name` by `key`; raise RateLimited when it is over its limit."""
+    if not get_settings().rate_limit_enabled:
+        return
+    maximum, window = limit_for(name)
+    bucket = _digest(f"hit:{name}", key)
+    now = time.time()
+    with _own_session(db) as s:
+        # Count first, then judge: concurrent callers cannot all slip under the limit.
+        _add(s, bucket, window, now)
+        s.commit()
+        used = _estimate(s, bucket, window, now)
+    if used > maximum:
+        raise RateLimited(_retry_after(window, now))
+
+
+def expire_before(db: Session, when: datetime | None = None) -> int:
+    """Housekeeping for the worker: drop counters of windows that can no longer matter."""
+    with _own_session(db) as s:
+        n = s.execute(
+            delete(RateLimitCounter).where(
+                RateLimitCounter.expires_at < (when or datetime.now(UTC) - timedelta(seconds=1))
+            )
+        ).rowcount
+        s.commit()
+        return n

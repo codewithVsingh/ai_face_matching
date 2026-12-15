@@ -10,7 +10,10 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="AFM_",
-        env_file=(REPO_ROOT / ".env", REPO_ROOT / ".env.local"),  # later file wins; both git-ignored
+        env_file=(
+            REPO_ROOT / ".env",
+            REPO_ROOT / ".env.local",
+        ),  # later file wins; both git-ignored
         extra="ignore",
     )
 
@@ -91,15 +94,62 @@ class Settings(BaseSettings):
     job_max_running_per_org: int = Field(default=0, ge=0)
     pipeline_version: str = "1"
 
-    @field_validator("storage_root", "models_dir")
+    # ---- Phase 7: web security, rate limits, resource protection ---------------------------
+    # Extra browser origins allowed to make cookie-authenticated unsafe requests (besides the
+    # request's own origin and `public_url`). Comma separated, exact scheme://host[:port].
+    allowed_origins: str = ""
+    # Origins that may read API responses cross-origin (CORS). Empty = none (the portal calls the
+    # API same-origin through its dev proxy / a reverse proxy). "*" is refused.
+    cors_origins: str = ""
+    hsts_seconds: int = Field(default=31536000, ge=0)  # sent only when cookies are Secure
+    trust_forwarded_for: bool = False  # only behind a proxy that overwrites X-Forwarded-For
+    # "name": "max/window_seconds" overrides of app.ratelimit.DEFAULT_LIMITS (JSON in the env var)
+    rate_limit_enabled: bool = True
+    rate_limit_overrides: dict[str, str] = Field(default_factory=dict)
+    # request bodies: JSON/form bodies are small; only the upload routes may be large
+    max_json_body_bytes: int = Field(default=1024 * 1024, ge=1024)
+    # resource protection
+    max_finalizing_per_org: int = Field(default=4, ge=1)  # concurrent upload finalizations
+    scratch_min_free_bytes: int = Field(default=512 * 1024 * 1024, ge=0)  # refuse work below this
+    export_max_active_per_event: int = Field(default=3, ge=1)
+    api_ip_per_minute: int = Field(
+        default=6000, ge=0
+    )  # coarse per-process, per-IP ceiling; 0 = off
+
+    # malware scanning (ClamAV clamd protocol). "off" is NOT antivirus; "required" fails closed.
+    malware_scan_mode: str = Field(default="off", pattern="^(off|required)$")
+    malware_scan_host: str = "127.0.0.1"
+    malware_scan_port: int = Field(default=3310, ge=1, le=65535)
+    malware_scan_timeout_seconds: int = Field(default=60, ge=1, le=600)
+    malware_scan_max_bytes: int = Field(default=2 * 1024**3, ge=1)
+
+    # Phase 7 deletion/revocation register (D8): lives OUTSIDE the application database
+    register_enabled: bool = True
+    register_dir: Path = REPO_ROOT / "register"
+    register_key: str = ""  # HMAC key; in dev one is generated next to the register if empty
+    # Second, independent place for a record the main register could not take (outage, full disk,
+    # volume gone). The worker moves them into the register; until then they count as records.
+    register_spool_dir: Path = REPO_ROOT / "register_spool"
+
+    @field_validator("storage_root", "models_dir", "register_dir", "register_spool_dir")
     @classmethod
     def _anchor_to_repo_root(cls, v: Path) -> Path:
         # `./models` in .env must mean the repo's models/, not whatever the CWD happens to be
         return v if v.is_absolute() else (REPO_ROOT / v).resolve()
 
+    @field_validator("cors_origins", "allowed_origins")
+    @classmethod
+    def _no_wildcard_origin(cls, v: str) -> str:
+        if any(o.strip() == "*" for o in v.split(",")):
+            raise ValueError("a wildcard origin is not allowed (cookies are used)")
+        return v
+
     @property
     def cookie_secure(self) -> bool:
         return self.env != "dev"
+
+    def origin_list(self, raw: str) -> list[str]:
+        return [o.strip().rstrip("/") for o in raw.split(",") if o.strip()]
 
 
 @lru_cache

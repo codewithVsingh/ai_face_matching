@@ -80,3 +80,12 @@ New partial index `ix_media_asset_event_id_deleted_at` (only trashed rows). New 
 No GPS, serial numbers, comments or owner identifiers are extracted or stored. Capture time is stored as a
 local timestamp **without** a time zone (`captured_at`, pre-existing column) and is `NULL` when EXIF has none.
 The upload timestamp (`created_at`) is separate.
+
+## Phase 7 changes (migration `0005`, additive, **not applied to `afm`**)
+
+| Table | Columns | Purpose |
+|---|---|---|
+| `rate_limit_counter` | `bucket` (text, HMAC of identity+limiter), `window_idx` (bigint) - composite PK, `hits` int, `expires_at` timestamptz (indexed) | sliding-window counters shared by all API processes; swept by the worker; holds **no** IP/e-mail |
+| `register_applied` | `record_id` (text PK), `applied_at` | which deletion-register records this database has reconciled; a restored older database lacks the newer ids, which is what closes the guest gate |
+
+`media_asset.status = 'quarantined'` already existed (Phase 6); Phase 7 uses it with `failure_code='malware_detected'`. Downgrade drops both new tables (nothing else depends on them). Tested on disposable databases only.

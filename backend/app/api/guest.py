@@ -28,7 +28,7 @@ from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from app import consent as consent_notice
-from app import exports, jobs, tombstones, watermark
+from app import exports, jobs, register, tombstones, watermark
 from app.api.assets import bytes_response, file_response
 from app.audit import audit
 from app.config import get_settings
@@ -42,6 +42,7 @@ from app.guest_deps import (
     GUEST_COOKIE_PATH,
     Guest,
     GuestContext,
+    ensure_gate_open,
     load_visible_asset,
     visible_asset_filter,
 )
@@ -59,7 +60,14 @@ from app.models import (
     ProcessingJob,
     StorageObject,
 )
-from app.ratelimit import grant_password_limiter, guest_entry_limiter, search_limiter
+from app.ratelimit import (
+    RateLimited,
+    client_ip,
+    enforce,
+    grant_password_limiter,
+    guest_entry_limiter,
+    search_limiter,
+)
 from app.security import new_token, token_hash, verify_password
 from app.storage import get_storage
 from app.storage.base import EXT_FOR_TYPE, StorageAdapter
@@ -134,7 +142,7 @@ class SearchOut(BaseModel):
 
 # ---- helpers ----------------------------------------------------------------------------------
 def _client_ip(request: Request) -> str:
-    return request.client.host if request.client else "?"
+    return client_ip(request)
 
 
 def _asset_out(a: MediaAsset, ctx: GuestContext, favorites: set[uuid.UUID]) -> GuestAssetOut:
@@ -240,6 +248,19 @@ def _photos_pending(db, ctx: GuestContext) -> int:
 def _end_session_data(db, session_ids) -> list[uuid.UUID]:
     """Delete everything derived from / belonging to these guest sessions. Returns tombstone ids
     for their download ZIPs: run them (`tombstones.run_and_commit`) after committing."""
+    for sess in db.execute(
+        select(GuestSession.id, GuestSession.org_id, GuestSession.event_id).where(
+            GuestSession.id.in_(session_ids)
+        )
+    ):
+        register.note(
+            db,
+            "guest_session_ended",
+            str(sess.id),
+            org_id=sess.org_id,
+            event_id=sess.event_id,
+            best_effort=True,
+        )
     db.execute(delete(GuestMatch).where(GuestMatch.guest_session_id.in_(session_ids)))
     db.execute(delete(Favorite).where(Favorite.guest_session_id.in_(session_ids)))
     db.execute(
@@ -275,11 +296,11 @@ def get_consent_notice() -> dict[str, str]:
 def enter(
     body: EnterIn, request: Request, response: Response, db: DbSession, storage: Storage
 ) -> GuestSessionOut:
+    ensure_gate_open(db)
     ip_key = f"ip:{_client_ip(request)}"
-    if guest_entry_limiter.blocked(ip_key):
-        raise HTTPException(
-            status.HTTP_429_TOO_MANY_REQUESTS, "Too many attempts. Try again later."
-        )
+    if guest_entry_limiter.blocked(db, ip_key):
+        raise RateLimited(guest_entry_limiter.retry_after(), "Too many attempts. Try again later.")
+    enforce(db, "guest.enter", ip_key)
 
     now = datetime.now(UTC)
     row = db.execute(
@@ -298,7 +319,7 @@ def enter(
     elif event.state != "active":
         reason = "event_not_active"
     if reason is not None:
-        guest_entry_limiter.record_failure(ip_key)
+        guest_entry_limiter.record_failure(db, ip_key)
         if grant is not None:  # the photographer's audit trail learns why; the guest does not
             audit(
                 db,
@@ -316,18 +337,15 @@ def enter(
 
     if grant.kind == "password":
         gkey = f"grant:{grant.id}"
-        if grant_password_limiter.blocked(gkey):
-            raise HTTPException(
-                status.HTTP_429_TOO_MANY_REQUESTS, "Too many attempts. Try again later."
-            )
+        grant_password_limiter.raise_if_blocked(db, gkey)
         if not body.password:
             raise HTTPException(
                 status.HTTP_401_UNAUTHORIZED,
                 {"code": "password_required", "message": "This gallery needs a password"},
             )
         if not verify_password(body.password, grant.password_hash):
-            grant_password_limiter.record_failure(gkey)
-            guest_entry_limiter.record_failure(ip_key)
+            grant_password_limiter.record_failure(db, gkey)
+            guest_entry_limiter.record_failure(db, ip_key)
             audit(
                 db,
                 "guest.enter",
@@ -343,7 +361,7 @@ def enter(
                 status.HTTP_401_UNAUTHORIZED,
                 {"code": "wrong_password", "message": "Wrong password"},
             )
-        grant_password_limiter.clear(gkey)
+        grant_password_limiter.clear(db, gkey)
 
     # one guest session per browser: a previous one (maybe for another event) ends here
     leftovers: list[uuid.UUID] = []
@@ -474,6 +492,7 @@ def get_file(
     asset = load_visible_asset(db, ctx, asset_id)
     if kind == "download" and not ctx.grant.can_download:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Downloads are not allowed for this link")
+    enforce(db, "guest.download" if kind == "download" else "guest.file", str(ctx.session.id))
     original = kind == "download" and ctx.grant.download_quality == "original"
     stored = "original" if original else ("preview" if kind == "download" else kind)
     obj = db.scalar(
@@ -660,11 +679,9 @@ def _search(
     # 2. abuse limits: each attempt counts, successful or not (a link must not become an oracle
     #    for "is this person in the event?" at scale)
     ip_key = f"ip:{ip}"
-    if search_limiter.blocked(ip_key):
-        raise HTTPException(
-            status.HTTP_429_TOO_MANY_REQUESTS, "Too many searches. Try again later."
-        )
-    search_limiter.record_failure(ip_key)
+    if search_limiter.blocked(db, ip_key):
+        raise RateLimited(search_limiter.retry_after(), "Too many searches. Try again later.")
+    search_limiter.record_failure(db, ip_key)
     per_grant = (
         db.scalar(
             select(func.coalesce(func.sum(GuestSession.search_count), 0)).where(
@@ -774,6 +791,20 @@ def _search(
 def withdraw_consent(ctx: Guest, db: DbSession) -> None:
     """Stop face matching for this guest and delete what it produced (their match list)."""
     now = datetime.now(UTC)
+    for cid in db.scalars(
+        select(ConsentRecord.id).where(
+            ConsentRecord.guest_session_id == ctx.session.id, ConsentRecord.withdrawn_at.is_(None)
+        )
+    ).all():
+        register.note(
+            db,
+            "consent_withdrawn",
+            str(cid),
+            org_id=ctx.event.org_id,
+            event_id=ctx.event.id,
+            data={"session": str(ctx.session.id)},
+            best_effort=True,
+        )
     db.execute(
         update(ConsentRecord)
         .where(

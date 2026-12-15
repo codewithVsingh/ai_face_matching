@@ -326,6 +326,9 @@ def adopt_orphans(
     store = registry.for_backend(provider)
     report = AdoptReport(provider=provider, dry_run=not apply)
     pending = _pending_tombstone_entries(db)
+    from app import register
+
+    registered_deleted = {r.id for r in register.load()[0] if r.kind.endswith("_deleted")}
     cutoff = now - grace
     settings = get_settings()
     prefix = f"{MANAGED_PREFIX}{org_id}/" if org_id else MANAGED_PREFIX
@@ -355,6 +358,13 @@ def adopt_orphans(
                 report.pending_deletion += 1
                 continue
             asset_uuid = uuid.UUID(asset_s)
+            if f"asset_deleted__{asset_uuid}" in registered_deleted or (
+                f"event_deleted__{event_s}" in registered_deleted
+            ):
+                # D8: the external register says this photo/event was deleted on purpose; a file
+                # that came back with an old object backup is not an orphan to rescue
+                report.pending_deletion += 1
+                continue
             if db.get(MediaAsset, asset_uuid) is not None or _referenced(db, provider, [key]):
                 report.known += 1
                 continue

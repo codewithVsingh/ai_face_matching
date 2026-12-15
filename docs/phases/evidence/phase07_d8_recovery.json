@@ -1,0 +1,92 @@
+{
+  "passed": true,
+  "checks": [
+    {
+      "check": "1 setup: consents recorded",
+      "ok": true
+    },
+    {
+      "check": "2 backup taken",
+      "ok": true
+    },
+    {
+      "check": "3 deleted photographs gone before the disaster",
+      "ok": true
+    },
+    {
+      "check": "4 revoked link / withdrawn consent / old session dead before the disaster",
+      "ok": true
+    },
+    {
+      "check": "5/6 the restore DID resurrect everything (the problem is real)",
+      "ok": true,
+      "rows": 2,
+      "files": 6,
+      "revoked_grant_valid": 1,
+      "active_consents": 2
+    },
+    {
+      "check": "7a before reconciliation EVERY guest request fails closed (503)",
+      "ok": true,
+      "stays_guest_listing": 503,
+      "resurrected_photo_thumb": 503,
+      "revoked_guest_listing": 503,
+      "revoked_link_entry": 503
+    },
+    {
+      "check": "7b hard kill during reconciliation: partially applied, guests STILL locked out",
+      "ok": true,
+      "applied": 2,
+      "total": 5,
+      "exit_code": 9
+    },
+    {
+      "check": "7c reconciliation resumes and completes; a second run changes nothing",
+      "ok": true,
+      "first": {
+        "applied": 3,
+        "failed": 0,
+        "already_applied": 2,
+        "invalid": 0
+      },
+      "second": {
+        "applied": 0,
+        "failed": 0,
+        "already_applied": 5,
+        "invalid": 0
+      }
+    },
+    {
+      "check": "8 deleted photographs: rows gone, every file gone",
+      "ok": true
+    },
+    {
+      "check": "8b deleted photographs are unreachable for guests and owner",
+      "ok": true
+    },
+    {
+      "check": "9a the revoked link stays revoked (entry refused, old guest session dead)",
+      "ok": true
+    },
+    {
+      "check": "9b withdrawn consent stays withdrawn; the other guest's consent is untouched",
+      "ok": true
+    },
+    {
+      "check": "9c the old staff session revoked by the password change stays revoked",
+      "ok": true
+    },
+    {
+      "check": "10 unaffected photographs and authorised guests work; their bytes are identical",
+      "ok": true
+    },
+    {
+      "check": "11 register unavailable: guests fail closed (503)",
+      "ok": true
+    },
+    {
+      "check": "11b register back: guests are let in again",
+      "ok": true
+    }
+  ]
+}

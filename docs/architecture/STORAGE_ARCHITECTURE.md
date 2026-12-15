@@ -191,3 +191,11 @@ decompression-bomb limits (pixel budget, single frame); filename is display-only
 | `DEFAULT_ORG_QUOTA_BYTES` | unset (unlimited) | per-workspace quota; `organization.storage_quota_bytes` overrides |
 | `ASSET_LINK_TTL_SECONDS` | 120 | signed GET link lifetime |
 | `JOB_MAX_RUNNING_PER_ORG` | 0 (off) | opt-in fairness cap per workspace |
+
+## 10. Phase 7 additions (security)
+
+- **Signed URLs vs. a delivery gateway.** Staff `GET /assets/{id}/{kind}` and every guest file/download/ZIP stream **through the API** (authorised, audited, rate-limited, revocable at once). Only staff `.../link` returns a short-lived presigned GET (`asset_link_ttl_seconds`); **a presigned URL cannot be revoked before it expires** (it is a bearer capability), so the TTL is kept short, links are rate-limited and audited, and quarantined originals get none. A gateway for staff links would add revocation at the cost of API bandwidth; deferred (decision for the owner, with D5/Phase 23 sizing).
+- **Credentials:** provider keys live only in `.env.local` / the secret store, never in the database, logs, errors or the register; rotation procedure in `docs/runbooks/PHASE_07_REGISTER_RECOVERY_AND_MIGRATION.md` section 3 (local S3 dev credentials were rotated in Phase 7).
+- **Originals are immutable** (unchanged); quarantine keeps the object but never serves it.
+- **Deletion across backups (D8):** a permanent deletion writes the register record *before* removing anything; after restoring an older database or object backup, reconciliation re-deletes every object by manifest keys **and prefix sweeps** (`v1/<org>/<event>/<asset>/`, legacy path, event prefixes, staging, export ZIP prefixes). Recovered orphans stay hidden in Trash; `adopt-orphans` refuses registered deletions.
+- **Still pending on a real provider (not testable locally):** bucket policy/least-privilege key, CORS for direct uploads, server-side encryption, object versioning and version deletion, lifecycle rules, provider error text. Not claimed.

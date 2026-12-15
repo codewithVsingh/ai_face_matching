@@ -59,3 +59,12 @@ Local tests and smoke checks use the labelled sample photos from the CompreFace 
 
 The local S3-compatible store used for tests is still the Silo container described above (AGPL-3.0, container only, no code copied).
 
+## Phase 7 (security) additions
+
+| Item | Licence | Use |
+|---|---|---|
+| **ClamAV** (`clamd`) | GPL-2.0 | optional malware scanner, run as a **separate daemon/container**; the app only speaks the public INSTREAM protocol over a socket (own ~100-line client, no ClamAV code or library included). Not installed or distributed by this repository. |
+| `pip-audit` (throwaway virtualenv, not a dependency) | Apache-2.0 | dependency vulnerability scan of the backend environment |
+| `pnpm audit` | MIT (pnpm) | dependency vulnerability scan of the portal |
+
+No new runtime dependency was added in Phase 7 (HMAC, hashing, sockets and PostgreSQL features are from the standard library, SQLAlchemy and the existing stack).

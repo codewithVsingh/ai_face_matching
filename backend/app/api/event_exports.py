@@ -20,6 +20,7 @@ from app.audit import audit
 from app.config import get_settings
 from app.deps import CurrentUser, DbSession, load_event
 from app.models import Album, ExportJob, MediaAsset, StorageObject
+from app.ratelimit import enforce
 from app.storage import get_storage
 from app.storage.base import StorageAdapter
 
@@ -55,6 +56,7 @@ def request_export(
 ) -> ExportOut:
     event = load_event(db, user, event_id)
     settings = get_settings()
+    enforce(db, "export.create", f"user:{user.id}")
     if event.state != "active":
         raise HTTPException(status.HTTP_409_CONFLICT, "Event is archived")
     if body.album_id is not None and not db.scalar(
@@ -163,6 +165,7 @@ def download_export(
 ):
     event = load_event(db, user, event_id)
     e = _load(db, event.id, export_id)
+    enforce(db, "guest.download", f"user:{user.id}")
     response = zip_response(storage, e, "event-photos.zip")
     audit(
         db,

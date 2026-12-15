@@ -15,6 +15,7 @@ from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import register
 from app.db import get_db
 from app.models import Album, Event, Folder, MediaAsset, Membership, User, UserSession
 from app.security import token_hash
@@ -41,6 +42,8 @@ def current_user(request: Request, db: DbSession) -> User:
     user = db.get(User, sess.user_id) if sess else None
     if user is None or not user.is_active:
         raise unauth
+    if register.session_revoked(user.id, sess.id, sess.created_at):
+        raise unauth  # ended by a recorded password change, even if an old backup says otherwise
     return user
 
 

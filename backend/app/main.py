@@ -1,6 +1,8 @@
 from typing import Annotated
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -18,9 +20,58 @@ from app.api import (
     people,
     uploads,
 )
+from app.config import get_settings
 from app.db import get_db
+from app.ratelimit import RateLimited
+from app.register import RegisterError
+from app.web_security import SecurityMiddleware, validate_runtime_config
 
-app = FastAPI(title="AI Face Matching - Event Photo Platform", version="0.3.0")
+validate_runtime_config()
+_settings = get_settings()
+_dev = _settings.env == "dev"
+app = FastAPI(
+    title="AI Face Matching - Event Photo Platform",
+    version="0.3.0",
+    # the interactive API docs are a development tool: not served outside development
+    docs_url="/docs" if _dev else None,
+    redoc_url="/redoc" if _dev else None,
+    openapi_url="/openapi.json" if _dev else None,
+)
+if _settings.origin_list(_settings.cors_origins):
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=_settings.origin_list(_settings.cors_origins),
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+        allow_headers=["Content-Type"],
+    )
+app.add_middleware(SecurityMiddleware)  # added last = outermost: it sees every request first
+
+
+@app.exception_handler(RegisterError)
+async def _register_unavailable(_request: Request, _exc: RegisterError) -> JSONResponse:
+    # a deletion that cannot be recorded durably is not performed (the transaction never commits)
+    return JSONResponse(
+        status_code=503,
+        content={
+            "detail": "The deletion could not be recorded safely, so nothing was deleted. Try later.",
+            "code": "register_unavailable",
+        },
+    )
+
+
+@app.exception_handler(RateLimited)
+async def _rate_limited(_request: Request, exc: RateLimited) -> JSONResponse:
+    return JSONResponse(
+        status_code=429,
+        content={
+            "detail": exc.detail,
+            "code": "rate_limited",
+            "retry_after_seconds": exc.retry_after,
+        },
+        headers={"Retry-After": str(exc.retry_after)},
+    )
+
 
 app.include_router(auth.router)
 app.include_router(account.router)

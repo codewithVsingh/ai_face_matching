@@ -215,6 +215,15 @@ def test_phase5_data_survives_upgrade_downgrade_and_reupgrade(mig):
     command.check(cfg)
 
 
+def _at_revision(cfg, engine, rev: str) -> None:
+    """The module-scoped database may have been left at any revision by an earlier test."""
+    now = _current(engine) if "alembic_version" in _tables(engine) else None
+    if now == "0005" and rev == "0004":
+        command.downgrade(cfg, "0004")  # 0005 only adds two disposable tables
+    else:
+        command.upgrade(cfg, rev)
+
+
 def _current(engine) -> str:
     with engine.connect() as c:
         return c.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
@@ -224,7 +233,7 @@ def test_downgrade_refuses_to_discard_phase6_data_unless_forced(mig, monkeypatch
     """Phase 6.5 guard: a downgrade after real Phase 6 use must not silently lose trash state,
     cloud-routing information or unfinished uploads."""
     cfg, engine = mig
-    command.upgrade(cfg, "head")
+    _at_revision(cfg, engine, "0004")  # this guard belongs to 0004; 0005 has its own test
     monkeypatch.delenv("AFM_ALLOW_LOSSY_DOWNGRADE", raising=False)
     assert _current(engine) == "0004"
 
@@ -294,3 +303,31 @@ def test_forced_downgrade_keeps_a_trashed_photo_hidden_from_guests(mig, monkeypa
         # a guest never sees a photo that was in the trash
         assert c.execute(text("SELECT hidden_at IS NOT NULL FROM media_asset")).scalar_one() is True
     command.upgrade(cfg, "head")
+
+
+def test_0005_adds_only_two_empty_tables_and_downgrades_cleanly(mig):
+    """Phase 7 migration: additive (rate-limit counters, register progress); existing data untouched."""
+    cfg, engine = mig
+    _at_revision(cfg, engine, "0004")
+    with engine.begin() as c:
+        c.execute(text("INSERT INTO organization (id, name) VALUES (gen_random_uuid(), 'Keep me')"))
+        orgs = c.execute(text("SELECT count(*) FROM organization")).scalar_one()
+    before = _tables(engine)
+    command.upgrade(cfg, "0005")
+    assert _tables(engine) - before == {"rate_limit_counter", "register_applied"}
+    with engine.connect() as c:
+        assert c.execute(text("SELECT count(*) FROM organization")).scalar_one() == orgs
+        assert c.execute(text("SELECT count(*) FROM rate_limit_counter")).scalar_one() == 0
+    command.check(cfg)
+    command.downgrade(cfg, "0004")
+    assert _tables(engine) == before
+    with engine.connect() as c:
+        assert c.execute(text("SELECT count(*) FROM organization")).scalar_one() == orgs
+
+
+def _tables(engine) -> set[str]:
+    with engine.connect() as c:
+        return {
+            r[0]
+            for r in c.execute(text("SELECT tablename FROM pg_tables WHERE schemaname='public'"))
+        }

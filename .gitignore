@@ -58,3 +58,5 @@ docs/website-research/WEBSITE_VISUAL_REVIEW.html
 
 # Local archive: bulky evidence (screenshots, per-run logs, owner UI captures) moved out of version control, kept on disk only
 /local-archive/
+/register/
+/register_spool/

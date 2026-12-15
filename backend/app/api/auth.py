@@ -9,11 +9,12 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 
+from app import register as deletion_register
 from app.audit import audit
 from app.config import get_settings
 from app.deps import SESSION_COOKIE, CurrentUser, DbSession
 from app.models import Membership, Organization, User, UserSession
-from app.ratelimit import login_limiter
+from app.ratelimit import client_ip, enforce, login_limiter
 from app.security import hash_password, needs_rehash, new_token, token_hash, verify_password
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -67,6 +68,16 @@ def _start_session(db, response: Response, user_id: uuid.UUID) -> None:
     )
 
 
+def _revoke_presented_session(db, request: Request) -> None:
+    old = request.cookies.get(SESSION_COOKIE)
+    if old:
+        db.execute(
+            update(UserSession)
+            .where(UserSession.token_hash == token_hash(old), UserSession.revoked_at.is_(None))
+            .values(revoked_at=datetime.now(UTC))
+        )
+
+
 def _me(db, user: User) -> MeOut:
     rows = db.execute(
         select(Membership.org_id, Organization.name, Membership.role)
@@ -83,8 +94,9 @@ def _me(db, user: User) -> MeOut:
 
 
 @router.post("/register", response_model=MeOut, status_code=status.HTTP_201_CREATED)
-def register(body: RegisterIn, response: Response, db: DbSession) -> MeOut:
+def register(body: RegisterIn, request: Request, response: Response, db: DbSession) -> MeOut:
     settings = get_settings()
+    enforce(db, "register", client_ip(request))
     if not settings.allow_registration:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Registration is disabled")
     if len(body.password) < settings.min_password_length:
@@ -120,22 +132,24 @@ def register(body: RegisterIn, response: Response, db: DbSession) -> MeOut:
 @router.post("/login", response_model=MeOut)
 def login(body: LoginIn, request: Request, response: Response, db: DbSession) -> MeOut:
     email = body.email.lower()
-    keys = [f"email:{email}", f"ip:{request.client.host if request.client else '?'}"]
-    if any(login_limiter.blocked(k) for k in keys):
-        raise HTTPException(
-            status.HTTP_429_TOO_MANY_REQUESTS, "Too many attempts. Try again later."
-        )
+    ip = client_ip(request)
+    enforce(db, "auth.any", ip)
+    keys = [f"email:{email}", f"ip:{ip}"]
+    for k in keys:
+        login_limiter.raise_if_blocked(db, k)
     user = db.scalar(select(User).where(User.email == email))
     ok = verify_password(body.password, user.password_hash if user else None)
     if not (ok and user and user.is_active):
         for k in keys:
-            login_limiter.record_failure(k)
+            login_limiter.record_failure(db, k)
         audit(db, "user.login", actor=user.id if user else None, decision="deny")
         db.commit()
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid e-mail or password")
-    login_limiter.clear(f"email:{email}")
+    login_limiter.clear(db, f"email:{email}")
     if needs_rehash(user.password_hash):
         user.password_hash = hash_password(body.password)
+    # Session fixation hygiene: a token the browser already holds is retired, never promoted.
+    _revoke_presented_session(db, request)
     _start_session(db, response, user.id)
     audit(db, "user.login", actor=user.id, object_type="user", object_id=user.id)
     db.commit()
@@ -184,10 +198,9 @@ def change_password(
     body: PasswordChange, request: Request, user: CurrentUser, db: DbSession
 ) -> None:
     key = f"password-change:{user.id}"
-    if login_limiter.blocked(key):
-        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many attempts. Try later.")
+    login_limiter.raise_if_blocked(db, key)
     if not verify_password(body.current_password, user.password_hash):
-        login_limiter.record_failure(key)
+        login_limiter.record_failure(db, key)
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Current password is incorrect")
     if len(body.new_password) < get_settings().min_password_length:
         raise HTTPException(
@@ -197,8 +210,21 @@ def change_password(
     if body.new_password == body.current_password:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Choose a different password")
     user.password_hash = hash_password(body.new_password)
-    # Preserve this authenticated visit; invalidate every other photographer session.
+    # Preserve this authenticated visit; invalidate every other photographer session. (D8: also
+    # noted outside the database so a restored older backup cannot revive the old sessions.)
     current_hash = token_hash(request.cookies.get(SESSION_COOKIE, ""))
+    keep = db.scalar(select(UserSession.id).where(UserSession.token_hash == current_hash))
+    deletion_register.note(
+        db,
+        "user_sessions_revoked",
+        f"{user.id}__{int(datetime.now(UTC).timestamp() * 1000)}",
+        data={
+            "user": str(user.id),
+            "before": datetime.now(UTC).isoformat(),
+            "keep": str(keep) if keep else None,
+        },
+        best_effort=True,
+    )
     db.execute(
         update(UserSession)
         .where(
@@ -210,4 +236,4 @@ def change_password(
     )
     audit(db, "user.password_changed", actor=user.id, object_type="user", object_id=user.id)
     db.commit()
-    login_limiter.clear(key)
+    login_limiter.clear(db, key)

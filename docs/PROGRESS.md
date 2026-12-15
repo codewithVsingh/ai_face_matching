@@ -222,11 +222,18 @@ See [`OPEN_DECISIONS.md`](OPEN_DECISIONS.md) for the reasoning on each. In short
 - **Phase 6 / 6.5** - the S3-compatible storage adapter, direct/multipart resumable uploads and image-processing
   hardening are built locally and await your review (see the Phase 6 section above); still not done: live cloud
   certification, the watched-folder uploader, NAS connector design, Google Drive (only if allowed), tus (D5).
-- **Phase 7** - hardening and shipping: automated end-to-end suite, load tests, CI, dependency and
-  secret scanning, backup/restore drill, deployment.
+- **Phase 7 (security foundation)** - implemented locally and awaiting your review (`docs/phases/PHASE_07_COMPLETION_REPORT.md`); not committed; migration 0005 not applied to `afm`. Still ahead later: automated end-to-end suite, load tests, CI, deployment.
 - **Before launching the website** - a real contact address (`PUBLIC_CONTACT_EMAIL`), a domain, and a
   decision on pricing (the site says it is undecided).
 - **Open decisions** - D1 accuracy test on consented photos (also tunes thresholds), D3 legal review
   of the consent text, D6 selfie camera on a real phone.
 - **Before any commercial use** - model provenance audit, India DPDP review, penetration test,
   shared-store rate limiters.
+
+## Phase 7 - security foundation and backend hardening (2026-12-15, awaiting owner review)
+
+- PostgreSQL-backed rate limits (login, registration, guest entry/search, uploads, signed links, downloads, ZIP exports), consistent 429 + `Retry-After`; CSRF/Origin check, security headers, body-size limits, restricted CORS, no docs outside dev, unsafe-config refusal outside dev.
+- D8 deletion/revocation register + fail-closed guest gate + reconciliation; full 10-step restore drill passed on disposable targets.
+- Malware-scan integration (ClamAV client) with quarantine; off by default, no scanner installed.
+- Local S3 dev credentials rotated; dependency and secret scans run; consent/privacy requirements drafted (not legal advice).
+- Nothing committed or pushed; `afm` untouched (still revision 0004).

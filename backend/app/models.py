@@ -789,3 +789,25 @@ class StorageMigrationItem(Base):
         CheckConstraint(_in("state", MIGRATION_ITEM_STATES), name="state_valid"),
         Index("ix_storage_migration_item_migration_id_state", "migration_id", "state"),
     )
+
+
+class RateLimitCounter(Base):
+    """Phase 7: one fixed window of one rate-limit bucket. Shared by every API process because it
+    lives in PostgreSQL; the bucket key is an HMAC, so no e-mail address or IP is stored."""
+
+    __tablename__ = "rate_limit_counter"
+    bucket: Mapped[str] = mapped_column(sa.Text, primary_key=True)
+    window_idx: Mapped[int] = mapped_column(sa.BigInteger, primary_key=True)
+    hits: Mapped[int] = mapped_column(sa.Integer, server_default=text("0"))
+    expires_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))
+    __table_args__ = (Index("ix_rate_limit_counter_expires_at", "expires_at"),)
+
+
+class RegisterApplied(Base):
+    """Phase 7 (D8): which records of the external deletion/revocation register this database has
+    already reconciled. A database restored from an older backup lacks the newer ids, which is
+    exactly how the application notices that it must reconcile before guests may enter."""
+
+    __tablename__ = "register_applied"
+    record_id: Mapped[str] = mapped_column(sa.Text, primary_key=True)
+    applied_at: Mapped[datetime] = created()
