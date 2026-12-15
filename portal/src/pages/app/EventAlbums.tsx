@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { useOutletContext } from 'react-router'
+import { Link, useOutletContext } from 'react-router'
 import { albums as albumsApi } from '../../api/photographer'
 import type { Album, EventItem, GrantCreated } from '../../api/types'
 import {
@@ -97,12 +97,19 @@ function AlbumCard({
     <Card className="album-card">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <span className="album-mark">
-            <Icon name="folder" />
-          </span>
+          {album.cover_url ? (
+            <img src={album.cover_url} alt="" className="mb-2 size-14 rounded-xl object-cover" />
+          ) : (
+            <span className="album-mark">
+              <Icon name="folder" />
+            </span>
+          )}
           <h2 className="font-display text-xl font-semibold">{album.title}</h2>
           <p className="text-sm text-muted">
-            {album.asset_count} photo{album.asset_count === 1 ? '' : 's'}
+            {album.asset_count} photo{album.asset_count === 1 ? '' : 's'} ·{' '}
+            <Link to={`../photos?album=${album.id}`} className="text-brand-700 underline">
+              Open in the Photo Drive
+            </Link>
           </p>
         </div>
         <div className="flex flex-wrap gap-1.5">
@@ -170,6 +177,8 @@ export default function EventAlbums() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['albums', event.id] })
       qc.invalidateQueries({ queryKey: ['folders'] })
+      qc.invalidateQueries({ queryKey: ['drive-tree', event.id] })
+      qc.invalidateQueries({ queryKey: ['drive-summary', event.id] })
       qc.invalidateQueries({ queryKey: ['assets', event.id] })
       close()
     },

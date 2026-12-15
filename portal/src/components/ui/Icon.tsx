@@ -32,6 +32,22 @@ const paths = {
   panel: 'M3 4h18v16H3z M9 4v16',
   calendar: 'M4 6h16v14H4z M4 10h16 M8 3v4 M16 3v4',
   clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 7v5l3 2',
+  star: 'M12 3l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8 6.6 19.7l1.1-6.1L3.2 9.4l6.1-.8z',
+  search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z M21 21l-5-5',
+  list: 'M8 6h13 M8 12h13 M8 18h13 M3 6h.01 M3 12h.01 M3 18h.01',
+  download: 'M12 3v13 M7 11l5 5 5-5 M4 20h16',
+  tag: 'M3 12V3h9l9 9-9 9z M7.5 7.5h.01',
+  info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 11v5 M12 8h.01',
+  zoom: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z M21 21l-5-5 M11 8v6 M8 11h6',
+  expand: 'M4 9V4h5 M20 9V4h-5 M4 15v5h5 M20 15v5h-5',
+  filter: 'M3 5h18l-7 8v6l-4 2v-8z',
+  edit: 'M4 20h4L19 9l-4-4L4 16z M14 6l4 4',
+  more: 'M5 12h.01 M12 12h.01 M19 12h.01',
+  restore: 'M4 12a8 8 0 1 0 3-6.2 M4 4v5h5',
+  eyeoff: 'M3 3l18 18 M10.6 5.1A10 10 0 0 1 12 5c6 0 10 7 10 7a17 17 0 0 1-3 3.7 M6.3 6.4A16 16 0 0 0 2 12s4 7 10 7a9.7 9.7 0 0 0 4-.9',
+  move: 'M5 9l-3 3 3 3 M9 5l3-3 3 3 M15 19l-3 3-3-3 M19 9l3 3-3 3 M2 12h20 M12 2v20',
+  masonry: 'M3 3h8v10H3z M13 3h8v6h-8z M13 11h8v10h-8z M3 15h8v6H3z',
+  alert: 'M12 3l10 18H2z M12 10v5 M12 18h.01',
 } as const
 export type IconName = keyof typeof paths
 export function Icon({

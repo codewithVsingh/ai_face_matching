@@ -1,0 +1,677 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useCallback, useMemo, useRef, useState } from 'react'
+import type { DragEvent } from 'react'
+import { useOutletContext, useSearchParams } from 'react-router'
+import { albums as albumsApi, assets as assetsApi, drive as driveApi } from '../../api/photographer'
+import type { AssetFilter } from '../../api/photographer'
+import type { Asset, BulkAction, BulkResult, EventItem } from '../../api/types'
+import { Alert, Button, ConfirmDialog, EmptyState, ErrorState, Icon, PageSpinner, PromptDialog, useToast } from '../../components/ui'
+import { can } from '../../lib/events'
+import { cn } from '../../lib/format'
+import { MoveDialog } from '../../pages/app/MoveDialog'
+import { driveKeys, useAssets, useDriveSummary, useDriveTree } from '../../pages/app/queries'
+import { EventDownloadDialog } from '../exports/EventDownloadDialog'
+import { UploadProvider, useMaybeUploads, useUploads } from '../upload/UploadContext'
+import { ContextMenu } from './ContextMenu'
+import type { MenuEntry } from './ContextMenu'
+import { OutcomeDialog, TagDialog } from './DriveDialogs'
+import { DriveGrid } from './DriveGrid'
+import { DriveSidebar } from './DriveSidebar'
+import type { Collection } from './DriveSidebar'
+import { DriveRow, DriveTile } from './DriveTile'
+import { Breadcrumbs, DriveToolbar } from './DriveToolbar'
+import { DriveViewer } from './DriveViewer'
+import {
+  DEFAULT_STATE,
+  FILTER_KEYS,
+  breadcrumbs,
+  childFolders,
+  describeScope,
+  filterKey,
+  parseState,
+  serializeState,
+  stateToFilter,
+  stateToSort,
+  targetCount,
+  tileMin,
+} from './driveModel'
+import type { DriveState, Library } from './driveModel'
+
+const MAX_BULK = 2000
+const VERB: Record<BulkAction, string> = {
+  move: 'Moved',
+  hide: 'Hid',
+  unhide: 'Showed',
+  favorite: 'Favorited',
+  unfavorite: 'Removed from favorites:',
+  tag_add: 'Tagged',
+  tag_remove: 'Removed tags from',
+  trash: 'Moved to the trash:',
+  restore: 'Restored',
+  purge: 'Deleted for good:',
+}
+
+/** The Photo Drive of one event. The upload queue belongs to the event layout, so uploads keep going when you leave this page. */
+export default function PhotoDrive() {
+  const { event } = useOutletContext<{ event: EventItem }>()
+  const inherited = useMaybeUploads()
+  if (inherited) return <DriveInner event={event} />
+  return (
+    <UploadProvider eventId={event.id}>
+      <DriveInner event={event} />
+    </UploadProvider>
+  )
+}
+
+type Dest = { albumId: string | null; folderId: string | null; label: string }
+type Prompt = { kind: 'new-album' } | { kind: 'new-folder'; albumId: string; parentId: string | null } | { kind: 'rename'; target: Collection }
+type Pending = { kind: 'move' | 'tags' | 'trash'; ids?: string[] } | null
+type Where = { album_id: string | null; folder_id: string | null }
+const noFilters = () => Object.fromEntries(FILTER_KEYS.map((k) => [k, DEFAULT_STATE[k]])) as Partial<DriveState>
+
+function DriveInner({ event }: { event: EventItem }) {
+  const qc = useQueryClient()
+  const toast = useToast()
+  const uploads = useUploads()
+  const [sp, setSp] = useSearchParams()
+  const state = useMemo(() => parseState(sp), [sp])
+  const filter = useMemo(() => stateToFilter(state), [state])
+  const sort = useMemo(() => stateToSort(state), [state])
+  const viewKey = filterKey({ ...filter, ...sort })
+
+  const canEdit = can(event, 'assets.write')
+  const canAlbums = can(event, 'albums.write')
+  const writer = can(event, 'settings.manage') // the trash belongs to workspace writers
+  const archived = event.state !== 'active'
+
+  // ---- data ----
+  const tree = useDriveTree(event.id)
+  const q = useAssets(event.id, filter, sort)
+  const items = useMemo(() => q.data?.pages.flatMap((p) => p.items) ?? [], [q.data])
+  const total = q.data?.pages[0]?.total ?? 0
+  const pendingWork = items.some((a) => a.status === 'uploaded' || a.status === 'processing')
+  const summary = useDriveSummary(event.id, pendingWork)
+  const viewable = useMemo(() => items.filter((a) => a.status === 'ready'), [items])
+  const byId = useMemo(() => new Map(items.map((a) => [a.id, a])), [items])
+  const onNearEnd = useCallback(() => {
+    if (q.hasNextPage && !q.isFetchingNextPage) void q.fetchNextPage()
+  }, [q])
+
+  // ---- navigation (everything is in the address bar) ----
+  const update = useCallback((patch: Partial<DriveState>) => setSp(serializeState({ ...state, ...patch }), { replace: true }), [state, setSp])
+  const goLibrary = (library: Library) => update({ library, album: '', folder: '' })
+  const goTo = (album: string, folder: string) => update({ library: 'all', album, folder })
+  const clearFilters = () => update(noFilters())
+  const crumbs = breadcrumbs(state, tree.data)
+  const kids = childFolders(state, tree.data)
+
+  // ---- selection (ids survive filters and folders; "everything matching" is tied to the view it was chosen in) ----
+  const [picked, setPicked] = useState<Set<string>>(new Set())
+  const [allKey, setAllKey] = useState<string | null>(null)
+  const allMatching = allKey === viewKey
+  const anchor = useRef<number | null>(null)
+  const selecting = picked.size > 0 || allMatching
+  const isSelected = (id: string) => allMatching || picked.has(id)
+  const clearSel = () => {
+    setPicked(new Set())
+    setAllKey(null)
+    anchor.current = null
+  }
+  const toggle = (id: string, index: number, shift: boolean) => {
+    setAllKey(null)
+    setPicked((s) => {
+      const n = new Set(s)
+      if (shift && anchor.current !== null) {
+        const [a, b] = [Math.min(anchor.current, index), Math.max(anchor.current, index)]
+        for (const it of items.slice(a, b + 1)) n.add(it.id)
+      } else if (n.has(id)) n.delete(id)
+      else n.add(id)
+      return n
+    })
+    anchor.current = index
+  }
+  const selection = { ids: picked, allMatching }
+  const n = targetCount(selection, total)
+  const scopeText = describeScope(selection, total, items.length)
+  const everyLoadedPicked = items.length > 0 && items.every((a) => picked.has(a.id))
+
+  // ---- running actions ----
+  const [outcome, setOutcome] = useState<BulkResult | null>(null)
+  const [pending, setPending] = useState<Pending>(null)
+  const refresh = () => {
+    for (const key of driveKeys(event.id)) qc.invalidateQueries({ queryKey: key })
+  }
+  const bulk = useMutation({
+    mutationFn: (req: { action: BulkAction; ids?: string[]; destination?: Where; tags?: string[] }) => {
+      const useScope = !req.ids && allMatching
+      return driveApi.bulk(event.id, {
+        action: req.action,
+        ids: useScope ? undefined : (req.ids ?? [...picked]),
+        scope: useScope ? (filter as AssetFilter) : undefined,
+        destination: req.destination,
+        tags: req.tags,
+      })
+    },
+    onSuccess: (res, req) => {
+      refresh()
+      clearSel()
+      setPending(null)
+      const text = `${VERB[req.action]} ${res.succeeded} photo${res.succeeded === 1 ? '' : 's'}${res.failed_total ? `; ${res.failed_total} could not be changed` : ''}.`
+      toast.show(text, res.failed_total ? 'error' : 'success')
+      if (res.failed_total) setOutcome(res)
+    },
+  })
+  const run = (action: BulkAction, ids?: string[]) => bulk.mutate({ action, ids })
+
+  // face matching is a biometric setting: never applied to "everything matching", only to photos picked by hand
+  const perPhoto = useMutation({
+    mutationFn: async ({ ids, body, verb }: { ids: string[]; body: Parameters<typeof assetsApi.patch>[1]; verb: string }) => {
+      const r = await Promise.allSettled(ids.map((id) => assetsApi.patch(id, body)))
+      return { verb, ok: r.filter((x) => x.status === 'fulfilled').length, failed: r.filter((x) => x.status === 'rejected').length }
+    },
+    onSuccess: ({ verb, ok, failed }) => {
+      refresh()
+      clearSel()
+      setPending(null)
+      toast.show(`${verb} ${ok} photo${ok === 1 ? '' : 's'}${failed ? `; ${failed} failed` : ''}.`, failed ? 'error' : 'success')
+    },
+  })
+  const retryAll = useMutation({
+    mutationFn: async (ids: string[]) => (await Promise.allSettled(ids.map((id) => assetsApi.retry(id)))).filter((x) => x.status === 'fulfilled').length,
+    onSuccess: (ok) => {
+      refresh()
+      clearSel()
+      toast.show(`Queued ${ok} photo${ok === 1 ? '' : 's'} for processing again.`, 'success')
+    },
+  })
+
+  // ---- collections ----
+  const [prompt, setPrompt] = useState<Prompt | null>(null)
+  const [deleting, setDeleting] = useState<Collection | null>(null)
+  const collection = useMutation({
+    mutationFn: (fn: () => Promise<unknown>) => fn(),
+    onSuccess: () => {
+      refresh()
+      setPrompt(null)
+      setDeleting(null)
+    },
+    onError: () => undefined, // shown inside the dialog that started it
+  })
+  const submitPrompt = (value: string) => {
+    if (!prompt) return
+    if (prompt.kind === 'new-album') collection.mutate(() => albumsApi.create(event.id, value))
+    else if (prompt.kind === 'new-folder') collection.mutate(() => albumsApi.createFolder(prompt.albumId, value, prompt.parentId))
+    else {
+      const t = prompt.target
+      collection.mutate(() => (t.kind === 'album' ? albumsApi.rename(t.album.id, value) : albumsApi.patchFolder(t.folder.id, { name: value })))
+    }
+  }
+  const promptTitle = !prompt ? '' : prompt.kind === 'new-album' ? 'New album' : prompt.kind === 'new-folder' ? 'New folder' : prompt.target.kind === 'album' ? 'Rename album' : 'Rename folder'
+  const promptInitial = prompt?.kind === 'rename' ? (prompt.target.kind === 'album' ? prompt.target.album.title : prompt.target.folder.name) : ''
+  const moveAlbum = (id: string, dir: -1 | 1) => {
+    const ids = (tree.data?.albums ?? []).map((a) => a.id)
+    const i = ids.indexOf(id)
+    const j = i + dir
+    if (i < 0 || j < 0 || j >= ids.length) return
+    ;[ids[i], ids[j]] = [ids[j], ids[i]]
+    collection.mutate(() => albumsApi.order(event.id, ids))
+  }
+  const clearCover = (c: Collection) => collection.mutate(() => (c.kind === 'album' ? albumsApi.setCover(c.album.id, null) : albumsApi.patchFolder(c.folder.id, { cover_asset_id: null })))
+  const canCover = canAlbums && !!(state.album || state.folder)
+  const coverLabel = state.folder ? 'Set as folder cover' : 'Set as album cover'
+  const setCover = (a: Asset) => {
+    collection.mutate(async () => {
+      if (state.folder) await albumsApi.patchFolder(state.folder, { cover_asset_id: a.id })
+      else if (state.album) await albumsApi.setCover(state.album, a.id)
+    })
+    toast.show('Cover updated.', 'success')
+  }
+
+  // ---- uploading ----
+  const [destOverride, setDestOverride] = useState<Dest | null>(null)
+  const [picking, setPicking] = useState(false)
+  const folderById = useMemo(() => new Map((tree.data?.folders ?? []).map((f) => [f.id, f])), [tree.data])
+  const here: Dest = useMemo(() => {
+    const fol = state.folder ? folderById.get(state.folder) : undefined
+    const albumId = fol?.album_id ?? (state.album || null)
+    const album = tree.data?.albums.find((a) => a.id === albumId)
+    return { albumId, folderId: state.folder || null, label: album ? (fol ? `${album.title} / ${fol.name}` : album.title) : 'Not in an album' }
+  }, [state, folderById, tree.data])
+  const dest = destOverride ?? here
+  const fileInput = useRef<HTMLInputElement>(null)
+  const folderInput = useRef<HTMLInputElement | null>(null)
+  const [dragging, setDragging] = useState(false)
+  const [note, setNote] = useState('')
+  const noteFor = (r: { skipped: number; notPhotos?: number }) => {
+    const bits = []
+    if (r.skipped) bits.push(`${r.skipped} already in the queue`)
+    if (r.notPhotos) bits.push(`${r.notPhotos} file${r.notPhotos === 1 ? ' was' : 's were'} not photos and skipped`)
+    setNote(bits.join(' · '))
+  }
+  const addFiles = (list: FileList | File[]) => {
+    const files = Array.from(list)
+    if (files.length && !archived && canEdit) noteFor(uploads.addFiles(files, { albumId: dest.albumId, folderId: dest.folderId }, dest.label))
+  }
+  const addFolder = async (list: FileList) => {
+    if (archived || !canEdit) return
+    noteFor(await uploads.addFolder(Array.from(list), { albumId: dest.albumId, folderId: dest.folderId }, dest.label, tree.data))
+  }
+  const onDragOver = (e: DragEvent) => {
+    if (e.dataTransfer.types.includes('Files') && canEdit && !archived) {
+      e.preventDefault()
+      setDragging(true)
+    }
+  }
+  const onDrop = (e: DragEvent) => {
+    if (!e.dataTransfer.types.includes('Files')) return
+    e.preventDefault()
+    setDragging(false)
+    addFiles(e.dataTransfer.files)
+  }
+
+  // ---- viewer and context menu ----
+  const [viewer, setViewer] = useState<number | null>(null)
+  const [menu, setMenu] = useState<{ x: number; y: number; asset: Asset } | null>(null)
+  const actOn = (a: Asset) => (picked.has(a.id) && !allMatching ? [...picked] : [a.id])
+  const known = summary.data?.tags.map((t) => t.name) ?? []
+  const suggestions = useQuery({ queryKey: ['tag-suggestions', event.id], queryFn: () => driveApi.tagSuggestions(event.id), enabled: pending?.kind === 'tags' })
+  const originalHref = can(event, 'exports') && canEdit ? (a: Asset) => `/api/assets/${a.id}/original` : undefined
+  const singleTags = pending?.kind === 'tags' && pending.ids?.length === 1 ? (byId.get(pending.ids[0])?.tags ?? []) : []
+  const pendingCount = pending?.ids ? pending.ids.length : n
+
+  const menuItems = (a: Asset): MenuEntry[] => {
+    const ids = actOn(a)
+    const many = ids.length > 1
+    const base: MenuEntry[] = [{ label: 'Open', onSelect: () => setViewer(viewable.findIndex((v) => v.id === a.id)), disabled: a.status !== 'ready' }]
+    if (!canEdit) return base
+    return [
+      ...base,
+      { label: a.favorite ? 'Remove from favorites' : 'Add to favorites', onSelect: () => run(a.favorite ? 'unfavorite' : 'favorite', ids) },
+      { label: a.hidden ? 'Show to guests' : 'Hide from guests', onSelect: () => run(a.hidden ? 'unhide' : 'hide', ids) },
+      { label: many ? `Move ${ids.length} photos…` : 'Move…', onSelect: () => setPending({ kind: 'move', ids }) },
+      { label: 'Tags…', onSelect: () => setPending({ kind: 'tags', ids }) },
+      ...(canCover && a.status === 'ready' ? [{ label: coverLabel, onSelect: () => setCover(a) }] : []),
+      { label: 'Select', onSelect: () => toggle(a.id, items.indexOf(a), false) },
+      ...(writer ? [{ label: many ? `Move ${ids.length} photos to trash…` : 'Move to trash…', onSelect: () => setPending({ kind: 'trash', ids }), danger: true, separatorBefore: true }] : []),
+    ]
+  }
+
+  const [downloading, setDownloading] = useState(false)
+  const [sidebarOpen, setSidebarOpen] = useState(false)
+  const proc = summary.data
+  const filtering = FILTER_KEYS.some((k) => !!state[k])
+  const albumTitle = tree.data?.albums.find((a) => a.id === (state.album || here.albumId))?.title
+
+  const tileProps = (a: Asset, i: number) => ({
+    asset: a,
+    index: i,
+    selected: isSelected(a.id),
+    selecting,
+    showFaces: event.face_search_enabled,
+    dragIds: () => (picked.has(a.id) ? [...picked] : [a.id]),
+    onOpen: () => setViewer(viewable.findIndex((v) => v.id === a.id)),
+    onToggle: (shift: boolean) => toggle(a.id, i, shift),
+    onContext: (e: { clientX: number; clientY: number; preventDefault: () => void }) => {
+      e.preventDefault()
+      setMenu({ x: e.clientX, y: e.clientY, asset: a })
+    },
+  })
+
+  return (
+    <div className="drive" onDragOver={onDragOver} onDragLeave={(e) => e.currentTarget === e.target && setDragging(false)} onDrop={onDrop}>
+      <input
+        ref={fileInput}
+        type="file"
+        multiple
+        accept="image/jpeg,image/png,image/webp"
+        className="sr-only"
+        aria-label="Choose photos to upload"
+        tabIndex={-1}
+        onChange={(e) => {
+          if (e.target.files) addFiles(e.target.files)
+          e.target.value = ''
+        }}
+        disabled={archived || !canEdit}
+      />
+      <input
+        ref={(el) => {
+          folderInput.current = el
+          el?.setAttribute('webkitdirectory', '')
+        }}
+        type="file"
+        multiple
+        className="sr-only"
+        aria-label="Choose a folder of photos to upload"
+        tabIndex={-1}
+        onChange={(e) => {
+          if (e.target.files) void addFolder(e.target.files)
+          e.target.value = ''
+        }}
+        disabled={archived || !canEdit}
+      />
+
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <Breadcrumbs crumbs={crumbs} onGo={(c) => (c.album || c.folder ? goTo(c.album ?? '', c.folder ?? '') : goLibrary(c.library ?? 'all'))} />
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="secondary" size="sm" className="xl:hidden" onClick={() => setSidebarOpen((v) => !v)} aria-expanded={sidebarOpen}>
+            Library
+          </Button>
+          {can(event, 'exports') && (
+            <Button variant="secondary" size="sm" onClick={() => setDownloading(true)} disabled={total === 0}>
+              Download…
+            </Button>
+          )}
+          {canEdit && (
+            <>
+              <Button variant="secondary" size="sm" onClick={() => folderInput.current?.click()} disabled={archived}>
+                Upload folder
+              </Button>
+              <Button size="sm" onClick={() => fileInput.current?.click()} disabled={archived} icon={<Icon name="upload" />}>
+                Upload photos
+              </Button>
+            </>
+          )}
+        </div>
+      </div>
+      {canEdit && !archived && (
+        <p className="mb-3 text-xs text-muted" role="status">
+          Photos go to <strong className="text-ink">{dest.label}</strong>
+          {destOverride ? ' (chosen)' : ' (where you are)'} ·{' '}
+          <button type="button" className="text-brand-700 underline" onClick={() => setPicking(true)}>
+            Change
+          </button>
+          {destOverride && (
+            <>
+              {' · '}
+              <button type="button" className="text-brand-700 underline" onClick={() => setDestOverride(null)}>
+                Follow where I am
+              </button>
+            </>
+          )}
+          {note && <span> · {note}</span>}
+          {' · '}JPEG, PNG or WebP up to 100 MB. HEIC and camera RAW are not supported yet; export them as JPEG.
+        </p>
+      )}
+      {archived && <p className="mb-3 text-sm text-muted">This event is archived. Restore it in Settings to add photos.</p>}
+
+      <div className="drive-layout">
+        <div className={cn('drive-side', sidebarOpen && 'is-open')}>
+          <DriveSidebar
+            tree={tree.data}
+            summary={summary.data}
+            state={state}
+            canEdit={canAlbums}
+            trashHref={writer ? '../trash' : undefined}
+            trashCount={summary.data?.trash}
+            actions={{
+              onLibrary: (l) => (goLibrary(l), setSidebarOpen(false)),
+              onOpen: (a, f) => (goTo(a, f), setSidebarOpen(false)),
+              onNewAlbum: () => setPrompt({ kind: 'new-album' }),
+              onNewFolder: (albumId, parentId) => setPrompt({ kind: 'new-folder', albumId, parentId }),
+              onRename: (target) => setPrompt({ kind: 'rename', target }),
+              onDelete: setDeleting,
+              onMoveAlbum: moveAlbum,
+              onClearCover: clearCover,
+              onDropPhotos: (albumId, folderId, ids) => bulk.mutate({ action: 'move', ids, destination: { album_id: albumId, folder_id: folderId } }),
+            }}
+          />
+        </div>
+
+        <div className="min-w-0">
+          <DriveToolbar state={state} summary={summary.data} onChange={update} onClearFilters={clearFilters} />
+
+          <p className="my-3 text-sm text-muted" role="status" aria-live="polite">
+            {total} photo{total === 1 ? '' : 's'}
+            {proc && proc.processing > 0 && ` · ${proc.processing} being prepared`}
+            {proc && proc.failed + proc.quarantined > 0 && ` · ${proc.failed + proc.quarantined} with problems`}
+          </p>
+
+          {selecting && (
+            <div role="region" aria-label="Selected photos" className="sticky top-16 z-20 mb-4 rounded-xl border border-line-strong bg-surface px-4 py-3 shadow-md">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="mr-auto text-sm font-medium">
+                  {n} selected
+                  <span className="ml-2 font-normal text-muted">Applies to {scopeText}.</span>
+                </p>
+                {canEdit && (
+                  <>
+                    <Button size="sm" variant="secondary" onClick={() => run('favorite')}>
+                      Favorite
+                    </Button>
+                    <Button size="sm" variant="secondary" onClick={() => run('hide')}>
+                      Hide from guests
+                    </Button>
+                    <Button size="sm" variant="secondary" onClick={() => run('unhide')}>
+                      Show to guests
+                    </Button>
+                    <Button size="sm" variant="secondary" onClick={() => setPending({ kind: 'move' })}>
+                      Move…
+                    </Button>
+                    <Button size="sm" variant="secondary" onClick={() => setPending({ kind: 'tags' })}>
+                      Tags…
+                    </Button>
+                    {state.library === 'failed' && !allMatching && (
+                      <Button size="sm" variant="secondary" loading={retryAll.isPending} onClick={() => retryAll.mutate([...picked])}>
+                        Retry processing
+                      </Button>
+                    )}
+                    {event.face_search_enabled && !allMatching && (
+                      <>
+                        <Button size="sm" variant="secondary" onClick={() => perPhoto.mutate({ ids: [...picked], body: { faces_excluded: true }, verb: 'Stopped face matching for' })}>
+                          Don’t match faces
+                        </Button>
+                        <Button size="sm" variant="secondary" onClick={() => perPhoto.mutate({ ids: [...picked], body: { faces_excluded: false }, verb: 'Re-enabled face matching for' })}>
+                          Match faces again
+                        </Button>
+                      </>
+                    )}
+                  </>
+                )}
+                {writer && (
+                  <Button size="sm" variant="danger" onClick={() => setPending({ kind: 'trash' })}>
+                    Move to trash…
+                  </Button>
+                )}
+                <Button size="sm" variant="ghost" onClick={clearSel}>
+                  Clear
+                </Button>
+              </div>
+              {!allMatching && everyLoadedPicked && total > items.length && (
+                <p className="mt-2 text-sm">
+                  All {items.length} loaded photos are selected.{' '}
+                  {total <= MAX_BULK ? (
+                    <button type="button" className="font-medium text-brand-700 underline" onClick={() => setAllKey(viewKey)}>
+                      Select all {total} photos in this view
+                    </button>
+                  ) : (
+                    <span className="text-muted">More than {MAX_BULK} photos match; narrow the view to act on all of them at once.</span>
+                  )}
+                </p>
+              )}
+            </div>
+          )}
+
+          {kids.length > 0 && (
+            <ul aria-label="Folders" className="mb-4 flex flex-wrap gap-2">
+              {kids.map((f) => (
+                <li key={f.id}>
+                  <button type="button" onClick={() => goTo(f.album_id, f.id)} className="flex h-12 items-center gap-2 rounded-xl border border-line bg-surface pl-1.5 pr-3 text-sm hover:bg-ink/5">
+                    {f.cover_url ? (
+                      <img src={f.cover_url} alt="" className="size-9 rounded-lg object-cover" />
+                    ) : (
+                      <span className="grid size-9 place-items-center rounded-lg bg-line">
+                        <Icon name="folder" className="size-4" />
+                      </span>
+                    )}
+                    <span className="font-medium">{f.name}</span>
+                    <span className="text-muted">{f.asset_count ?? 0}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {q.isPending && <PageSpinner label="Loading photos" />}
+          {q.error && <ErrorState title="Photos could not be loaded" message={q.error.message} onRetry={() => void q.refetch()} />}
+          {!q.isPending && !q.error && items.length === 0 && (
+            <EmptyState title={filtering ? 'No photos match' : emptyTitle(state.library, !!(state.album || state.folder))}>
+              {filtering ? (
+                <>
+                  Nothing matches these filters.{' '}
+                  <button type="button" className="text-brand-700 underline" onClick={clearFilters}>
+                    Clear filters
+                  </button>
+                </>
+              ) : (
+                emptyText(state.library, !!(state.album || state.folder), canEdit)
+              )}
+            </EmptyState>
+          )}
+          {items.length > 0 && (
+            <DriveGrid
+              layout={state.layout}
+              items={items}
+              minTile={tileMin[state.size]}
+              onNearEnd={onNearEnd}
+              renderTile={(a, i, aspect) => <DriveTile {...tileProps(a, i)} aspect={aspect} />}
+              renderRow={(a, i) => <DriveRow {...tileProps(a, i)} />}
+            />
+          )}
+          {q.isFetchingNextPage && <PageSpinner label="Loading more photos" />}
+        </div>
+      </div>
+
+      {dragging && (
+        <div className="pointer-events-none fixed inset-0 z-40 grid place-items-center bg-brand-600/10">
+          <p className="rounded-2xl border-2 border-dashed border-brand-600 bg-surface px-8 py-6 text-lg font-semibold shadow-xl">Drop photos to upload to {dest.label}</p>
+        </div>
+      )}
+      {menu && <ContextMenu at={menu} label="Photo actions" items={menuItems(menu.asset)} onClose={() => setMenu(null)} />}
+
+      <DriveViewer
+        items={viewable}
+        index={viewer !== null && viewable[viewer] ? viewer : null}
+        onIndexChange={setViewer}
+        onClose={() => setViewer(null)}
+        onNearEnd={onNearEnd}
+        canEdit={canEdit}
+        actions={{
+          onFavorite: (a) => run(a.favorite ? 'unfavorite' : 'favorite', [a.id]),
+          onHide: (a) => run(a.hidden ? 'unhide' : 'hide', [a.id]),
+          onMove: (a) => setPending({ kind: 'move', ids: [a.id] }),
+          onTags: (a) => setPending({ kind: 'tags', ids: [a.id] }),
+          onTrash: writer ? (a) => setPending({ kind: 'trash', ids: [a.id] }) : undefined,
+          onSetCover: canCover ? setCover : undefined,
+          coverLabel,
+          originalHref,
+        }}
+      />
+
+      <EventDownloadDialog open={downloading} eventId={event.id} albumId={state.album || here.albumId || ''} albumTitle={albumTitle} onClose={() => setDownloading(false)} />
+      <MoveDialog
+        open={pending?.kind === 'move'}
+        eventId={event.id}
+        count={pendingCount}
+        busy={bulk.isPending}
+        error={bulk.error?.message}
+        onClose={() => setPending(null)}
+        onMove={(albumId, folderId) => bulk.mutate({ action: 'move', ids: pending?.ids, destination: { album_id: albumId, folder_id: folderId } })}
+      />
+      <MoveDialog
+        open={picking}
+        eventId={event.id}
+        count={0}
+        title="Upload destination"
+        confirmLabel="Use this destination"
+        onClose={() => setPicking(false)}
+        onMove={(albumId, folderId) => {
+          const fol = folderId ? folderById.get(folderId) : undefined
+          const album = tree.data?.albums.find((a) => a.id === albumId)
+          setDestOverride({ albumId, folderId, label: album ? (fol ? `${album.title} / ${fol.name}` : album.title) : 'Not in an album' })
+          setPicking(false)
+        }}
+      />
+      <TagDialog
+        open={pending?.kind === 'tags'}
+        mode={pending?.ids?.length === 1 ? 'edit' : 'bulk'}
+        count={pendingCount}
+        initial={singleTags}
+        suggestions={suggestions.data?.suggestions ?? []}
+        known={known}
+        busy={bulk.isPending || perPhoto.isPending}
+        error={bulk.error?.message}
+        onClose={() => setPending(null)}
+        onSubmit={(tags, op) => {
+          const ids = pending?.ids
+          if (ids?.length === 1) perPhoto.mutate({ ids, body: { tags }, verb: 'Updated tags on' })
+          else bulk.mutate({ action: op === 'add' ? 'tag_add' : 'tag_remove', ids, tags })
+        }}
+      />
+      <ConfirmDialog
+        open={pending?.kind === 'trash'}
+        title={`Move ${pendingCount} photo${pendingCount === 1 ? '' : 's'} to the trash?`}
+        confirmLabel="Move to trash"
+        busy={bulk.isPending}
+        error={bulk.error?.message}
+        onClose={() => setPending(null)}
+        onConfirm={() => {
+          bulk.mutate({ action: 'trash', ids: pending?.ids })
+          setViewer(null)
+        }}
+      >
+        <p>
+          {pendingCount === 1 ? 'This photo disappears' : 'These photos disappear'} for guests, from download ZIPs and from face matching straight away. Nothing is erased yet: open the Trash to put {pendingCount === 1 ? 'it' : 'them'} back, or to delete for
+          good.
+        </p>
+        {!pending?.ids && allMatching && <p className="mt-2 font-medium">This applies to {scopeText}.</p>}
+      </ConfirmDialog>
+      <PromptDialog
+        open={prompt !== null}
+        title={promptTitle}
+        label={prompt?.kind === 'new-album' || (prompt?.kind === 'rename' && prompt.target.kind === 'album') ? 'Album name' : 'Folder name'}
+        initial={promptInitial}
+        confirmLabel={prompt?.kind === 'rename' ? 'Rename' : 'Create'}
+        busy={collection.isPending}
+        error={collection.error?.message}
+        onSubmit={submitPrompt}
+        onClose={() => (setPrompt(null), collection.reset())}
+      />
+      <ConfirmDialog
+        open={deleting !== null}
+        title={deleting?.kind === 'album' ? `Delete the album “${deleting.album.title}”?` : `Delete the folder “${deleting?.kind === 'folder' ? deleting.folder.name : ''}”?`}
+        confirmLabel={deleting?.kind === 'album' ? 'Delete album' : 'Delete folder'}
+        danger
+        busy={collection.isPending}
+        error={collection.error?.message}
+        onClose={() => (setDeleting(null), collection.reset())}
+        onConfirm={() => deleting && collection.mutate(() => (deleting.kind === 'album' ? albumsApi.remove(deleting.album.id) : albumsApi.removeFolder(deleting.folder.id)))}
+      >
+        <p>
+          Your photos are <strong>not</strong> deleted. {deleting?.kind === 'album' ? 'They stay in the event, no longer in any album, and any folders inside the album are removed.' : 'They stay in the album, no longer in a folder, and any folders inside this folder are removed.'}
+        </p>
+      </ConfirmDialog>
+      <OutcomeDialog result={outcome} names={byId} onClose={() => setOutcome(null)} />
+      {bulk.error && !pending && <Alert className="mt-3">{bulk.error.message}</Alert>}
+    </div>
+  )
+}
+
+function emptyTitle(lib: Library, inCollection: boolean) {
+  if (inCollection) return 'Nothing here yet'
+  return { all: 'No photos yet', recent: 'No recent uploads', favorites: 'No favorites yet', processing: 'Nothing is being processed', failed: 'No failed uploads', hidden: 'No hidden photos', unfiled: 'Every photo is in an album' }[lib]
+}
+function emptyText(lib: Library, inCollection: boolean, canEdit: boolean) {
+  if (inCollection) return canEdit ? 'Upload into this collection, drag photos onto it, or move photos here.' : 'Nothing has been added here.'
+  switch (lib) {
+    case 'all':
+      return canEdit ? 'Drop your event photos anywhere on this page, or use Upload photos. Guests only see them once you share a link.' : 'No photos have been added to this event yet.'
+    case 'favorites':
+      return 'Star a photo in the viewer, or select photos and choose Favorite.'
+    case 'failed':
+      return 'Photos that cannot be prepared appear here with the reason, so you can retry them.'
+    case 'hidden':
+      return 'Photos you hide from guests appear here.'
+    default:
+      return 'Nothing matches this part of the library.'
+  }
+}

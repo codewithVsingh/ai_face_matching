@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import uuid
+from collections import defaultdict
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, StringConstraints
 from sqlalchemy import delete, func, select, text, update
+from sqlalchemy.orm import Session
 
 from app.audit import audit
 from app.deps import CurrentUser, DbSession, load_album, load_event, load_folder
@@ -24,12 +26,24 @@ class AlbumIn(BaseModel):
     title: Title
 
 
+class AlbumPatch(BaseModel):
+    title: Title | None = None
+    cover_asset_id: uuid.UUID | None = None  # explicit null goes back to the automatic cover
+
+
+class AlbumOrder(BaseModel):
+    ids: list[uuid.UUID]
+
+
 class AlbumOut(BaseModel):
     id: uuid.UUID
     event_id: uuid.UUID
     title: str
     position: int
-    asset_count: int = 0
+    asset_count: int = 0  # photos in the album, trash not counted
+    cover_asset_id: uuid.UUID | None = None
+    cover_url: str | None = None
+    cover_is_custom: bool = False
 
 
 class FolderIn(BaseModel):
@@ -40,6 +54,7 @@ class FolderIn(BaseModel):
 class FolderPatch(BaseModel):
     name: FolderName | None = None
     parent_id: uuid.UUID | None = None  # explicit null moves the folder to the album root
+    cover_asset_id: uuid.UUID | None = None  # explicit null goes back to the automatic cover
 
 
 class FolderOut(BaseModel):
@@ -48,22 +63,178 @@ class FolderOut(BaseModel):
     parent_id: uuid.UUID | None
     name: str
     depth: int
+    asset_count: int = 0  # photos in this folder and the folders inside it, trash not counted
+    cover_asset_id: uuid.UUID | None = None
+    cover_url: str | None = None
+    cover_is_custom: bool = False
+
+
+def _thumb(asset_id: uuid.UUID | None) -> str | None:
+    return f"/api/assets/{asset_id}/thumb" if asset_id else None
+
+
+def _custom_covers(db, event_id: uuid.UUID) -> dict[uuid.UUID, uuid.UUID]:
+    """Chosen covers that still point at a usable photo (not in the trash, not failed)."""
+    ok = {
+        r.id
+        for r in db.execute(
+            select(MediaAsset.id).where(
+                MediaAsset.event_id == event_id,
+                MediaAsset.deleted_at.is_(None),
+                MediaAsset.status == "ready",
+            )
+        )
+    }
+    out: dict[uuid.UUID, uuid.UUID] = {}
+    for model in (Album, Folder):
+        for r in db.execute(
+            select(model.id, model.cover_asset_id).where(
+                model.event_id == event_id, model.cover_asset_id.is_not(None)
+            )
+        ):
+            if r.cover_asset_id in ok:
+                out[r.id] = r.cover_asset_id
+    return out
+
+
+def tree(db: Session, event_id: uuid.UUID) -> tuple[list[AlbumOut], list[FolderOut]]:
+    """Every album and folder of an event with accurate counts and covers, in three queries."""
+    albums = list(
+        db.scalars(
+            select(Album)
+            .where(Album.event_id == event_id)
+            .order_by(Album.position, Album.created_at)
+        )
+    )
+    folders = list(
+        db.scalars(
+            select(Folder).where(Folder.event_id == event_id).order_by(Folder.depth, Folder.name)
+        )
+    )
+    direct: dict[tuple, int] = defaultdict(int)  # (album_id, folder_id) -> photos
+    for r in db.execute(
+        select(MediaAsset.album_id, MediaAsset.folder_id, func.count().label("n"))
+        .where(
+            MediaAsset.event_id == event_id,
+            MediaAsset.deleted_at.is_(None),
+            MediaAsset.album_id.is_not(None),
+        )
+        .group_by(MediaAsset.album_id, MediaAsset.folder_id)
+    ):
+        direct[(r.album_id, r.folder_id)] = r.n
+    by_id = {f.id: f for f in folders}
+    sub_count: dict[uuid.UUID, int] = defaultdict(int)
+    for f in folders:  # fold every folder's own photos into itself and all its ancestors
+        n = direct.get((f.album_id, f.id), 0)
+        cur: Folder | None = f
+        while cur is not None and n:
+            sub_count[cur.id] += n
+            cur = by_id.get(cur.parent_id) if cur.parent_id else None
+    album_count: dict[uuid.UUID, int] = defaultdict(int)
+    for (album_id, _folder_id), n in direct.items():
+        album_count[album_id] += n
+
+    custom = _custom_covers(db, event_id)
+    auto_album: dict[uuid.UUID, uuid.UUID] = {}
+    auto_folder: dict[uuid.UUID, uuid.UUID] = {}
+    for r in db.execute(
+        text(
+            "SELECT DISTINCT ON (album_id, folder_id) id, album_id, folder_id FROM media_asset "
+            "WHERE event_id = :e AND deleted_at IS NULL AND status = 'ready' "
+            "AND album_id IS NOT NULL "
+            "ORDER BY album_id, folder_id NULLS FIRST, captured_at NULLS LAST, created_at, id"
+        ),
+        {"e": event_id},
+    ):
+        auto_album.setdefault(r.album_id, r.id)
+        if r.folder_id:
+            cur = by_id.get(r.folder_id)
+            while cur is not None:  # a folder with no photo of its own borrows one from inside
+                auto_folder.setdefault(cur.id, r.id)
+                cur = by_id.get(cur.parent_id) if cur.parent_id else None
+    album_out = []
+    for a in albums:
+        cid = custom.get(a.id) or auto_album.get(a.id)
+        album_out.append(
+            AlbumOut(
+                id=a.id,
+                event_id=a.event_id,
+                title=a.title,
+                position=a.position,
+                asset_count=album_count.get(a.id, 0),
+                cover_asset_id=cid,
+                cover_url=_thumb(cid),
+                cover_is_custom=a.id in custom,
+            )
+        )
+    folder_out = []
+    for f in folders:
+        cid = custom.get(f.id) or auto_folder.get(f.id)
+        folder_out.append(
+            FolderOut(
+                id=f.id,
+                album_id=f.album_id,
+                parent_id=f.parent_id,
+                name=f.name,
+                depth=f.depth,
+                asset_count=sub_count.get(f.id, 0),
+                cover_asset_id=cid,
+                cover_url=_thumb(cid),
+                cover_is_custom=f.id in custom,
+            )
+        )
+    return album_out, folder_out
 
 
 def _album_out(db, album: Album) -> AlbumOut:
-    n = (
-        db.scalar(
-            select(func.count()).select_from(MediaAsset).where(MediaAsset.album_id == album.id)
+    albums, _ = tree(db, album.event_id)
+    return next(a for a in albums if a.id == album.id)
+
+
+def _folder_out(db, folder: Folder) -> FolderOut:
+    _, folders = tree(db, folder.event_id)
+    return next(f for f in folders if f.id == folder.id)
+
+
+def _lock_names(db, scope: uuid.UUID) -> None:
+    """Serialise name checks within one event/album so two requests cannot both claim a name."""
+    db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"names:{scope}"})
+
+
+def _album_name_taken(db, event_id: uuid.UUID, title: str, except_id=None) -> bool:
+    q = select(Album.id).where(
+        Album.event_id == event_id, func.lower(Album.title) == title.strip().lower()
+    )
+    if except_id:
+        q = q.where(Album.id != except_id)
+    return db.scalar(q) is not None
+
+
+def _folder_name_taken(db, album_id, parent_id, name: str, except_id=None) -> bool:
+    q = select(Folder.id).where(
+        Folder.album_id == album_id, func.lower(Folder.name) == name.strip().lower()
+    )
+    q = q.where(Folder.parent_id.is_(None) if parent_id is None else Folder.parent_id == parent_id)
+    if except_id:
+        q = q.where(Folder.id != except_id)
+    return db.scalar(q) is not None
+
+
+def _check_cover(db, asset_id: uuid.UUID, album_id: uuid.UUID, folder_ids: list[uuid.UUID] | None):
+    """A cover must be a usable photo that really is in that album (or folder and its subfolders)."""
+    q = select(MediaAsset.id).where(
+        MediaAsset.id == asset_id,
+        MediaAsset.album_id == album_id,
+        MediaAsset.deleted_at.is_(None),
+        MediaAsset.status == "ready",
+    )
+    if folder_ids is not None:
+        q = q.where(MediaAsset.folder_id.in_(folder_ids))
+    if db.scalar(q) is None:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "The cover must be a ready photo that is in this collection",
         )
-        or 0
-    )
-    return AlbumOut(
-        id=album.id,
-        event_id=album.event_id,
-        title=album.title,
-        position=album.position,
-        asset_count=n,
-    )
 
 
 # ---- albums -----------------------------------------------------------------------------------
@@ -72,6 +243,11 @@ def _album_out(db, album: Album) -> AlbumOut:
 )
 def create_album(event_id: uuid.UUID, body: AlbumIn, user: CurrentUser, db: DbSession) -> AlbumOut:
     event = load_event(db, user, event_id, need="albums.write")
+    _lock_names(db, event.id)
+    if _album_name_taken(db, event.id, body.title):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, f"An album called “{body.title}” already exists"
+        )
     position = (
         db.scalar(select(func.max(Album.position)).where(Album.event_id == event.id)) or 0
     ) + 1
@@ -96,16 +272,64 @@ def create_album(event_id: uuid.UUID, body: AlbumIn, user: CurrentUser, db: DbSe
 @router.get("/events/{event_id}/albums", response_model=list[AlbumOut])
 def list_albums(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> list[AlbumOut]:
     event = load_event(db, user, event_id, need="assets.read")
-    albums = db.scalars(
-        select(Album).where(Album.event_id == event.id).order_by(Album.position, Album.created_at)
+    return tree(db, event.id)[0]
+
+
+@router.post("/events/{event_id}/albums/order", response_model=list[AlbumOut])
+def order_albums(
+    event_id: uuid.UUID, body: AlbumOrder, user: CurrentUser, db: DbSession
+) -> list[AlbumOut]:
+    """Put the albums in the given order. The list must name every album of the event once."""
+    event = load_event(db, user, event_id, need="albums.write")
+    _lock_names(db, event.id)
+    have = set(db.scalars(select(Album.id).where(Album.event_id == event.id)))
+    if len(body.ids) != len(set(body.ids)) or set(body.ids) != have:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "The order must list every album exactly once"
+        )
+    for pos, album_id in enumerate(body.ids, start=1):
+        db.execute(update(Album).where(Album.id == album_id).values(position=pos))
+    audit(
+        db,
+        "album.order",
+        org_id=event.org_id,
+        event_id=event.id,
+        actor=user.id,
+        object_type="event",
+        object_id=event.id,
     )
-    return [_album_out(db, a) for a in albums]
+    db.commit()
+    return tree(db, event.id)[0]
 
 
 @router.patch("/albums/{album_id}", response_model=AlbumOut)
-def rename_album(album_id: uuid.UUID, body: AlbumIn, user: CurrentUser, db: DbSession) -> AlbumOut:
+def rename_album(
+    album_id: uuid.UUID, body: AlbumPatch, user: CurrentUser, db: DbSession
+) -> AlbumOut:
     album = load_album(db, user, album_id, "albums.write")
-    album.title = body.title.strip()
+    sent = body.model_fields_set & {"title", "cover_asset_id"}
+    if not sent:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Nothing to change")
+    if "title" in sent and body.title is not None:
+        _lock_names(db, album.event_id)
+        if _album_name_taken(db, album.event_id, body.title, album.id):
+            raise HTTPException(
+                status.HTTP_409_CONFLICT, f"An album called “{body.title}” already exists"
+            )
+        album.title = body.title.strip()
+    if "cover_asset_id" in sent:
+        if body.cover_asset_id is not None:
+            _check_cover(db, body.cover_asset_id, album.id, None)
+        album.cover_asset_id = body.cover_asset_id
+        audit(
+            db,
+            "album.cover",
+            org_id=album.org_id,
+            event_id=album.event_id,
+            actor=user.id,
+            object_type="album",
+            object_id=album.id,
+        )
     db.commit()
     return _album_out(db, album)
 
@@ -140,6 +364,11 @@ def create_folder(
     album_id: uuid.UUID, body: FolderIn, user: CurrentUser, db: DbSession
 ) -> FolderOut:
     album = load_album(db, user, album_id, "albums.write")
+    _lock_names(db, album.id)
+    if _folder_name_taken(db, album.id, body.parent_id, body.name):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, f"A folder called “{body.name}” already exists here"
+        )
     depth = 1
     if body.parent_id:
         parent = db.scalar(
@@ -172,16 +401,13 @@ def create_folder(
         object_id=folder.id,
     )
     db.commit()
-    return FolderOut.model_validate(folder, from_attributes=True)
+    return _folder_out(db, folder)
 
 
 @router.get("/albums/{album_id}/folders", response_model=list[FolderOut])
 def list_folders(album_id: uuid.UUID, user: CurrentUser, db: DbSession) -> list[FolderOut]:
     album = load_album(db, user, album_id, "assets.read")
-    rows = db.scalars(
-        select(Folder).where(Folder.album_id == album.id).order_by(Folder.depth, Folder.name)
-    )
-    return [FolderOut.model_validate(f, from_attributes=True) for f in rows]
+    return [f for f in tree(db, album.event_id)[1] if f.album_id == album.id]
 
 
 _SUBTREE_SQL = text(
@@ -201,13 +427,28 @@ def update_folder(
 ) -> FolderOut:
     folder = load_folder(db, user, folder_id, "albums.write")
     changes = body.model_dump(exclude_unset=True)
+    new_parent = changes.get("parent_id", folder.parent_id)
+    new_name = (changes.get("name") or folder.name).strip()
+    if "name" in changes or "parent_id" in changes:
+        _lock_names(db, folder.album_id)
+    if ("name" in changes or "parent_id" in changes) and _folder_name_taken(
+        db, folder.album_id, new_parent, new_name, folder.id
+    ):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, f"A folder called “{new_name}” already exists there"
+        )
     if changes.get("name"):
-        folder.name = changes["name"].strip()
+        folder.name = new_name
     if "parent_id" in changes and changes["parent_id"] != folder.parent_id:
         _move(db, folder, changes["parent_id"])
+    if "cover_asset_id" in changes:
+        if changes["cover_asset_id"] is not None:
+            ids = [r.id for r in db.execute(_SUBTREE_SQL, {"root": folder.id})]
+            _check_cover(db, changes["cover_asset_id"], folder.album_id, ids)
+        folder.cover_asset_id = changes["cover_asset_id"]
     db.commit()
     db.refresh(folder)
-    return FolderOut.model_validate(folder, from_attributes=True)
+    return _folder_out(db, folder)
 
 
 def _move(db, folder: Folder, new_parent_id: uuid.UUID | None) -> None:

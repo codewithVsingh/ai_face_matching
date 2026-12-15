@@ -130,10 +130,14 @@ class Settings(BaseSettings):
     ai_timeout_seconds: float = Field(default=12.0, ge=1, le=60)
     ai_max_output_tokens: int = Field(default=700, ge=100, le=2000)
     # budgets, deliberately well below the free allowance (per minute / per day)
-    ai_app_per_minute: int = Field(default=10, ge=1)
-    ai_app_per_day: int = Field(default=300, ge=1)
-    ai_org_per_day: int = Field(default=25, ge=1)
-    ai_user_per_minute: int = Field(default=4, ge=1)
+    # Free-plan allowance for gpt-oss-20b is 10 requests/min, 100/day, 8,000 tokens/min, 200,000/day.
+    # The application keeps well under it; the provider's own limit always wins (a 429 pauses all use).
+    ai_app_per_minute: int = Field(default=8, ge=1)
+    ai_app_per_day: int = Field(default=80, ge=1)
+    ai_app_tokens_per_minute: int = Field(default=6000, ge=500)
+    ai_app_tokens_per_day: int = Field(default=150_000, ge=500)
+    ai_org_per_day: int = Field(default=10, ge=1)
+    ai_user_per_minute: int = Field(default=2, ge=1)
 
     # malware scanning (ClamAV clamd protocol). "off" is NOT antivirus; "required" fails closed.
     malware_scan_mode: str = Field(default="off", pattern="^(off|required)$")

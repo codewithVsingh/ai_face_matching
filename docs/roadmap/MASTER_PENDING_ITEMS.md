@@ -4,7 +4,7 @@ One backlog for everything that is unfinished, deferred or waiting for a decisio
 reports. **Each item has a future phase.** Update this file at the end of every phase instead of writing a new pending-items document.
 Severity = impact on the roadmap: **High** blocks a claim you will want to make, **Med** should be solved before real users, **Low** polish or measurement.
 
-Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive, 11-12 guest delivery and accuracy, 14 notifications (e-mail/WhatsApp), 22 billing, 23 final certification and production, 24 website.
+Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (done), 11-12 guest delivery and accuracy, 14 notifications (e-mail/WhatsApp), 22 billing, 23 final certification and production, 24 website.
 
 ## A. Waiting for the owner
 
@@ -12,7 +12,7 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive, 
 |---|---|---|---|
 | D1 | Accuracy test on consented photos (thresholds are untuned) | High | 12 |
 | D3 | Legal review of the consent notice (draft `2026-12-v1`) | High | before any commercial use; 23 |
-| D5 | Is provider multipart enough, or is tus wanted? | Low | 10 |
+| D5 | Is provider multipart enough, or is tus wanted? (Phase 10 kept multipart + classic fallback; no tus, no desktop sync) | Low | 23 |
 | D6 | Selfie camera on a real phone (HTTPS or localhost) | Med | 11 |
 | D7 | Accept the provisional EventLens look, name and photos | Low | 24 |
 | D8-P7 | Backup retention period to state publicly; where the deletion register lives in production (separate/object-lock volume) and who holds its key | High | 23 |
@@ -25,7 +25,7 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive, 
 
 | ID | Item | Sev | Phase |
 |---|---|---|---|
-| P9-2 | **Live Groq verification**: confirm the account is on the Free plan, then one small synthetic request (two unplanned generic requests were already made, see the Phase 09 report) | Med | owner, now |
+| P9-2 | **Live Groq verification**: confirm the account is on the Free plan, then **un-park the key** (in `backend/.env.local` the key line is commented out with a `# PARKED until the Groq Free plan is confirmed` prefix; remove that prefix) and make one small synthetic request. Two unplanned generic requests were already made in Phase 09. Phase 10 set the budgets to the Free-plan limits (8/min, 80/day, 6,000 tokens/min, 150,000 tokens/day, 10/day per workspace, 2/min per user) | Med | owner, now |
 | P9-3 | Activity log category "Team" does not yet include `event.assign/unassign/update` | Low | 14 |
 | P9-4 | No bulk assignment, per-event custom roles, time-limited assignment; assignment notices are in-app only | Low | 14 |
 | P9-5 | "Preview guest experience" is guidance only (a link secret cannot be shown again) | Low | 11 |
@@ -47,16 +47,34 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive, 
 | P7-7 | Register limits: forgeable with directory + key; a record deleted before the DB applied it is undetectable; archive state is not registered | Med | 23 |
 | P7-8 | No load/abuse-at-scale test; no independent penetration test | High | 23 |
 | P7-9 | Guest privacy-request workflow, children policy, e-mail consent text | High | 11 / D3 |
-| P6-B03 | HEIC / camera RAW intake (decoder licence and platform review) | Med | 10 |
-| P6-B04 | Photo Drive: directory drag-and-drop, richer trash | Med | 10 |
+| P6-B03 | HEIC/HEIF and camera RAW intake. **Phase 10 evaluated `pillow-heif` 1.9.0 and did not adopt it:** the source is BSD but the binary wheel is GPLv2 (bundles libx265 GPLv2, libde265 LGPLv3, libheif LGPLv3) and needs Pillow >= 13. Options: an LGPL-only libheif build without x265 (decode only), or an owner licence decision. Until then HEIC/HEIF/RAW are refused with an honest message that says to export JPEG | Med | owner decision, then 14+ |
+| P6-B04 | Dropping a *directory* onto the page keeps its hierarchy only where the browser exposes `webkitGetAsEntry`; the picker ("Upload folder") is the supported path and is built. Trash is rich now (Phase 10) | Low | 23 |
 | P6-B16 | Quota policy beyond originals (derivatives, trash) | Low | 22 |
 | P6-B17/B23 | Egress/CPU/memory instrumentation; no run above 1000 files; one-machine benchmark | Med | 23 |
-| P6-B18 | Direct upload slower than classic POST on one machine | Med | 10 / 23 |
+| P6-B18 | Direct upload slower than classic POST on one machine (unchanged by Phase 10) | Med | 23 |
 | P6-B29 | Existing photos keep legacy keys/`local` provider until `storage migrate` | Low | 23 |
 | P6-B10/B12/B13 | WebP/AVIF derivatives; provider composite checksums; fairness cap off by default | Low | later / 23 |
 | Phase-7 lint | 12 pre-existing ruff findings in Phase 6.x scripts/tests left alone | Low | any |
 
-## C. Closed in Phase 09
+## B2. New in Phase 10 (known limits)
+
+| ID | Item | Sev | Phase |
+|---|---|---|---|
+| P10-1 | A photo lives in **one** album/folder (move semantics, as before); there is no multi-album membership or "smart album" | Low | 11 |
+| P10-2 | Masonry layout is not virtualised (grid and list are); fine for a few thousand thumbnails, measure before 10,000+ | Low | 23 |
+| P10-3 | Album/folder name uniqueness is enforced by the application (under an advisory lock), not by a database unique index | Low | 23 |
+| P10-4 | The trash list and "Trash" count are for the workspace roles that may trash (owner, admin, photographer); collaborators and organisers get 403 and no count | Low | 11 |
+| P10-5 | Worker "alive" means a heartbeat within 45 s; there is one heartbeat table, not per-worker health or alerts | Low | 14 |
+| P10-6 | Bulk actions are capped at 2,000 photos per request (the portal says "Narrow the filters"); purge needs the exact count typed back | Low | 23 |
+| P10-7 | Tags are free text (<= 30 characters, 20 per photo) and are not shared with guests; suggestions are local templates, no AI | Low | 11 |
+| P10-8 | Classic (local-disk) uploads keep the folder hierarchy via the new `relative_path` field; older portal builds that omit it upload flat | Low | - |
+
+## C. Closed in Phase 10
+
+- Photo Drive, advanced upload with upload center, albums/folders with covers/counts/reorder, organisation (favourites, tags, filters, sorts, bulk actions with per-photo outcomes), viewer, processing center with worker heartbeat, richer trash, Groq budget corrections.
+- Migration **0008** applied to `afm` after a verified backup (see the Phase 10 report).
+
+## C-1. Closed in Phase 09
 
 - **P9-1** migration 0007 applied to `afm` after a verified backup (2026-12-15); API and worker restarted on Phase 9 code.
 - **P8-3** event assignment for collaborators and organisers: done and enforced server-side (see the Phase 09 report).

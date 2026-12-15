@@ -7,6 +7,9 @@ type Props = {
   open: boolean
   eventId: string
   count: number
+  /** replaces the default "Move N photos" (the same picker chooses an upload destination) */
+  title?: string
+  confirmLabel?: string
   busy?: boolean
   error?: string | null
   onClose: () => void
@@ -14,16 +17,16 @@ type Props = {
 }
 
 /** "Move to album / folder" for one photo or a selection. */
-export function MoveDialog({ open, eventId, count, busy, error, onClose, onMove }: Props) {
+export function MoveDialog({ open, eventId, count, title, confirmLabel, busy, error, onClose, onMove }: Props) {
   return (
-    <Dialog open={open} onClose={onClose} title={`Move ${count} photo${count === 1 ? '' : 's'}`} size="sm">
-      <MoveForm eventId={eventId} busy={busy} error={error} onClose={onClose} onMove={onMove} />
+    <Dialog open={open} onClose={onClose} title={title ?? `Move ${count} photo${count === 1 ? '' : 's'}`} size="sm">
+      <MoveForm eventId={eventId} confirmLabel={confirmLabel} busy={busy} error={error} onClose={onClose} onMove={onMove} />
     </Dialog>
   )
 }
 
 // mounted only while the dialog is open, so the selection always starts empty
-function MoveForm({ eventId, busy, error, onClose, onMove }: Pick<Props, 'eventId' | 'busy' | 'error' | 'onClose' | 'onMove'>) {
+function MoveForm({ eventId, confirmLabel = 'Move', busy, error, onClose, onMove }: Pick<Props, 'eventId' | 'confirmLabel' | 'busy' | 'error' | 'onClose' | 'onMove'>) {
   const albums = useAlbums(eventId)
   const [albumId, setAlbumId] = useState('')
   const [folderId, setFolderId] = useState('')
@@ -63,7 +66,7 @@ function MoveForm({ eventId, busy, error, onClose, onMove }: Pick<Props, 'eventI
           Cancel
         </Button>
         <Button loading={busy} onClick={() => onMove(albumId || null, folderId || null)}>
-          Move
+          {confirmLabel}
         </Button>
       </div>
     </div>

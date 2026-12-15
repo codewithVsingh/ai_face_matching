@@ -15,6 +15,7 @@ from app.api import (
     assets,
     auth,
     dashboard,
+    drive,
     event_exports,
     event_team,
     events,
@@ -86,6 +87,7 @@ app.include_router(event_team.router)
 app.include_router(dashboard.router)
 app.include_router(ai.router)
 app.include_router(albums.router)
+app.include_router(drive.router)
 app.include_router(assets.router)
 app.include_router(uploads.router)
 app.include_router(grants.router)

@@ -38,10 +38,18 @@ export type UploadItem = {
   /** folder path inside a folder import, e.g. "Day 1/Stage/IMG_1.jpg" */
   relativePath?: string
   /** what happens to the photo after the upload: pending → ready / failed (filled in by the panel) */
-  processing?: 'pending' | 'ready' | 'failed'
+  processing?: 'pending' | 'ready' | 'failed' | 'quarantined'
+  /** where the photo is going, as the person saw it when they added it ("Haldi / Stage") */
+  destination?: string
 }
 
 export type Target = { albumId?: string | null; folderId?: string | null }
+export type AddOptions = {
+  /** shown in the upload center next to every file */
+  label?: string
+  /** a folder pick whose top folder became the album: do not create it a second time as a folder */
+  stripRoot?: boolean
+}
 export type SendResult = { status: number; body: unknown }
 
 /** Extra context for senders that can use it (the direct uploader). Plain senders ignore it. */
@@ -161,6 +169,14 @@ export class UploadManager {
   }
 
   // ---- commands ----
+  /** The folder path a picked file had inside the chosen directory ("Day 1/Stage/a.jpg"), optionally without its top folder. */
+  private static pathOf(file: File, stripRoot?: boolean): string | undefined {
+    const raw = (file as File & { webkitRelativePath?: string }).webkitRelativePath || undefined
+    if (!raw || !stripRoot) return raw
+    const parts = raw.split('/')
+    return parts.length > 2 ? parts.slice(1).join('/') : parts.length === 2 ? parts[1] : raw
+  }
+
   /** Same file, same place: used to avoid a second row for a file that is already on its way. */
   private static identity(file: File, relativePath: string | undefined, target: Target) {
     return [file.name, file.size, file.lastModified, relativePath ?? '', target.albumId ?? '', target.folderId ?? ''].join('|')
@@ -171,7 +187,7 @@ export class UploadManager {
    * added a second time (two rows would share one server session, so cancelling one would cancel both);
    * the number skipped is returned so the page can say so. A finished or failed file can be added again.
    */
-  add(files: File[], target: Target = {}): { added: number; skipped: number } {
+  add(files: File[], target: Target = {}, opts: AddOptions = {}): { added: number; skipped: number } {
     let skipped = 0
     const inFlight = new Set(
       this.items
@@ -179,7 +195,7 @@ export class UploadManager {
         .map((i) => UploadManager.identity(i.file, i.relativePath, this.targets.get(i.id) ?? {})),
     )
     for (const file of files) {
-      const relPath = (file as File & { webkitRelativePath?: string }).webkitRelativePath || undefined
+      const relPath = UploadManager.pathOf(file, opts.stripRoot)
       const key = UploadManager.identity(file, relPath, target)
       if (inFlight.has(key)) {
         skipped++
@@ -189,7 +205,7 @@ export class UploadManager {
       const id = this.nextId++
       this.targets.set(id, { ...target })
       const problem = precheck(file)
-      const relativePath = (file as File & { webkitRelativePath?: string }).webkitRelativePath || undefined
+      const relativePath = relPath
       this.items.push({
         id,
         file,
@@ -201,6 +217,7 @@ export class UploadManager {
         error: problem ?? undefined,
         permanent: problem ? true : undefined,
         relativePath,
+        destination: opts.label,
       })
     }
     this.emit()
@@ -263,7 +280,7 @@ export class UploadManager {
   }
 
   /** The panel reports what happened to an uploaded photo afterwards. */
-  setProcessing(assetId: string, processing: 'pending' | 'ready' | 'failed') {
+  setProcessing(assetId: string, processing: 'pending' | 'ready' | 'failed' | 'quarantined') {
     const item = this.items.find((i) => i.assetId === assetId)
     if (item && item.processing !== processing) this.update(item.id, { processing })
   }
@@ -371,6 +388,7 @@ export function xhrSender(eventId: string): SendFn {
       form.append('file', file, file.name)
       if (target.albumId) form.append('album_id', target.albumId)
       if (target.albumId && target.folderId) form.append('folder_id', target.folderId)
+      if (target.albumId && ctx?.relativePath) form.append('relative_path', ctx.relativePath) // keeps the picked folder's sub-folders
       const xhr = new XMLHttpRequest()
       xhr.open('POST', `/api/events/${eventId}/assets`)
       xhr.setRequestHeader('Accept', 'application/json')

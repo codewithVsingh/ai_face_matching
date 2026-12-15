@@ -16,7 +16,8 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, text, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, sessionmaker
 
 from app import exports, imagepolicy, jobs, profiling, scanning, tombstones, uploads
@@ -41,6 +42,7 @@ from app.storage.base import StorageAdapter, canonical_key, object_key
 from app.storage.registry import StorageRegistry, resolve_obj
 
 log = logging.getLogger("afm.worker")
+HEARTBEAT_EVERY_SECONDS = 10  # the portal shows processing as unavailable when these stop
 SWEEP_EVERY_SECONDS = 600  # guest data retention
 CLEANUP_EVERY_SECONDS = 30  # stored-file deletion retries and expired downloads
 
@@ -495,6 +497,25 @@ def _with_db(fn, storage):
     return counts
 
 
+def _beat(worker_id: str, session_factory=None) -> None:
+    """Tell the portal this worker is alive (one row per worker; old rows from dead workers go)."""
+    from app.models import WorkerHeartbeat
+
+    with (session_factory or SessionLocal)() as db:
+        stmt = pg_insert(WorkerHeartbeat).values(worker_id=worker_id)
+        db.execute(
+            stmt.on_conflict_do_update(
+                index_elements=[WorkerHeartbeat.worker_id], set_={"seen_at": func.now()}
+            )
+        )
+        db.execute(
+            delete(WorkerHeartbeat).where(
+                WorkerHeartbeat.seen_at < func.now() - text("interval '1 day'")
+            )
+        )
+        db.commit()
+
+
 def _guarded(what: str, fn):
     """Run one piece of housekeeping; a failure is logged and never stops the worker."""
     try:
@@ -519,8 +540,11 @@ def main(argv: list[str] | None = None) -> int:
 
     log.info("worker %s started", worker_id)
     storage = pipeline.storage
-    last_sweep = last_cleanup = 0.0
+    last_sweep = last_cleanup = last_beat = 0.0
     while not stop["flag"]:
+        if time.monotonic() - last_beat >= HEARTBEAT_EVERY_SECONDS or not last_beat:
+            last_beat = time.monotonic()
+            _guarded("heartbeat", lambda: _beat(worker_id))
         if time.monotonic() - last_cleanup >= CLEANUP_EVERY_SECONDS:
             last_cleanup = time.monotonic()
             _guarded("file deletion retries", lambda: _with_db(tombstones.sweep, storage))

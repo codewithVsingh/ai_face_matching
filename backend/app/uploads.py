@@ -869,12 +869,20 @@ def _resolve_folder(db: Session, session: UploadSession) -> uuid.UUID | None:
         ):
             raise UploadError(404, "album_not_found", "Folder not found.")
         return session.folder_id
-    parent: Folder | None = db.get(Folder, session.folder_id) if session.folder_id else None
-    for name in session.folder_path.split("/"):
+    return ensure_folders(db, album, session.folder_id, session.folder_path.split("/"))
+
+
+def ensure_folders(
+    db: Session, album: Album, parent_id: uuid.UUID | None, names: list[str]
+) -> uuid.UUID | None:
+    """Find or create (once) a chain of folders under `parent_id` in `album`; returns the last one.
+    The caller holds the album row lock so two uploads cannot both create the same folder."""
+    parent: Folder | None = db.get(Folder, parent_id) if parent_id else None
+    for name in names:
         found = db.scalar(
             select(Folder).where(
                 Folder.album_id == album.id,
-                Folder.name == name,
+                func.lower(Folder.name) == name.lower(),
                 Folder.parent_id.is_(None) if parent is None else Folder.parent_id == parent.id,
             )
         )

@@ -2,6 +2,8 @@ import { Link, NavLink, Outlet, useParams } from 'react-router'
 import { Alert, Icon, PageSpinner, buttonClass } from '../../components/ui'
 import type { IconName } from '../../components/ui'
 import { StatusBadge } from '../../features/events/EventBits'
+import { UploadCenter } from '../../features/upload/UploadCenter'
+import { UploadProvider } from '../../features/upload/UploadContext'
 import { can, dateRange, eventTypeLabel } from '../../lib/events'
 import { cn, formatDate } from '../../lib/format'
 import { useEvent, useTrashCount } from './queries'
@@ -41,7 +43,7 @@ export default function EventLayout() {
   const items = ITEMS.filter((i) => !i.needs || can(ev, i.needs))
   const range = dateRange(ev, formatDate)
   return (
-    <>
+    <UploadProvider eventId={eventId}>
       <nav aria-label="Breadcrumb" className="event-breadcrumb mb-2 text-sm text-muted">
         <Link to="/app/events" className="hover:underline">
           Events
@@ -88,6 +90,7 @@ export default function EventLayout() {
           <Outlet context={{ event: ev }} />
         </div>
       </div>
-    </>
+      <UploadCenter />
+    </UploadProvider>
   )
 }

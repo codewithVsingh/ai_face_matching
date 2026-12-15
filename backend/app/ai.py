@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import uuid
 from collections.abc import Callable
@@ -60,6 +61,7 @@ class AiUnavailable(Exception):
 
 REASON_TEXT = {
     "not_configured": "AI assistance is not set up on this installation, so a ready-made template is shown.",
+    "budget_tokens": "The shared AI allowance for this minute or day is used up, so a ready-made template is shown.",
     "budget_app": "The shared AI allowance is used up for now, so a ready-made template is shown.",
     "budget_workspace": "This workspace has used today's AI allowance, so a ready-made template is shown.",
     "budget_user": "You are asking too quickly. A ready-made template is shown; try the AI again in a minute.",
@@ -118,8 +120,26 @@ def usage_today(db: Session, org_id: uuid.UUID) -> int:
     return _count(db, since, org_id=org_id)
 
 
-def _reserve(db: Session, org_id: uuid.UUID, user_id: uuid.UUID, tool: str) -> int:
+def _tokens(db: Session, since: datetime) -> int:
+    """Tokens spent or reserved since `since`. A reservation counts its estimate until it is settled."""
+    total = db.scalar(
+        select(func.coalesce(func.sum(AiUsage.prompt_tokens + AiUsage.completion_tokens), 0)).where(
+            AiUsage.created_at >= since
+        )
+    )
+    return int(total or 0)
+
+
+def estimate_prompt_tokens(messages: list[dict]) -> int:
+    """A deliberately high estimate (one token per three characters) so the budget errs on the safe side."""
+    return sum(len(str(m.get("content", ""))) for m in messages) // 3 + 16 * len(messages)
+
+
+def _reserve(
+    db: Session, org_id: uuid.UUID, user_id: uuid.UUID, tool: str, est_prompt: int = 0
+) -> int:
     s = get_settings()
+    est = est_prompt + s.ai_max_output_tokens  # the most this request can cost
     db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": _LOCK_KEY})
     now = datetime.now(UTC)
     minute, day = now - timedelta(minutes=1), now - timedelta(days=1)
@@ -138,13 +158,27 @@ def _reserve(db: Session, org_id: uuid.UUID, user_id: uuid.UUID, tool: str) -> i
     if _count(db, minute) >= s.ai_app_per_minute or _count(db, day) >= s.ai_app_per_day:
         db.rollback()
         raise AiUnavailable("budget_app")
+    if (
+        _tokens(db, minute) + est > s.ai_app_tokens_per_minute
+        or _tokens(db, day) + est > s.ai_app_tokens_per_day
+    ):
+        db.rollback()
+        raise AiUnavailable("budget_tokens")
     if _count(db, day, org_id=org_id) >= s.ai_org_per_day:
         db.rollback()
         raise AiUnavailable("budget_workspace")
     if _count(db, minute, user_id=user_id) >= s.ai_user_per_minute:
         db.rollback()
         raise AiUnavailable("budget_user")
-    row = AiUsage(org_id=org_id, user_id=user_id, tool=tool, model=s.ai_model, status="reserved")
+    row = AiUsage(
+        org_id=org_id,
+        user_id=user_id,
+        tool=tool,
+        model=s.ai_model,
+        status="reserved",
+        prompt_tokens=est_prompt,  # replaced by the provider's real numbers when the answer arrives
+        completion_tokens=s.ai_max_output_tokens,
+    )
     db.add(row)
     db.commit()  # releases the lock and makes the reservation visible to the next request
     return row.id
@@ -153,7 +187,11 @@ def _reserve(db: Session, org_id: uuid.UUID, user_id: uuid.UUID, tool: str) -> i
 def _finish(db: Session, row_id: int, status: str, prompt: int = 0, completion: int = 0) -> None:
     row = db.get(AiUsage, row_id)
     if row is not None:
-        row.status, row.prompt_tokens, row.completion_tokens = status, prompt, completion
+        row.status = status
+        if (
+            prompt or completion
+        ):  # no numbers from the provider: the reservation's estimate stays counted
+            row.prompt_tokens, row.completion_tokens = prompt, completion
         db.commit()
 
 
@@ -176,6 +214,9 @@ def post_chat(messages: list[dict], max_tokens: int) -> tuple[str, int, int]:
     """One chat completion. Returns (text, prompt_tokens, completion_tokens). Raises AiUnavailable.
     Replaced in tests: the suite never calls the provider."""
     s = get_settings()
+    if os.environ.get("PYTEST_CURRENT_TEST") and "groq.com" in s.ai_base_url:
+        # a second lock behind the test fixture: a test process can never reach the real provider
+        raise AiUnavailable("error")
     body = {
         "model": s.ai_model,
         "messages": messages,
@@ -229,7 +270,7 @@ def _ask(
     """One request. `check` turns the parsed JSON into the final value or raises AiUnavailable."""
     if not configured():
         raise AiUnavailable("not_configured")
-    row_id = _reserve(db, org_id, user_id, tool)
+    row_id = _reserve(db, org_id, user_id, tool, estimate_prompt_tokens(messages))
     try:
         content, p, c = _post(messages, get_settings().ai_max_output_tokens)
     except AiUnavailable as exc:

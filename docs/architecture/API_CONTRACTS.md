@@ -151,3 +151,21 @@ Collaborators and organisers see no event data until per-event assignment exists
 | `POST /api/ai/album-suggestions` `{event_type, style?}` | -> `{albums, source, notice}` |
 
 AI endpoints need an owner/admin/photographer, return text only, and fall back to a local template (with a notice) when the key is missing, a budget is used up, or the provider fails. Budgets (`AFM_AI_*`): 10/min and 300/day application-wide, 25/day per workspace, 4/min per user.
+
+## Phase 10 changes (Photo Drive)
+
+**`GET /api/events/{id}/assets`** now takes server-side filters and sort (all optional, combinable): `album_id`, `folder_id`, `include_subfolders`, `unfiled`, `status` (comma list; `processing` = uploaded + processing), `q` (file-name search), `favorite`, `hidden`, `tag`, `uploaded_from/to`, `captured_from/to`, `camera_make/model`, `image_format`, `recent_days`, `trash` (writers only, else 403), `sort` (`default` = shot time then upload time, `name`, `captured`, `size`, `uploaded`), `dir` (`asc`/`desc`), `limit` (<= 200) and `offset`. Each item adds `favorite`, `tags`, `deleted_at`, `album_title`, `folder_name`.
+**`PATCH /api/events/{id}/assets/{asset}`** also accepts `favorite` and `tags`.
+
+| Endpoint | Notes |
+|---|---|
+| `GET /api/events/{id}/drive/summary` | counts: all, ready, processing, failed, quarantined, hidden, favorites, recent, unfiled, trash (`null` for non-writers) and facets (formats, cameras, tags) |
+| `GET /api/events/{id}/drive/tree` | albums and folders with accurate counts (trashed photos excluded, folder counts include sub-folders), `cover_asset_id`, `cover_url`, `cover_is_custom` |
+| `GET /api/events/{id}/drive/tag-suggestions` | local templates by event type; no AI, no photo data |
+| `POST /api/events/{id}/assets/bulk` `{action, ids \| scope, ...}` | actions `move`, `hide`, `unhide`, `favorite`, `unfavorite`, `tag_add`, `tag_remove`, `trash`, `restore`, `purge`. Target is **either** `ids` **or** a `scope` (the same filters as the list). Cap 2,000 per request (422 "Narrow the filters"). Response `{action, matched, succeeded, failed[<=100 {id, reason}], failed_total}`: one transaction, per-photo outcomes, never crosses events. Organising actions need `assets.write` (collaborators allowed); `trash`/`restore` need a writer role; **`purge` is owner-only, only for photos already in the trash, and needs `confirm_count` equal to the number of targets**; purge also writes the deletion register |
+| `PATCH /api/events/{id}/albums/{album}` `{title?, cover_asset_id?}`, `PATCH .../folders/{folder}` (same) | cover must be a ready, non-deleted photo inside the collection (sub-folders included); `null` = automatic. Duplicate names answer 409 |
+| `POST /api/events/{id}/albums/order` `{ids}` | reorder albums |
+| `POST /api/events/{id}/assets` (classic upload) | new optional form field `relative_path` (needs `album_id`): the sub-folders of the path are found or created (case-insensitive), so a picked folder keeps its hierarchy also on local-disk storage; `../` paths answer 422 |
+| `GET /api/events/{id}/processing` | adds `worker {alive, last_seen_at}`, `active_uploads`, `oldest_queued_seconds`, `recent_failures` (10, with plain failure codes) |
+
+Groq budgets (Free-plan limits, all `AFM_AI_*` config): application 8 requests/min and 80/day, 6,000 tokens/min and 150,000 tokens/day; 10 requests/day per workspace; 2/min per user. Token use is estimated before the call (bounded prompt) and reserved atomically in the existing `ai_usage` ledger; over budget or provider trouble falls back to the local template with a notice.

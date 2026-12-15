@@ -28,7 +28,7 @@ from pydantic import BaseModel
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 
-from app import jobs, profiling, storageops, tombstones, usage
+from app import drive, jobs, profiling, storageops, tombstones, uploads, usage
 from app.audit import audit
 from app.config import get_settings
 from app.deps import (
@@ -99,6 +99,12 @@ class AssetOut(BaseModel):
     image_format: str | None = None
     camera_make: str | None = None
     camera_model: str | None = None
+    # Phase 10 (Photo Drive)
+    favorite: bool = False
+    tags: list[str] = []
+    deleted_at: datetime | None = None
+    album_title: str | None = None  # filled by the list; where a trashed photo came from
+    folder_name: str | None = None
 
 
 class AssetPage(BaseModel):
@@ -133,6 +139,9 @@ def _out(a: MediaAsset, duplicate: bool = False) -> AssetOut:
         image_format=a.image_format,
         camera_make=a.camera_make,
         camera_model=a.camera_model,
+        favorite=bool(a.favorite),
+        tags=list(a.tags or []),
+        deleted_at=a.deleted_at,
     )
 
 
@@ -192,9 +201,12 @@ def upload_asset(
     file: Annotated[UploadFile, File()],
     album_id: Annotated[uuid.UUID | None, Form()] = None,
     folder_id: Annotated[uuid.UUID | None, Form()] = None,
+    relative_path: Annotated[str | None, Form()] = None,
 ) -> AssetOut:
     with profiling.record("classic_upload"):
-        return _upload_asset(event_id, response, user, db, storage, file, album_id, folder_id)
+        return _upload_asset(
+            event_id, response, user, db, storage, file, album_id, folder_id, relative_path
+        )
 
 
 def _quota_shortfall(db: DbSession, org_id: uuid.UUID, size: int, *, lock: bool) -> int | None:
@@ -230,6 +242,7 @@ def _upload_asset(
     file: UploadFile,
     album_id: uuid.UUID | None,
     folder_id: uuid.UUID | None,
+    relative_path: str | None = None,
 ) -> AssetOut:
     lap = profiling.lap()
     enforce(db, "upload.classic", str(user.id))
@@ -252,6 +265,22 @@ def _upload_asset(
         select(Folder.id).where(Folder.id == folder_id, Folder.album_id == album_id)
     ):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Folder not found")
+    if relative_path:
+        # a picked folder keeps its sub-folders: same rules as the direct upload's relative_path
+        try:
+            names = uploads.normalize_relative_path(relative_path)
+            if names and not album_id:
+                raise HTTPException(
+                    status.HTTP_422_UNPROCESSABLE_CONTENT, "A folder path needs an album"
+                )
+            if names:
+                album = db.execute(
+                    select(Album).where(Album.id == album_id).with_for_update()
+                ).scalar_one()
+                folder_id = uploads.ensure_folders(db, album, folder_id, names)
+                db.commit()  # the folders must survive the rollback before the storage write
+        except uploads.UploadError as e:
+            raise HTTPException(e.status, e.message) from None
     lap = profiling.lap_to("authorize_event_db", lap)
 
     settings = get_settings()
@@ -393,31 +422,47 @@ def list_assets(
     event_id: uuid.UUID,
     user: CurrentUser,
     db: DbSession,
-    album_id: uuid.UUID | None = None,
-    folder_id: uuid.UUID | None = None,
-    asset_status: Annotated[str | None, Query(alias="status")] = None,
-    trash: Annotated[bool, Query()] = False,
+    scope: Annotated[drive.AssetScope, Query()],
+    sort: drive.Sort = "default",
+    direction: Annotated[drive.Direction, Query(alias="dir")] = "asc",
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> AssetPage:
+    """The Photo Drive listing: filtered, sorted and paged in the database."""
     event = load_event(db, user, event_id, need="assets.read")
-    where = [MediaAsset.event_id == event.id]
-    where.append(MediaAsset.deleted_at.is_not(None) if trash else MediaAsset.deleted_at.is_(None))
-    if album_id:
-        where.append(MediaAsset.album_id == album_id)
-    if folder_id:
-        where.append(MediaAsset.folder_id == folder_id)
-    if asset_status:
-        where.append(MediaAsset.status == asset_status)
+    if scope.trash and event_role(db, user, event) not in WRITE_ROLES:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Your role does not allow this.")
+    where = drive.where_for(db, event.id, scope)
     total = db.scalar(select(func.count()).select_from(MediaAsset).where(*where)) or 0
-    rows = db.scalars(
-        select(MediaAsset)
-        .where(*where)
-        .order_by(MediaAsset.captured_at.asc().nulls_last(), MediaAsset.created_at, MediaAsset.id)
-        .limit(limit)
-        .offset(offset)
+    rows = list(
+        db.scalars(
+            select(MediaAsset)
+            .where(*where)
+            .order_by(*drive.order_for(sort, direction))
+            .limit(limit)
+            .offset(offset)
+        )
     )
-    return AssetPage(total=total, items=[_out(a) for a in rows])
+    albums = {
+        r.id: r.title
+        for r in db.execute(select(Album.id, Album.title).where(Album.event_id == event.id))
+    }
+    fids = {a.folder_id for a in rows if a.folder_id}
+    folders = (
+        {
+            r.id: r.name
+            for r in db.execute(select(Folder.id, Folder.name).where(Folder.id.in_(fids)))
+        }
+        if fids
+        else {}
+    )
+    items = []
+    for a in rows:
+        o = _out(a)
+        o.album_title = albums.get(a.album_id) if a.album_id else None
+        o.folder_name = folders.get(a.folder_id) if a.folder_id else None
+        items.append(o)
+    return AssetPage(total=total, items=items)
 
 
 @router.get("/assets/{asset_id}", response_model=AssetOut)
@@ -433,6 +478,8 @@ class AssetPatch(BaseModel):
     folder_id: uuid.UUID | None = None
     # true = never keep face vectors for this photo (e.g. a bystander asked); false = allow again
     faces_excluded: bool | None = None
+    favorite: bool | None = None
+    tags: list[str] | None = None  # the complete tag list (replaces the old one)
 
 
 @router.patch("/assets/{asset_id}", response_model=AssetOut)
@@ -445,7 +492,14 @@ def patch_asset(
         raise HTTPException(
             status.HTTP_409_CONFLICT, "This photo is in the trash. Restore it first."
         )
-    sent = body.model_fields_set & {"hidden", "album_id", "folder_id", "faces_excluded"}
+    sent = body.model_fields_set & {
+        "hidden",
+        "album_id",
+        "folder_id",
+        "faces_excluded",
+        "favorite",
+        "tags",
+    }
     if not sent:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Nothing to change")
 
@@ -458,53 +512,157 @@ def patch_asset(
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "faces_excluded must be true or false"
         )
+    if "favorite" in sent and body.favorite is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "favorite must be true or false")
+    if "tags" in sent:
+        if body.tags is None:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "tags must be a list")
+        try:
+            tags = drive.clean_tags(body.tags)
+        except ValueError as e:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(e)) from None
+        if len(tags) > drive.MAX_TAGS:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, f"At most {drive.MAX_TAGS} tags per photo"
+            )
+        asset.tags = tags
+        audit(
+            db,
+            "asset.tag",
+            org_id=asset.org_id,
+            event_id=asset.event_id,
+            actor=user.id,
+            object_type="asset",
+            object_id=asset.id,
+        )
+    if "favorite" in sent:
+        asset.favorite = bool(body.favorite)
     if sent & {"album_id", "folder_id"}:
         album_id = body.album_id if "album_id" in sent else asset.album_id
         # changing the album without naming a folder drops the old folder (it belongs to the old album)
         folder_id = body.folder_id if "folder_id" in sent else None
-        if folder_id and not album_id:
-            raise HTTPException(
-                status.HTTP_422_UNPROCESSABLE_CONTENT, "folder_id requires album_id"
-            )
-        if album_id and not db.scalar(
-            select(Album.id).where(Album.id == album_id, Album.event_id == asset.event_id)
-        ):
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "Album not found")
-        if folder_id and not db.scalar(
-            select(Folder.id).where(Folder.id == folder_id, Folder.album_id == album_id)
-        ):
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "Folder not found")
-        asset.album_id, asset.folder_id = album_id, folder_id
-        audit(
-            db,
-            "asset.move",
-            org_id=asset.org_id,
-            event_id=asset.event_id,
-            actor=user.id,
-            object_type="asset",
-            object_id=asset.id,
-        )
+        try:
+            place_asset(db, asset, album_id, folder_id, user.id)
+        except LookupError as e:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, str(e)) from None
+        except ValueError as e:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(e)) from None
 
     if "hidden" in sent:
-        if body.hidden and asset.hidden_at is None:
-            asset.hidden_at = datetime.now(UTC)
-            db.execute(delete(GuestMatch).where(GuestMatch.asset_id == asset.id))
-        elif not body.hidden:
-            asset.hidden_at = None
-        audit(
-            db,
-            "asset.hide" if body.hidden else "asset.unhide",
-            org_id=asset.org_id,
-            event_id=asset.event_id,
-            actor=user.id,
-            object_type="asset",
-            object_id=asset.id,
-        )
+        set_hidden(db, asset, bool(body.hidden), user.id)
 
     if "faces_excluded" in sent:
         _set_faces_excluded(db, asset, bool(body.faces_excluded), user.id)
     db.commit()
     return _out(asset)
+
+
+def place_asset(
+    db, asset: MediaAsset, album_id: uuid.UUID | None, folder_id: uuid.UUID | None, actor: uuid.UUID
+) -> None:
+    """File a photo into an album (and folder) of ITS OWN event. Hidden photos stay hidden: moving
+    never changes who can see a photo. Raises LookupError (unknown target) / ValueError."""
+    if folder_id and not album_id:
+        raise ValueError("folder_id requires album_id")
+    if album_id and not db.scalar(
+        select(Album.id).where(Album.id == album_id, Album.event_id == asset.event_id)
+    ):
+        raise LookupError("Album not found")
+    if folder_id and not db.scalar(
+        select(Folder.id).where(Folder.id == folder_id, Folder.album_id == album_id)
+    ):
+        raise LookupError("Folder not found")
+    if (asset.album_id, asset.folder_id) == (album_id, folder_id):
+        return
+    asset.album_id, asset.folder_id = album_id, folder_id
+    audit(
+        db,
+        "asset.move",
+        org_id=asset.org_id,
+        event_id=asset.event_id,
+        actor=actor,
+        object_type="asset",
+        object_id=asset.id,
+    )
+
+
+def set_hidden(db, asset: MediaAsset, hidden: bool, actor: uuid.UUID) -> None:
+    if hidden and asset.hidden_at is None:
+        asset.hidden_at = datetime.now(UTC)
+        db.execute(delete(GuestMatch).where(GuestMatch.asset_id == asset.id))
+    elif not hidden:
+        asset.hidden_at = None
+        asset.hidden_by_trash = False
+    audit(
+        db,
+        "asset.hide" if hidden else "asset.unhide",
+        org_id=asset.org_id,
+        event_id=asset.event_id,
+        actor=actor,
+        object_type="asset",
+        object_id=asset.id,
+    )
+
+
+def trash_one(db, asset: MediaAsset, actor: uuid.UUID) -> bool:
+    """Move one (row-locked) photo to the trash. Returns False when it already was there."""
+    if asset.deleted_at is not None:
+        return False
+    now = datetime.now(UTC)
+    asset.deleted_at, asset.deleted_by = now, actor
+    if asset.hidden_at is None:
+        asset.hidden_at, asset.hidden_by_trash = now, True
+    db.execute(delete(GuestMatch).where(GuestMatch.asset_id == asset.id))
+    db.execute(delete(FaceEmbedding).where(FaceEmbedding.asset_id == asset.id))
+    asset.faces_detected = asset.faces_indexed = None
+    audit(
+        db,
+        "asset.trash",
+        org_id=asset.org_id,
+        event_id=asset.event_id,
+        actor=actor,
+        object_type="asset",
+        object_id=asset.id,
+    )
+    return True
+
+
+def restore_one(db, asset: MediaAsset, actor: uuid.UUID) -> bool:
+    """Bring one (row-locked) trashed photo back as it was. False when it was not in the trash."""
+    if asset.deleted_at is None:
+        return False
+    asset.deleted_at, asset.deleted_by = None, None
+    if asset.hidden_by_trash:
+        asset.hidden_at, asset.hidden_by_trash = None, False
+    event = db.get(Event, asset.event_id)
+    if asset.status in ("uploaded", "processing"):
+        # trashed before (or while) it was processed: the worker stood down, so queue it again
+        asset.status = "uploaded"
+        jobs.enqueue(
+            db,
+            jobs.PROCESS_ASSET,
+            asset,
+            f"{jobs.PROCESS_ASSET}:{asset.id}:restore:{time.time_ns()}",
+        )
+    elif (
+        asset.status == "ready"
+        and asset.faces_excluded_at is None
+        and event is not None
+        and event.face_search_enabled
+        and event.state == "active"
+    ):  # the face data was removed with the trash: rebuild it
+        key = jobs.index_faces_key(asset.id, DEFAULT_EMBEDDER.key, time.time_ns())
+        jobs.enqueue(db, jobs.INDEX_FACES, asset, key)
+    audit(
+        db,
+        "asset.restore",
+        org_id=asset.org_id,
+        event_id=asset.event_id,
+        actor=actor,
+        object_type="asset",
+        object_id=asset.id,
+    )
+    return True
 
 
 def _set_faces_excluded(db, asset: MediaAsset, excluded: bool, actor: uuid.UUID) -> None:
@@ -589,23 +747,7 @@ def trash_asset(asset_id: uuid.UUID, user: CurrentUser, db: DbSession) -> AssetO
     asset = db.execute(
         select(MediaAsset).where(MediaAsset.id == asset.id).with_for_update()
     ).scalar_one()
-    if asset.deleted_at is None:
-        now = datetime.now(UTC)
-        asset.deleted_at, asset.deleted_by = now, user.id
-        if asset.hidden_at is None:
-            asset.hidden_at, asset.hidden_by_trash = now, True
-        db.execute(delete(GuestMatch).where(GuestMatch.asset_id == asset.id))
-        db.execute(delete(FaceEmbedding).where(FaceEmbedding.asset_id == asset.id))
-        asset.faces_detected = asset.faces_indexed = None
-        audit(
-            db,
-            "asset.trash",
-            org_id=asset.org_id,
-            event_id=asset.event_id,
-            actor=user.id,
-            object_type="asset",
-            object_id=asset.id,
-        )
+    trash_one(db, asset, user.id)
     db.commit()
     return _out(asset)
 
@@ -617,38 +759,7 @@ def restore_asset(asset_id: uuid.UUID, user: CurrentUser, db: DbSession) -> Asse
     asset = db.execute(
         select(MediaAsset).where(MediaAsset.id == asset.id).with_for_update()
     ).scalar_one()
-    if asset.deleted_at is not None:
-        asset.deleted_at, asset.deleted_by = None, None
-        if asset.hidden_by_trash:
-            asset.hidden_at, asset.hidden_by_trash = None, False
-        event = db.get(Event, asset.event_id)
-        if asset.status in ("uploaded", "processing"):
-            # trashed before (or while) it was processed: the worker stood down, so queue it again
-            asset.status = "uploaded"
-            jobs.enqueue(
-                db,
-                jobs.PROCESS_ASSET,
-                asset,
-                f"{jobs.PROCESS_ASSET}:{asset.id}:restore:{time.time_ns()}",
-            )
-        elif (
-            asset.status == "ready"
-            and asset.faces_excluded_at is None
-            and event is not None
-            and event.face_search_enabled
-            and event.state == "active"
-        ):  # the face data was removed with the trash: rebuild it
-            key = jobs.index_faces_key(asset.id, DEFAULT_EMBEDDER.key, time.time_ns())
-            jobs.enqueue(db, jobs.INDEX_FACES, asset, key)
-        audit(
-            db,
-            "asset.restore",
-            org_id=asset.org_id,
-            event_id=asset.event_id,
-            actor=user.id,
-            object_type="asset",
-            object_id=asset.id,
-        )
+    restore_one(db, asset, user.id)
     db.commit()
     return _out(asset)
 

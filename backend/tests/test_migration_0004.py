@@ -218,8 +218,8 @@ def test_phase5_data_survives_upgrade_downgrade_and_reupgrade(mig):
 def _at_revision(cfg, engine, rev: str) -> None:
     """The module-scoped database may have been left at any revision by an earlier test."""
     now = _current(engine) if "alembic_version" in _tables(engine) else None
-    if now in ("0005", "0006", "0007") and rev == "0004":
-        command.downgrade(cfg, "0004")  # 0005-0007 only add tables and columns
+    if now in ("0005", "0006", "0007", "0008") and rev == "0004":
+        command.downgrade(cfg, "0004")  # 0005-0008 only add tables and columns
     else:
         command.upgrade(cfg, rev)
 
@@ -411,10 +411,47 @@ def test_0007_is_additive_keeps_existing_events_private_and_downgrades_cleanly(m
         assert row[9] == "active"
         # no live guest link was created: the existing private event stays private
         assert c.execute(text("SELECT count(*) FROM access_grant")).scalar_one() == 0
-    command.check(cfg)  # models and migrations agree
     command.downgrade(cfg, "0006")
     assert _current(engine) == "0006"
     assert {"event_assignment", "ai_usage"}.isdisjoint(_tables(engine))
     with engine.connect() as c:
         assert c.execute(text("SELECT count(*) FROM event WHERE name='Old Wedding'")).scalar_one() == 1
     command.upgrade(cfg, "head")
+    command.upgrade(cfg, "head")
+    command.check(cfg)  # models and migrations agree (0007 is no longer the head)
+
+
+def test_0008_is_additive_keeps_photos_and_albums_and_downgrades_cleanly(mig):
+    """Phase 10 migration: favorites, tags, album/folder covers, worker heartbeat."""
+    cfg, engine = mig
+    _at_revision(cfg, engine, "0004")
+    command.upgrade(cfg, "0007")
+    with engine.begin() as c:
+        c.execute(text("DELETE FROM organization WHERE name = 'Legacy10'"))
+        org = c.execute(
+            text("INSERT INTO organization (id, name) VALUES (gen_random_uuid(), 'Legacy10') RETURNING id")
+        ).scalar_one()
+        ev = c.execute(
+            text("INSERT INTO event (org_id, name) VALUES (:o, 'Old Event') RETURNING id"), {"o": org}
+        ).scalar_one()
+        c.execute(
+            text("INSERT INTO album (org_id, event_id, title, position) VALUES (:o, :e, 'Haldi', 1)"),
+            {"o": org, "e": ev},
+        )
+    before = _tables(engine)
+    command.upgrade(cfg, "0008")
+    assert _tables(engine) - before == {"worker_heartbeat"}
+    assert {"favorite", "tags"} <= _columns(engine, "media_asset")
+    assert "cover_asset_id" in _columns(engine, "album") | _columns(engine, "folder")
+    with engine.connect() as c:
+        assert c.execute(text("SELECT count(*) FROM album WHERE title='Haldi'")).scalar_one() == 1
+        assert c.execute(text("SELECT cover_asset_id FROM album WHERE title='Haldi'")).scalar_one() is None
+    command.check(cfg)  # models and migrations agree
+    command.downgrade(cfg, "0007")
+    assert _current(engine) == "0007"
+    assert "worker_heartbeat" not in _tables(engine)
+    assert not ({"favorite", "tags"} & _columns(engine, "media_asset"))
+    with engine.connect() as c:
+        assert c.execute(text("SELECT count(*) FROM album WHERE title='Haldi'")).scalar_one() == 1
+    command.upgrade(cfg, "head")
+    command.check(cfg)

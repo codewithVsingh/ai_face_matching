@@ -621,8 +621,8 @@ def test_u12_hostile_names_and_paths_are_neutralised(client, ev, db):
     assert done["filename"] == "passwd.jpg"
     key = db.execute(text("SELECT key FROM storage_object WHERE kind='original'")).scalar()
     assert "passwd" not in key
+    album = client.post(f"/api/events/{ev['id']}/albums", json={"title": "A"}).json()
     for bad in ("/abs/x.jpg", "C:/x/y.jpg", "../up/x.jpg"):
-        album = client.post(f"/api/events/{ev['id']}/albums", json={"title": "A"}).json()
         r = start(client, ev["id"], jpeg_bytes(29), album_id=album["id"], relative_path=bad)
         assert r.status_code == 422 and r.json()["detail"]["code"] == "invalid_path", bad
 

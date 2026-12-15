@@ -4,7 +4,7 @@ import logging
 import re
 import time
 import uuid
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -45,11 +45,14 @@ from app.models import (
     ProcessingJob,
     StorageObject,
     UploadSession,
+    WorkerHeartbeat,
 )
 from app.storage import get_storage
 from app.storage.base import StorageAdapter, StorageError, export_key
 from app.storage.registry import resolve
 from app.team import event_assign as team_assign
+
+WORKER_ALIVE_SECONDS = 45  # the worker writes a heartbeat every 10 s
 
 log = logging.getLogger("afm.events")
 
@@ -616,11 +619,54 @@ def processing_status(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> 
         )
         or 0
     )
+    now = datetime.now(UTC)
+    seen = db.scalar(select(func.max(WorkerHeartbeat.seen_at)))
+    oldest = db.scalar(
+        select(func.min(ProcessingJob.created_at)).where(
+            ProcessingJob.event_id == event.id, ProcessingJob.state == "queued"
+        )
+    )
+    failures = db.execute(
+        select(
+            MediaAsset.id, MediaAsset.original_filename, MediaAsset.failure_code, MediaAsset.status
+        )
+        .where(
+            MediaAsset.event_id == event.id,
+            MediaAsset.deleted_at.is_(None),
+            MediaAsset.status.in_(("failed", "quarantined")),
+        )
+        .order_by(MediaAsset.created_at.desc())
+        .limit(10)
+    ).all()
     return {
         "assets": assets,
         "jobs": job_states,
         "faces_indexed": faces,
         "face_search_enabled": event.face_search_enabled,
+        # Phase 10: is anything actually processing? (the worker is a separate program)
+        "worker": {
+            "alive": bool(seen and (now - seen).total_seconds() < WORKER_ALIVE_SECONDS),
+            "last_seen_at": seen,
+        },
+        "active_uploads": db.scalar(
+            select(func.count())
+            .select_from(UploadSession)
+            .where(
+                UploadSession.event_id == event.id,
+                UploadSession.state.in_(UPLOAD_ACTIVE_STATES),
+            )
+        )
+        or 0,
+        "oldest_queued_seconds": int((now - oldest).total_seconds()) if oldest else None,
+        "recent_failures": [
+            {
+                "id": r.id,
+                "filename": r.original_filename,
+                "failure_code": r.failure_code,
+                "status": r.status,
+            }
+            for r in failures
+        ],
     }
 
 

@@ -37,6 +37,10 @@ import type {
   WorkspacePatch,
   People,
   Processing,
+  DriveSummary,
+  DriveTree,
+  BulkAction,
+  BulkResult,
 } from './types'
 
 export const auth = {
@@ -100,29 +104,71 @@ export const albums = {
     api<Album>(`/api/events/${eventId}/albums`, { method: 'POST', json: { title } }),
   rename: (id: string, title: string) =>
     api<Album>(`/api/albums/${id}`, { method: 'PATCH', json: { title } }),
+  setCover: (id: string, coverAssetId: string | null) =>
+    api<Album>(`/api/albums/${id}`, { method: 'PATCH', json: { cover_asset_id: coverAssetId } }),
+  order: (eventId: string, ids: string[]) =>
+    api<Album[]>(`/api/events/${eventId}/albums/order`, { method: 'POST', json: { ids } }),
+  tree: (eventId: string) => api<DriveTree>(`/api/events/${eventId}/drive/tree`),
   remove: (id: string) => api(`/api/albums/${id}`, { method: 'DELETE' }),
   folders: (albumId: string) => api<Folder[]>(`/api/albums/${albumId}/folders`),
   createFolder: (albumId: string, name: string, parent_id: string | null) =>
     api<Folder>(`/api/albums/${albumId}/folders`, { method: 'POST', json: { name, parent_id } }),
-  patchFolder: (id: string, b: { name?: string; parent_id?: string | null }) =>
+  patchFolder: (id: string, b: { name?: string; parent_id?: string | null; cover_asset_id?: string | null }) =>
     api<Folder>(`/api/folders/${id}`, { method: 'PATCH', json: b }),
   removeFolder: (id: string) => api(`/api/folders/${id}`, { method: 'DELETE' }),
 }
 
-export type AssetFilter = { album_id?: string; folder_id?: string; status?: string; trash?: boolean }
+/** Everything the Photo Drive can narrow a listing by. The same object is sent as `scope` to a bulk action. */
+export type AssetFilter = {
+  album_id?: string
+  folder_id?: string
+  include_subfolders?: boolean
+  unfiled?: boolean
+  status?: string
+  q?: string
+  favorite?: boolean
+  hidden?: boolean
+  tag?: string
+  uploaded_from?: string
+  uploaded_to?: string
+  captured_from?: string
+  captured_to?: string
+  camera_make?: string
+  camera_model?: string
+  image_format?: string
+  recent_days?: number
+  trash?: boolean
+}
+export type AssetSort = { sort?: 'default' | 'name' | 'captured' | 'size' | 'uploaded'; dir?: 'asc' | 'desc' }
+
+export function filterParams(f: AssetFilter): URLSearchParams {
+  const q = new URLSearchParams()
+  for (const [k, v] of Object.entries(f)) {
+    if (v === undefined || v === null || v === '' || v === false) continue
+    q.set(k, String(v))
+  }
+  return q
+}
 
 export const assets = {
-  page: (eventId: string, f: AssetFilter, offset: number, limit = 100) => {
-    const q = new URLSearchParams({ limit: String(limit), offset: String(offset) })
-    if (f.album_id) q.set('album_id', f.album_id)
-    if (f.folder_id) q.set('folder_id', f.folder_id)
-    if (f.status) q.set('status', f.status)
-    if (f.trash) q.set('trash', 'true')
+  page: (eventId: string, f: AssetFilter, offset: number, limit = 100, s: AssetSort = {}) => {
+    const q = filterParams(f)
+    q.set('limit', String(limit))
+    q.set('offset', String(offset))
+    if (s.sort && s.sort !== 'default') q.set('sort', s.sort)
+    if (s.dir && s.sort && s.sort !== 'default') q.set('dir', s.dir)
     return api<AssetPage>(`/api/events/${eventId}/assets?${q}`)
   },
   patch: (
     id: string,
-    b: { hidden?: boolean; album_id?: string | null; folder_id?: string | null; faces_excluded?: boolean },
+    b: {
+      hidden?: boolean
+      album_id?: string | null
+      folder_id?: string | null
+      faces_excluded?: boolean
+      favorite?: boolean
+      tags?: string[]
+    },
   ) => api<Asset>(`/api/assets/${id}`, { method: 'PATCH', json: b }),
   /** PERMANENT deletion (workspace owners only). The portal reaches it only from the Trash screen. */
   remove: (id: string) => api(`/api/assets/${id}`, { method: 'DELETE' }),
@@ -243,4 +289,22 @@ export const accountSettings = {
   updatePreferences: (b: { notifications?: Record<string, boolean>; timezone?: string }) =>
     api<Preferences>('/api/account/preferences', { method: 'PATCH', json: b }),
   support: () => api<SupportInfo>('/api/support'),
+}
+
+export const drive = {
+  summary: (eventId: string) => api<DriveSummary>(`/api/events/${eventId}/drive/summary`),
+  tagSuggestions: (eventId: string) =>
+    api<{ suggestions: string[]; source: string }>(`/api/events/${eventId}/drive/tag-suggestions`),
+  /** One action over many photos: either the picked `ids` or everything matching `scope`. */
+  bulk: (
+    eventId: string,
+    b: {
+      action: BulkAction
+      ids?: string[]
+      scope?: AssetFilter
+      destination?: { album_id?: string | null; folder_id?: string | null }
+      tags?: string[]
+      confirm_count?: number
+    },
+  ) => api<BulkResult>(`/api/events/${eventId}/assets/bulk`, { method: 'POST', json: b }),
 }

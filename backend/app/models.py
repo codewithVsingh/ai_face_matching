@@ -20,7 +20,7 @@ from datetime import date, datetime
 import sqlalchemy as sa
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import CheckConstraint, ForeignKeyConstraint, Index, UniqueConstraint, text
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -292,6 +292,16 @@ class AiUsage(Base):
     )
 
 
+class WorkerHeartbeat(Base):
+    """The background worker writes a line here every few seconds, so the portal can say honestly when
+    nothing is processing photos."""
+
+    __tablename__ = "worker_heartbeat"
+    worker_id: Mapped[str] = mapped_column(sa.Text, primary_key=True)
+    started_at: Mapped[datetime] = created()
+    seen_at: Mapped[datetime] = created()
+
+
 class Album(Base):
     __tablename__ = "album"
     id: Mapped[uuid.UUID] = pk()
@@ -299,6 +309,11 @@ class Album(Base):
     event_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
     title: Mapped[str] = mapped_column(sa.Text)
     position: Mapped[int] = mapped_column(sa.Integer, server_default=text("0"))
+    cover_asset_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey(
+            "media_asset.id", ondelete="SET NULL", use_alter=True, name="fk_album_cover_asset"
+        )
+    )
     created_at: Mapped[datetime] = created()
     __table_args__ = (
         ForeignKeyConstraint(
@@ -320,6 +335,11 @@ class Folder(Base):
     parent_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid)
     name: Mapped[str] = mapped_column(sa.Text)
     depth: Mapped[int] = mapped_column(sa.Integer, server_default=text("1"))
+    cover_asset_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey(
+            "media_asset.id", ondelete="SET NULL", use_alter=True, name="fk_folder_cover_asset"
+        )
+    )
     created_at: Mapped[datetime] = created()
     __table_args__ = (
         ForeignKeyConstraint(
@@ -379,8 +399,12 @@ class MediaAsset(Base):
     failure_code: Mapped[str | None] = mapped_column(
         sa.Text
     )  # stable, safe code (see app.imagepolicy)
+    # Phase 10: the photographer's own favourite flag (not the guests' favourites) and descriptive tags
+    favorite: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("false"))
+    tags: Mapped[list[str]] = mapped_column(ARRAY(sa.Text), server_default=text("'{}'"))
     created_at: Mapped[datetime] = created()
     __table_args__ = (
+        Index("ix_media_asset_tags", "tags", postgresql_using="gin"),
         ForeignKeyConstraint(
             ["event_id", "org_id"], ["event.id", "event.org_id"], ondelete="CASCADE"
         ),

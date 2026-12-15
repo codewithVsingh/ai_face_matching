@@ -218,8 +218,30 @@ export type AiStatus = {
 export type AiDescription = { description: string; source: 'ai' | 'template'; notice: string | null }
 export type AiAlbums = { albums: string[]; source: 'ai' | 'template'; notice: string | null }
 
-export type Album = { id: string; event_id: string; title: string; position: number; asset_count: number }
-export type Folder = { id: string; album_id: string; parent_id: string | null; name: string; depth: number }
+export type Album = {
+  id: string
+  event_id: string
+  title: string
+  position: number
+  /** photos in the album, the trash not counted */
+  asset_count: number
+  cover_asset_id?: string | null
+  cover_url?: string | null
+  cover_is_custom?: boolean
+}
+export type Folder = {
+  id: string
+  album_id: string
+  parent_id: string | null
+  name: string
+  depth: number
+  /** photos in this folder and the folders inside it */
+  asset_count?: number
+  cover_asset_id?: string | null
+  cover_url?: string | null
+  cover_is_custom?: boolean
+}
+export type DriveTree = { albums: Album[]; folders: Folder[] }
 
 export type AssetStatus = 'uploaded' | 'processing' | 'ready' | 'quarantined' | 'failed'
 export type Asset = {
@@ -249,6 +271,14 @@ export type Asset = {
   /** true when the photo is in the trash */
   deleted?: boolean
   image_format?: string | null
+  camera_make?: string | null
+  camera_model?: string | null
+  favorite?: boolean
+  tags?: string[]
+  deleted_at?: string | null
+  /** where a photo lives (filled by the list) */
+  album_title?: string | null
+  folder_name?: string | null
 }
 /** An upload that has not finished yet (direct-to-storage session). Holds no file data or URLs. */
 export type UploadSessionInfo = {
@@ -266,6 +296,47 @@ export type Processing = {
   jobs: Record<string, number>
   faces_indexed: number
   face_search_enabled: boolean
+  /** Phase 10: is the background worker running? (older servers do not send this) */
+  worker?: { alive: boolean; last_seen_at: string | null }
+  active_uploads?: number
+  oldest_queued_seconds?: number | null
+  recent_failures?: { id: string; filename: string; failure_code: string | null; status: string }[]
+}
+
+export type DriveSummary = {
+  all: number
+  ready: number
+  processing: number
+  failed: number
+  quarantined: number
+  hidden: number
+  favorites: number
+  recent: number
+  unfiled: number
+  /** null when this person may not see the trash */
+  trash: number | null
+  formats: { name: string; count: number }[]
+  cameras: { make: string; model: string | null; count: number }[]
+  tags: { name: string; count: number }[]
+}
+
+export type BulkAction =
+  | 'move'
+  | 'hide'
+  | 'unhide'
+  | 'favorite'
+  | 'unfavorite'
+  | 'tag_add'
+  | 'tag_remove'
+  | 'trash'
+  | 'restore'
+  | 'purge'
+export type BulkResult = {
+  action: BulkAction
+  matched: number
+  succeeded: number
+  failed: { id: string; reason: string }[]
+  failed_total: number
 }
 
 export type Grant = {

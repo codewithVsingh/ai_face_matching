@@ -428,6 +428,7 @@ def test_contact_details_are_refused_before_anything_is_sent(client, groq):
 def test_real_http_errors_become_safe_reasons(monkeypatch):
     """The adapter itself (not the mock): 429, 500, timeout and broken JSON never leak or raise."""
     monkeypatch.setattr(get_settings(), "groq_api_key", FAKE_KEY)
+    monkeypatch.setattr(get_settings(), "ai_base_url", "http://ai.test/v1")  # never the real host
     original = httpx.Client
 
     def run(handler):
@@ -475,3 +476,31 @@ def test_ai_tools_need_a_writing_role(make_client, groq):
         assert c.post("/api/ai/album-suggestions", json={"event_type": "wedding"}, headers={H: org}).status_code == 403  # fmt: skip
     assert make_client().post("/api/ai/event-description", json={"event_type": "wedding"}).status_code == 401  # fmt: skip
     assert org_of(owner) == org
+
+
+def test_token_budget_is_checked_before_a_request_and_actual_usage_replaces_the_estimate(
+    client, groq, db, monkeypatch
+):
+    sent, _ = groq
+    register(client)
+    monkeypatch.setattr(
+        get_settings(), "ai_app_tokens_per_minute", 800
+    )  # below one worst-case request
+    r = client.post("/api/ai/event-description", json={"event_type": "wedding"}).json()
+    assert r["source"] == "template" and "allowance" in r["notice"] and sent == []
+    monkeypatch.setattr(get_settings(), "ai_app_tokens_per_minute", 6000)
+    assert client.post("/api/ai/event-description", json={"event_type": "wedding"}).json()["source"] == "ai"  # fmt: skip
+    # the reservation (estimate + max output) was replaced by the provider's real 40 + 20
+    assert db.execute(text("SELECT prompt_tokens + completion_tokens FROM ai_usage")).scalar_one() == 60  # fmt: skip
+
+
+def test_defaults_stay_below_the_free_plan_allowance_and_tests_cannot_reach_the_real_provider():
+    s = get_settings()
+    assert (s.ai_app_per_minute, s.ai_app_per_day) == (8, 80)
+    assert (s.ai_app_tokens_per_minute, s.ai_app_tokens_per_day) == (6000, 150_000)
+    assert (s.ai_org_per_day, s.ai_user_per_minute) == (10, 2)
+    with pytest.raises(AssertionError):
+        ai._post([], 10)  # the autouse guard
+    assert "groq.com" in s.ai_base_url
+    with pytest.raises(ai.AiUnavailable):
+        ai.post_chat([], 10)  # the second lock inside the adapter

@@ -113,3 +113,14 @@ Tested on a disposable database (`tests/test_migration_0004.py::test_0006_*`).
 | `ai_usage` (`id` identity, `org_id`, `user_id`, `tool`, `model`, `status`, `prompt_tokens`, `completion_tokens`, `created_at`; indexes on `created_at` and `(org_id, created_at)`) | request ledger of the optional AI tools for budgets. Holds counts and token totals only, never prompts or answers |
 
 Downgrade drops the three additions (Phase 9 data is lost; photos, albums and links are untouched). Tested: `tests/test_migration_0004.py::test_0007_*`.
+
+## Phase 10 changes (migration `0008`, additive; applied to `afm` on 2026-12-15 after a verified backup)
+
+| Table / column | Purpose |
+|---|---|
+| `media_asset` + `favorite` (bool, default false), `tags` (text[], default `{}`) and GIN index `ix_media_asset_tags` | favourites and tags (tags are lower-cased, <= 30 characters, <= 20 per photo, validated in the API) |
+| `album` + `cover_asset_id`, `folder` + `cover_asset_id` (nullable, FK to `media_asset`, ON DELETE SET NULL) | custom covers; null = automatic cover (the first ready photo of the collection) |
+| `worker_heartbeat` (`worker_id` pk, `started_at`, `seen_at`) | the worker writes a row every 10 s (rows older than a day are pruned); the Processing page and API report "worker running" when the newest `seen_at` is under 45 s old |
+
+No existing row changes: every photo keeps its album, folder, status and key. Downgrade drops the three additions (favourites, tags, custom covers and heartbeats are lost; photos, albums and folders are untouched). Tested: `tests/test_migration_0004.py::test_0008_*` (with data, plus the models-vs-migrations drift check).
+Album and folder names are unique per event (albums) and per parent folder (folders), case-insensitively, enforced in the API under an advisory lock (not a database index; backlog P10-3).
