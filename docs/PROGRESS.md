@@ -1,8 +1,7 @@
 # Progress: what has been built
 
 Status on 2026-12-14: **Phases 0-5 are done** and verified. Phases 6-7 and the open decisions are
-still to do (see the last section). *Update 2026-12-15: Phase 6 and the follow-up Phase 6.5 are implemented locally and waiting for
-your review - uncommitted; see "Phase 6" and "Phase 6.5" below.*
+still to do (see the last section). *Update 2026-12-15: Phase 6 and the follow-up Phase 6.5 are accepted, committed and pushed, and `afm` is migrated to 0004; see "Phase 6.5" below and `docs/phases/PHASE_06_5_FINAL_CHECKPOINT.md`.*
 
 Portal usability/account update (2026-12-14): refreshed login, workspace navigation, event screens,
 tabs and shared controls; added persisted profile/password settings, membership-scoped tracked
@@ -194,10 +193,9 @@ the open items are in `docs/phases/PHASE_06_*.md`; start with `PHASE_06_IMPLEMEN
 - **Not done**: live IDrive e2 / B2 certification, HEIC/RAW intake (refused with an honest message), a trash screen in the portal, tus (D5), signed-link
   revocation, real-device phone upload (D6). See `docs/phases/PHASE_06_PENDING_ITEMS.md`.
 
-## Phase 6.5 - local closure and readiness audit (implemented locally; WAITING FOR OWNER REVIEW)
+## Phase 6.5 - local closure and readiness audit (accepted by the owner; final checkpoint done)
 
-Status 2026-12-15: nothing committed, staged, pushed or deployed; no cloud contacted; the persistent `afm` database was **not** migrated
-(still revision 0003) and your running processes were not restarted. Start with `docs/phases/PHASE_06_5_IMPLEMENTATION_REPORT.md`.
+Status 2026-12-15 (end of day): the owner accepted Phase 6/6.5 with conditions. The work is committed and pushed (`17a66a9`, `b4486a8`, `454787e`, `61a0b59`); the persistent `afm` database was **migrated 0003 -> 0004** after a verified backup, and the local API and worker were started on the new code. No cloud was contacted. Start with `docs/phases/PHASE_06_5_FINAL_CHECKPOINT.md`, then `PHASE_06_5_IMPLEMENTATION_REPORT.md`.
 
 - **Safe deletion in the portal**: the Photos page now only moves photos to the trash; a **Trash** tab restores them or (owners only, by typing DELETE)
   erases them for good. The permanent-delete API is owner-only.

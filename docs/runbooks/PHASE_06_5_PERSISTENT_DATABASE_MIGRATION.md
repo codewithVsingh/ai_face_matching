@@ -1,7 +1,7 @@
 # Runbook: migrating the persistent development database (`afm`) from revision 0003 to 0004
 
-Status: **prepared and rehearsed on disposable databases; NOT executed.** Nothing in this runbook has
-been run against `afm`. Run it only after you have decided to (it needs your explicit go-ahead; the
+Status: **executed on `afm` on 2026-12-15 with the owner's approval (0003 -> 0004, see `PHASE_06_5_FINAL_CHECKPOINT.md`).** The text below is kept as the procedure; two Windows notes from the real run: with Git Bash set `MSYS_NO_PATHCONV=1` and pass `D:/...` (not `/d/...`) paths to `docker cp`.
+Originally: prepared and rehearsed on disposable databases. Run it only after you have decided to (it needs your explicit go-ahead; the
 API and worker you started on 2026-12-14 must be stopped by you, or by someone you ask).
 
 Written for: the project owner, working on Windows with PowerShell and Docker Desktop.
