@@ -1,6 +1,6 @@
 # Phase 10 - Smart Photo Drive and photographer platform integration: completion report
 
-Date: 2026-12-15. Local only: **nothing was committed, pushed, merged or deployed.** The Phase 10 work is **uncommitted** in the working tree on top of `cf2e9a9` (Phase 09, committed and pushed earlier on your instruction); this prompt did not authorise a commit.
+Date: 2026-12-15. Local only: **nothing was pushed, merged or deployed.** Phase 10 is committed locally as `2628f7c` (on your instruction, after this report was written) on top of `cf2e9a9` (Phase 09, pushed earlier).
 Backlog: `docs/roadmap/MASTER_PENDING_ITEMS.md` (Phase 10 limits are P10-1 to P10-8).
 
 ## Verdicts (given separately)
@@ -92,7 +92,7 @@ Backlog: `docs/roadmap/MASTER_PENDING_ITEMS.md` (Phase 10 limits are P10-1 to P1
 ## 10. State left running and reminders
 
 * Running, started by me: API on port 8000 and one worker, both on the final Phase 10 code. Your Vite on 5173 is untouched. My disposable API, worker, Vite and database were stopped and dropped.
-* **Decisions for you:** commit Phase 10 locally? (push only when you say); HEIC licence route (P6-B03); confirm the Groq Free plan and un-park the key (P9-2); delete `D:\tmp_p9_final.txt`; remove the synthetic smoke rows?
+* **Decisions for you:** push Phase 10 when you are ready (it is committed locally only); HEIC licence route (P6-B03); confirm the Groq Free plan and un-park the key (P9-2); delete `D:\tmp_p9_final.txt`; remove the synthetic smoke rows?
 * Still open from before: **D1** accuracy test, **D3** legal review of the consent text, **D5** tus, **D6** real-phone selfie, backup retention and register custody (D8-P7), **ClamAV** (P7-1).
 
 **STOP AFTER PHASE 10 - PROVIDE THE COMPLETION REPORT.**

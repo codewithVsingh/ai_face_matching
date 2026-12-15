@@ -1,4 +1,4 @@
-# Session handoff (updated 2026-12-15, end of Phase 10 build; Phase 10 is NOT committed yet)
+# Session handoff (updated 2026-12-15, end of Phase 10; committed locally as 2628f7c, NOT pushed)
 
 Read this first if you are a new assistant session (or person) picking the project up. It is the shortest accurate picture of where the work stands. Details live in the files it links to.
 
@@ -18,7 +18,7 @@ Learning/portfolio first, commercial later. Repo `D:\qa_learning\Event_Photo_Pla
 
 Phases 0-6.5 done earlier. **Phase 07** (security foundation, deletion/revocation register D8, PostgreSQL rate limits, malware-scan plumbing) and **Phase 08** (portal shell, accounts, workspaces, roles, team, invitations, onboarding, notifications, settings) are **committed and pushed**: `51ee93f` (Phase 7), `a71631f` (Phase 8).
 **Phase 09** (dashboard, event wizard/management, event control center, per-event assignment, optional Groq AI) is **committed and pushed** (`cf2e9a9`).
-**Phase 10** (Smart Photo Drive: library views, albums/folders with covers, advanced upload center, favourites/tags/filters/bulk actions, viewer, processing center with worker heartbeat, richer trash, Groq budget corrections) is built in the working tree but **uncommitted**; read `docs/phases/PHASE_10_COMPLETION_REPORT.md` first. Local dev database `afm` is at migration **0008** (head), applied on 2026-12-15 after a verified backup (`backups/afm_20261215-171527_rev0007.dump`). Reports: `docs/phases/PHASE_07_COMPLETION_REPORT.md`, `PHASE_08_...`, `PHASE_09_...`. Central backlog: `docs/roadmap/MASTER_PENDING_ITEMS.md` (update it every phase; do not create new pending-item documents). Open owner decisions: `docs/OPEN_DECISIONS.md`.
+**Phase 10** (Smart Photo Drive: library views, albums/folders with covers, advanced upload center, favourites/tags/filters/bulk actions, viewer, processing center with worker heartbeat, richer trash, Groq budget corrections) is **committed locally as `2628f7c` and not pushed** (push only when the owner says so); read `docs/phases/PHASE_10_COMPLETION_REPORT.md` first. Local dev database `afm` is at migration **0008** (head), applied on 2026-12-15 after a verified backup (`backups/afm_20261215-171527_rev0007.dump`). Reports: `docs/phases/PHASE_07_COMPLETION_REPORT.md`, `PHASE_08_...`, `PHASE_09_...`. Central backlog: `docs/roadmap/MASTER_PENDING_ITEMS.md` (update it every phase; do not create new pending-item documents). Open owner decisions: `docs/OPEN_DECISIONS.md`.
 **The owner's last instruction was: STOP AFTER PHASE 10. Wait for the owner's next prompt; do not start Phase 11.** Owner decisions blocking things: HEIC licence (P6-B03) and confirming the Groq Free plan (P9-2, the key is parked in `.env.local`).
 
 Roadmap (owner's revised plan): Milestone A = 08 accounts/shell, 09 dashboard/events (includes **event assignment for collaborators/organisers**, which Phase 08 deliberately lacks), 10 Smart Photo Drive; B = 11 guest portal, 12 AI delivery (+D1 accuracy test), 13 QR Studio, 14 guest accounts/notifications (e-mail/WhatsApp); C = 15 premium galleries, 16 proofing, 17 invitations/RSVP, 18 analytics; D = 19 CRM, 20 desktop uploader/culling, 21 portfolio, 22 billing/admin; E = 23 full certification and production; 24 marketing website last. Full text: `docs/roadmap/MASTER_IMPLEMENTATION_ROADMAP.md`.
@@ -71,5 +71,5 @@ The API and worker that were running at the end of the session were started by t
 ## 7. Suggested first moves for a new session
 
 1. Read this file, `docs/phases/PHASE_10_COMPLETION_REPORT.md` and `docs/roadmap/MASTER_PENDING_ITEMS.md`.
-2. `git status` and `git log --oneline -5` (expect HEAD `cf2e9a9`, or the Phase 10 commit if the owner has authorised one; otherwise the Phase 10 work is uncommitted in the tree).
-3. Do **not** start Phase 11 until the owner gives the Phase 11 prompt; when they do, apply section 3. Ask first whether to commit Phase 10 locally. Photo Drive code: `portal/src/features/drive/`, `portal/src/features/upload/`, `backend/app/drive.py`, `backend/app/api/drive.py`.
+2. `git status` and `git log --oneline -5` (expect HEAD `2628f7c` or a later docs commit, clean tree; origin/main is at `cf2e9a9` until the owner authorises a push).
+3. Do **not** start Phase 11 until the owner gives the Phase 11 prompt; when they do, apply section 3. Ask whether to push Phase 10. Photo Drive code: `portal/src/features/drive/`, `portal/src/features/upload/`, `backend/app/drive.py`, `backend/app/api/drive.py`.
