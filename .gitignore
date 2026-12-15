@@ -26,9 +26,15 @@ website/dist/
 models/*
 !models/.gitkeep
 !models/MODELS.md
-data/
-uploads/
-storage/
+# Anchored (Phase 6.5): an unanchored `data/` would also hide source folders such as tests/data/ or portal/src/data/.
+/data/
+/backend/data/
+# Anchored to the repository root: an unanchored `storage/` or `uploads/` would also hide the SOURCE
+# packages backend/app/storage/, backend/tests/storage/ and backend/tests/uploads/ from git.
+/uploads/
+/storage/
+/backend/uploads/
+/backend/storage/
 *.onnx
 *.npy
 
@@ -49,3 +55,6 @@ Thumbs.db
 # Old website research captures (screenshots, Lighthouse traces, competitor reference captures): kept on disk only, never committed
 docs/website-research/evidence/
 docs/website-research/WEBSITE_VISUAL_REVIEW.html
+
+# Local archive: bulky evidence (screenshots, per-run logs, owner UI captures) moved out of version control, kept on disk only
+/local-archive/
