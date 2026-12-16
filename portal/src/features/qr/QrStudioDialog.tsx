@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { EventItem, GrantCreated } from '../../api/types'
+import type { EventItem } from '../../api/types'
 import { Alert, Button, CheckField, Dialog, SelectField, TextAreaField, TextField, useToast } from '../../components/ui'
 import { formatDate } from '../../lib/format'
 import { useWorkspaceProfile } from '../../lib/workspace'
 import { canvasBlob, drawPoster, loadImage } from './drawPoster'
 import type { PosterAssets } from './drawPoster'
-import { SIZES, TEMPLATES, defaultHeadline, defaultSubline, safeAccent } from './layout'
+import { INVITATION_HEADLINE, INVITATION_SUBLINE, SIZES, TEMPLATES, defaultHeadline, defaultSubline, safeAccent } from './layout'
 import type { SizeKey, TemplateKey } from './layout'
 import { jpegToPdf } from './pdf'
 import { defaultMessage, fileStem, mailtoLink, whatsappLink } from './share'
@@ -18,32 +18,38 @@ const save = (blob: Blob, name: string) => {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000)
 }
 
+/** What the poster designer needs of a link: which one it is and where it opens. */
+export type QrLink = { id: string; path: string }
+export type QrPurpose = 'gallery' | 'invitation'
+
 /** Poster designer and share kit for one link. Everything happens in the browser: the link's secret
- * is never sent anywhere, and closing this window forgets it (it is shown once, by design). */
-export function QrStudioDialog({ created, event, onClose }: { created: GrantCreated | null; event: EventItem; onClose: () => void }) {
+ * is never sent anywhere, and closing this window forgets it (a gallery link is shown once, by design;
+ * an invitation link is always available to the studio). */
+export function QrStudioDialog({ created, event, onClose, purpose = 'gallery', message }: { created: QrLink | null; event: EventItem; onClose: () => void; purpose?: QrPurpose; message?: string }) {
   return (
-    <Dialog open={created !== null} onClose={onClose} title="QR code and poster" size="xl">
-      {created && <Studio key={created.id} created={created} event={event} />}
+    <Dialog open={created !== null} onClose={onClose} title={purpose === 'invitation' ? 'QR code and card for the invitation' : 'QR code and poster'} size="xl">
+      {created && <Studio key={created.id} created={created} event={event} purpose={purpose} startMessage={message} />}
     </Dialog>
   )
 }
 
-function Studio({ created, event }: { created: GrantCreated; event: EventItem }) {
+function Studio({ created, event, purpose, startMessage }: { created: QrLink; event: EventItem; purpose: QrPurpose; startMessage?: string }) {
+  const invitation = purpose === 'invitation'
   const toast = useToast()
   const profile = useWorkspaceProfile().data
   const canvas = useRef<HTMLCanvasElement>(null)
   const url = `${window.location.origin}${created.path}`
   const [template, setTemplate] = useState<TemplateKey>('photo')
   const [size, setSize] = useState<SizeKey>('a4')
-  const [headline, setHeadline] = useState(defaultHeadline())
-  const [subline, setSubline] = useState(defaultSubline(event.face_search_enabled))
+  const [headline, setHeadline] = useState(invitation ? INVITATION_HEADLINE : defaultHeadline())
+  const [subline, setSubline] = useState(invitation ? INVITATION_SUBLINE : defaultSubline(event.face_search_enabled))
   const [showPhoto, setShowPhoto] = useState(!!event.cover_url)
   const [showDate, setShowDate] = useState(!!event.event_date)
   const [showPlace, setShowPlace] = useState(!!event.location)
   const [showStudio, setShowStudio] = useState(true)
   const [picked, setPicked] = useState<string | null>(null) // a colour the user chose beats the studio colour
   const accent = picked ?? safeAccent(profile?.brand_color)
-  const [message, setMessage] = useState(() => defaultMessage(event.name, url))
+  const [message, setMessage] = useState(() => startMessage ?? defaultMessage(event.name, url))
   const [assets, setAssets] = useState<PosterAssets>({ photo: null, logo: null })
 
   useEffect(() => {
@@ -158,7 +164,11 @@ function Studio({ created, event }: { created: GrantCreated; event: EventItem })
 
         <div className="space-y-2 border-t border-line pt-4">
           <h3 className="font-semibold">Share the link</h3>
-          <Alert tone="warn">Anyone with this link or QR code can open the gallery. Send it only to the people it is for.</Alert>
+          <Alert tone="warn">
+            {invitation
+              ? 'Anyone with this link or QR code can read the invitation and reply to it. Send it only to the people it is for.'
+              : 'Anyone with this link or QR code can open the gallery. Send it only to the people it is for.'}
+          </Alert>
           <TextAreaField label="Message" rows={3} value={message} onChange={(e) => setMessage(e.target.value)} />
           <div className="flex flex-wrap gap-2">
             <Button size="sm" variant="secondary" onClick={() => void copy(url, 'Link copied.')}>
@@ -170,7 +180,7 @@ function Studio({ created, event }: { created: GrantCreated; event: EventItem })
             <a className="inline-flex min-h-9 items-center rounded-lg border border-line-strong px-3 text-sm font-medium hover:bg-paper" href={whatsappLink(message)} target="_blank" rel="noopener noreferrer">
               WhatsApp
             </a>
-            <a className="inline-flex min-h-9 items-center rounded-lg border border-line-strong px-3 text-sm font-medium hover:bg-paper" href={mailtoLink(event.name, message)}>
+            <a className="inline-flex min-h-9 items-center rounded-lg border border-line-strong px-3 text-sm font-medium hover:bg-paper" href={mailtoLink(event.name, message, invitation ? `Invitation: ${event.name}` : undefined)}>
               E-mail
             </a>
             {canShare && (

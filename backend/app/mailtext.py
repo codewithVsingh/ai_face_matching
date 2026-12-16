@@ -66,3 +66,38 @@ def guest_alert(event: str, studio: str, new_photos: int, return_url: str, unsub
         + SIGNATURE
     )
     return subject, body
+
+
+def rsvp_confirm(
+    title: str, when: str, answer: str, guests: int, invitation_url: str, confirm_url: str,
+    unsubscribe_url: str,
+):
+    """Sent to the address a guest typed with their RSVP. It changes nothing until they press the
+    link, so a stranger who typed someone else's address only causes this one mail."""
+    subject = f"Confirm your reply: {title}"
+    who = "" if guests <= 0 else f" for {guests} {'person' if guests == 1 else 'people'}"
+    body = (
+        f"Someone (hopefully you) replied \"{answer}\"{who} to the invitation to {title} "
+        f"({when}).\n\n"
+        "To get a confirmation and one reminder before the event at this address, open:\n"
+        f"{confirm_url}\n\n"
+        f"You can see or change your reply here:\n{invitation_url}\n\n"
+        "If this was not you, ignore this e-mail - nothing is sent and the address is "
+        "deleted automatically within two days.\n\n"
+        f"Stop e-mails and delete your address: {unsubscribe_url}" + SIGNATURE
+    )
+    return subject, body
+
+
+def rsvp_reminder(title: str, when: str, where: str, invitation_url: str, unsubscribe_url: str):
+    subject = f"Reminder: {title}"
+    lines = [f"A reminder about {title}.", f"When: {when}"]
+    if where:
+        lines.append(f"Where: {where}")
+    body = (
+        "\n".join(lines)
+        + f"\n\nSee the invitation, change your reply or add it to your calendar:\n{invitation_url}"
+        + f"\n\nStop these e-mails and delete your address:\n{unsubscribe_url}"
+        + SIGNATURE
+    )
+    return subject, body

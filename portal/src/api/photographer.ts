@@ -17,6 +17,11 @@ import type {
   UploadSessionInfo,
   Deletion,
   DownloadQuality,
+  InvitationContent,
+  InvitationSettingsInput,
+  InvitationState,
+  RsvpAnswer,
+  RsvpRepliesPage,
   AiAlbums,
   AiDescription,
   AiStatus,
@@ -447,4 +452,25 @@ export const proofings = {
   /** the address the browser opens to download the file (same site, signed in by the cookie) */
   exportUrl: (id: string, q: { format: ProofExportFormat; client: string; include: ProofExportInclude; ext?: boolean }) =>
     `/api/proofings/${id}/export?${proofings.exportQuery(q)}`,
+}
+
+/** Phase 17: the invitation and its RSVP replies, the studio's side. The CSV is a plain download built on request, never stored. */
+export const invitationApi = {
+  get: (eventId: string) => api<InvitationState>(`/api/events/${eventId}/invitation`),
+  saveDraft: (eventId: string, c: InvitationContent) => api<InvitationState>(`/api/events/${eventId}/invitation/draft`, { method: 'PUT', json: c }),
+  publish: (eventId: string) => api<InvitationState>(`/api/events/${eventId}/invitation/publish`, { method: 'POST' }),
+  unpublish: (eventId: string) => api<InvitationState>(`/api/events/${eventId}/invitation/unpublish`, { method: 'POST' }),
+  settings: (eventId: string, b: InvitationSettingsInput) => api<InvitationState>(`/api/events/${eventId}/invitation/settings`, { method: 'PATCH', json: b }),
+  replaceLink: (eventId: string) => api<InvitationState>(`/api/events/${eventId}/invitation/replace-link`, { method: 'POST' }),
+  replies: (eventId: string, q: { attending?: RsvpAnswer | ''; q?: string; offset?: number; limit?: number } = {}) => {
+    const p = new URLSearchParams({ offset: String(q.offset ?? 0), limit: String(q.limit ?? 100) })
+    if (q.attending) p.set('attending', q.attending)
+    if (q.q?.trim()) p.set('q', q.q.trim())
+    return api<RsvpRepliesPage>(`/api/events/${eventId}/invitation/replies?${p}`)
+  },
+  removeReply: (eventId: string, replyId: string) => api(`/api/events/${eventId}/invitation/replies/${replyId}`, { method: 'DELETE' }),
+  removeAllReplies: (eventId: string) => api(`/api/events/${eventId}/invitation/replies`, { method: 'DELETE' }),
+  remind: (eventId: string) => api<{ queued: number }>(`/api/events/${eventId}/invitation/remind`, { method: 'POST' }),
+  /** the address the browser opens to download the file (same site, signed in by the cookie) */
+  exportUrl: (eventId: string) => `/api/events/${eventId}/invitation/replies/export.csv`,
 }

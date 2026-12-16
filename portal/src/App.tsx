@@ -12,6 +12,8 @@ import EventDesign from './pages/app/EventDesign'
 import Galleries from './pages/app/Galleries'
 import EventGuestPreview from './pages/app/EventGuestPreview'
 import EventHighlights from './pages/app/EventHighlights'
+import EventInvitation from './pages/app/EventInvitation'
+import EventReplies from './pages/app/EventReplies'
 import EventLayout from './pages/app/EventLayout'
 import EventAIDelivery from './pages/app/EventAIDelivery'
 import EventPhotos from './pages/app/EventPhotos'
@@ -51,6 +53,8 @@ import GuestHelp from './pages/guest/GuestHelp'
 import GuestHighlights from './pages/guest/GuestHighlights'
 import GuestHome from './pages/guest/GuestHome'
 import GuestProofing from './pages/guest/GuestProofing'
+import InvitationPage from './pages/invite/InvitationPage'
+import { InviteMailConfirm, InviteMailUnsubscribe } from './pages/invite/MailConfirm'
 
 function NotFound() {
   return (
@@ -118,6 +122,8 @@ export function AppRoutes() {
           <Route path="collections" element={<EventCollections />} />
           <Route path="design" element={<EventDesign />} />
           <Route path="people" element={<EventAIDelivery />} />
+          <Route path="invitation" element={<EventInvitation />} />
+          <Route path="invitation/replies" element={<EventReplies />} />
           <Route path="sharing" element={<EventSharing />} />
           <Route path="proofing" element={<EventProofing />} />
           <Route path="proofing/:proofingId" element={<ProofingDetail />} />
@@ -130,6 +136,11 @@ export function AppRoutes() {
         </Route>
         <Route path="*" element={<Navigate to="/app" replace />} />
       </Route>
+
+      {/* invitations: /i/<secret> is the invitation link; the mail links are fixed paths that outrank it */}
+      <Route path="i/mail/confirm" element={<InviteMailConfirm />} />
+      <Route path="i/mail/unsubscribe" element={<InviteMailUnsubscribe />} />
+      <Route path="i/:token" element={<InvitationPage />} />
 
       {/* guests: /g/<secret> is what QR codes and shared links open */}
       <Route path="g/:token" element={<GuestEnter />} />

@@ -2,6 +2,7 @@
 @import './workspace.css';
 @import './shell.css';
 @import './guest.css';
+@import './invite.css';
 
 @theme {
   /* Same look as the marketing website (EventLens V4 design): Inter (self-hosted, @fontsource-variable/inter), else the system sans. */

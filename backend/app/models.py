@@ -1399,3 +1399,107 @@ class ProofSubmission(Base):
             name="resolution_valid",
         ),
     )
+
+
+# ---- Phase 17: digital invitations and RSVP -----------------------------------------------------
+RSVP_ANSWERS = ("yes", "maybe", "no")
+RSVP_EMAIL_STATES = ("none", "pending", "active")
+MAX_RSVP_NAME = 100
+MAX_RSVP_NOTE = 300
+MAX_RSVPS_PER_INVITATION = 2000
+
+
+class Invitation(Base):
+    """Phase 17: an event's digital invitation. One row per event. The invitation's own link is
+    *derived* (an HMAC of the event id and `link_version`, see `app.invitations`), so no secret is
+    stored and "Replace link" just raises `link_version`. Guests read only `published`, and only while
+    `live`; the RSVP rules (deadline, capacity, ...) are live columns that apply at once, while the
+    look and the texts go through draft -> publish like a gallery design (Phase 15)."""
+
+    __tablename__ = "invitation"
+    event_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid, primary_key=True)
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    draft: Mapped[dict | None] = mapped_column(JSONB)
+    published: Mapped[dict | None] = mapped_column(JSONB)
+    live: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("false"))
+    version: Mapped[int] = mapped_column(sa.Integer, server_default=text("0"))
+    link_version: Mapped[int] = mapped_column(sa.Integer, server_default=text("1"))
+    password_hash: Mapped[str | None] = mapped_column(sa.Text)
+    rsvp_enabled: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("true"))
+    rsvp_deadline_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    max_guests_per_reply: Mapped[int] = mapped_column(sa.Integer, server_default=text("4"))
+    capacity_total: Mapped[int | None] = mapped_column(sa.Integer)
+    remind_days_before: Mapped[int | None] = mapped_column(sa.Integer, server_default=text("2"))
+    last_manual_reminder_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    draft_updated_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    draft_updated_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("app_user.id", ondelete="SET NULL")
+    )
+    published_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    published_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("app_user.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = created()
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["event_id", "org_id"], ["event.id", "event.org_id"], ondelete="CASCADE"
+        ),
+        CheckConstraint("link_version >= 1", name="link_version_positive"),
+        CheckConstraint("max_guests_per_reply BETWEEN 1 AND 10", name="max_guests_range"),
+        CheckConstraint(
+            "capacity_total IS NULL OR capacity_total BETWEEN 1 AND 5000", name="capacity_range"
+        ),
+        CheckConstraint(
+            "remind_days_before IS NULL OR remind_days_before BETWEEN 0 AND 14",
+            name="remind_days_range",
+        ),
+        CheckConstraint("NOT live OR published IS NOT NULL", name="live_needs_published"),
+    )
+
+
+class RsvpResponse(Base):
+    """One guest's reply to an invitation. `guests` is the number of people the reply covers
+    (including the person replying); only `yes` replies count against the capacity. The e-mail
+    address is optional, used only for a confirmation and a reminder, and is deleted by the worker
+    14 days after the event (or when the guest unsubscribes or withdraws)."""
+
+    __tablename__ = "rsvp_response"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    event_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    name: Mapped[str] = mapped_column(sa.Text)
+    attending: Mapped[str] = mapped_column(sa.Text)
+    guests: Mapped[int] = mapped_column(sa.Integer)
+    note: Mapped[str | None] = mapped_column(sa.Text)
+    email: Mapped[str | None] = mapped_column(sa.Text)
+    email_state: Mapped[str] = mapped_column(sa.Text, server_default="none")
+    created_at: Mapped[datetime] = created()
+    updated_at: Mapped[datetime] = created()
+    email_requested_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    confirmed_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    reminded_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["event_id", "org_id"], ["event.id", "event.org_id"], ondelete="CASCADE"
+        ),
+        ForeignKeyConstraint(["event_id"], ["invitation.event_id"], ondelete="CASCADE"),
+        CheckConstraint(
+            f"length(trim(name)) BETWEEN 1 AND {MAX_RSVP_NAME}", name="name_length"
+        ),
+        CheckConstraint(_in("attending", RSVP_ANSWERS), name="attending_valid"),
+        CheckConstraint(
+            "(attending = 'no' AND guests = 0) OR (attending <> 'no' AND guests BETWEEN 1 AND 10)",
+            name="guests_match_answer",
+        ),
+        CheckConstraint(
+            f"note IS NULL OR length(note) BETWEEN 1 AND {MAX_RSVP_NOTE}", name="note_length"
+        ),
+        CheckConstraint(_in("email_state", RSVP_EMAIL_STATES), name="email_state_valid"),
+        CheckConstraint("(email IS NULL) = (email_state = 'none')", name="email_matches_state"),
+        Index("ix_rsvp_response_event_id_created_at", "event_id", "created_at"),
+        Index(
+            "ix_rsvp_response_email_state",
+            "email_state",
+            postgresql_where=text("email_state <> 'none'"),
+        ),
+    )

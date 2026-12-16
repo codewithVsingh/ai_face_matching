@@ -25,6 +25,20 @@ PUBLIC_STAFF = {
     ("GET", "/api/invitations/{token}"),  # public on purpose: the secret token is the credential
     ("POST", "/api/auth/logout"),  # always succeeds: ends the presented session, if any
     ("GET", "/healthz"),
+    # Phase 17: an invitation page is public on purpose. The derived link token in the path is the
+    # credential (unknown, forged, replaced and switched-off links all answer the same 404), a reply is
+    # changed only with its own edit token, and the e-mail links each carry a signed token.
+    ("POST", "/api/invite/mail/confirm"),
+    ("POST", "/api/invite/mail/unsubscribe"),
+    ("POST", "/api/invite/mail/one-click"),
+    ("GET", "/api/invite/{token}"),
+    ("POST", "/api/invite/{token}/unlock"),
+    ("GET", "/api/invite/{token}/photo/{asset_id}"),
+    ("GET", "/api/invite/{token}/calendar.ics"),
+    ("POST", "/api/invite/{token}/rsvp"),
+    ("GET", "/api/invite/{token}/reply"),
+    ("PUT", "/api/invite/{token}/reply"),
+    ("DELETE", "/api/invite/{token}/reply"),
 }
 PUBLIC_GUEST = {
     ("POST", "/api/guest/enter"),

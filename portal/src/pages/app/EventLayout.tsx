@@ -13,6 +13,7 @@ type Item = { to: string; label: string; icon: IconName; needs?: string; end?: b
 /** The event control center: one workspace per event. What shows follows what the server lets this person do. */
 const ITEMS: Item[] = [
   { to: '', label: 'Overview', icon: 'home', end: true },
+  { to: 'invitation', label: 'Invitation', icon: 'mail', needs: 'invitation.view' },
   { to: 'photos', label: 'Photo Drive', icon: 'photo', needs: 'assets.read' },
   { to: 'processing', label: 'Processing', icon: 'activity', needs: 'assets.read' },
   { to: 'people', label: 'AI Delivery', icon: 'user', needs: 'people.manage' },
@@ -49,7 +50,8 @@ export default function EventLayout() {
   const ev = event.data
   const gallery = ev.kind === 'gallery'
   // a standalone gallery has no face matching, so no AI Delivery
-  const items = ITEMS.filter((i) => (!i.needs || can(ev, i.needs)) && !(gallery && i.to === 'people'))
+  // an invitation is for an event, so a standalone gallery has no Invitation tab
+  const items = ITEMS.filter((i) => (!i.needs || can(ev, i.needs)) && !(gallery && (i.to === 'people' || i.to === 'invitation')))
   const range = dateRange(ev, formatDate)
   return (
     <UploadProvider eventId={eventId}>

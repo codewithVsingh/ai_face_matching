@@ -174,3 +174,16 @@ Four new tables; nothing existing is renamed, removed or changed (`access_grant`
 What is deliberately **not** stored: no e-mail is ever sent to `proof_client.email`, no selfie or face data is involved, and the export files are built when downloaded and never stored.
 
 Downgrade drops the four tables (proofings, clients, selections and submissions are lost; photos, events and links are untouched, a client link simply becomes an ordinary link).
+
+## Phase 17 changes (migration `0013`, additive; applied to `afm` on 2026-12-16 after a verified backup)
+
+Two new tables; nothing existing is renamed, removed or changed. Tested in `tests/test_migration_0013.py` (up from 0012, down, up again, models == migrations) on a disposable database; the backup of `afm` (`afm_20261216-051819_rev0012_pre0013.dump`) was restored into a scratch database first and the migration proven there (43 to 45 tables, no existing row count changed) before it was applied (43 to 45 tables, no row count changed).
+
+| Table | Purpose and key points |
+|---|---|
+| `invitation` (new) | one per event, primary key `event_id`, composite foreign key to `event(id, org_id)` with cascade. `draft` and `published` (`jsonb`, the validated `InvitationContent`), `live`, `version`, `link_version` (>= 1; **the link is derived from it and the event id, never stored**), `password_hash`, the **live RSVP rules** `rsvp_enabled`, `rsvp_deadline_at`, `max_guests_per_reply` (1 to 10), `capacity_total` (null or 1 to 5000), `remind_days_before` (null or 0 to 14), `last_manual_reminder_at`, draft / publish audit columns. Check `live_needs_published` (`NOT live OR published IS NOT NULL`). |
+| `rsvp_response` (new) | one reply: `id`, `org_id`, `event_id` (foreign key to the event and to `invitation`, cascade), `name` (1 to 100), `attending` (`yes`, `maybe`, `no`), `guests` (yes / maybe 1 to 10, no 0), `note` (<= 300), `email` (null unless the guest opted in), `email_state` (`none`, `pending`, `active`; check `email_matches_state`: an address exists exactly when the state is not `none`), `created_at`, `updated_at`, `email_requested_at`, `confirmed_at`, `reminded_at`. Index `(event_id, created_at)`. At most 2,000 replies per invitation (checked in code under a row lock on the invitation). |
+
+What is deliberately **not** stored: the invitation link or any token (derived on demand), the password in the clear, any selfie or face data; the CSV is built when downloaded and never stored; a guest's e-mail address is removed on unsubscribe, withdraw, 48 hours if unconfirmed, 14 days after the event and on archive. The e-mail body of a queued message is wiped once sent (Phase 14 behaviour).
+
+Downgrade drops the two tables (invitations and replies are lost; events, photos and links are untouched).

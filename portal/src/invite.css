@@ -1,0 +1,493 @@
+/* Phase 17: the invitation page. Every colour comes from the CSS variables that `invitationStyle()` sets on
+   `.iv-root` (one palette per template, light and dark); nothing here hard-codes a theme colour except white
+   text on the photo overlay and on the accent button, both of which are checked for contrast in the tests. */
+
+.iv-root {
+  --iv-radius: 1rem;
+  background: var(--iv-paper);
+  color: var(--iv-ink);
+  font-family: var(--font-sans);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.iv-page {
+  min-height: 100dvh;
+}
+.iv-centered {
+  display: grid;
+  place-items: center;
+  padding: 1.5rem 1rem;
+}
+.iv-narrow {
+  width: min(100%, 26rem);
+}
+.iv-root h1,
+.iv-root h2,
+.iv-root h3 {
+  font-family: var(--iv-heading);
+  line-height: 1.15;
+  margin: 0;
+}
+.iv-root a:focus-visible,
+.iv-root button:focus-visible,
+.iv-root input:focus-visible,
+.iv-root textarea:focus-visible,
+.iv-root .iv-choice:has(input:focus-visible) {
+  outline: 3px solid var(--iv-accent);
+  outline-offset: 2px;
+}
+.iv-root p {
+  margin: 0;
+}
+
+/* ---- hero ---- */
+.iv-hero {
+  position: relative;
+  isolation: isolate;
+}
+.iv-hero-text {
+  display: grid;
+  gap: 0.6rem;
+  padding: clamp(1.5rem, 5vw, 3rem) clamp(1.25rem, 5vw, 3rem);
+  max-width: 48rem;
+}
+.iv-eyebrow {
+  font-size: 0.8125rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  font-weight: 600;
+}
+.iv-title {
+  font-size: clamp(2.25rem, 8vw, 4.25rem);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  overflow-wrap: break-word;
+}
+.iv-root[data-template='conference'] .iv-title,
+.iv-root[data-template='conference'] .iv-h2 {
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+.iv-tagline {
+  font-size: clamp(1.05rem, 3vw, 1.35rem);
+  opacity: 0.95;
+}
+.iv-hosts {
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+/* full: the cover photo behind the title; white text on a dark gradient */
+.iv-hero-full {
+  display: flex;
+  align-items: flex-end;
+  min-height: clamp(22rem, 68dvh, 38rem);
+  background: var(--iv-accent-strong);
+  color: #fff;
+}
+.iv-hero-full .iv-cover {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+}
+.iv-hero-full .iv-cover img,
+.iv-hero-split .iv-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.iv-hero-full:not(.iv-nophoto)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(to top, rgb(0 0 0 / 0.82), rgb(0 0 0 / 0.5) 50%, rgb(0 0 0 / 0.28));
+}
+.iv-hero-full .iv-hero-text {
+  width: 100%;
+  margin: 0 auto;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.35);
+}
+.iv-hero-full.iv-nophoto .iv-hero-text {
+  text-shadow: none;
+}
+
+/* split: the title beside the photo (stacked on a phone, photo first) */
+.iv-hero-split {
+  display: grid;
+  background: var(--iv-soft);
+}
+.iv-hero-split .iv-cover {
+  min-height: 16rem;
+  max-height: 24rem;
+  overflow: hidden;
+}
+.iv-hero-split .iv-hero-text {
+  align-content: center;
+}
+@media (min-width: 48rem) {
+  .iv-hero-split {
+    grid-template-columns: 1fr 1fr;
+    min-height: 30rem;
+  }
+  .iv-hero-split .iv-cover {
+    order: 2;
+    max-height: none;
+  }
+  .iv-hero-split.iv-nophoto {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* minimal: only the title */
+.iv-hero-minimal {
+  background: var(--iv-soft);
+  text-align: center;
+}
+.iv-hero-minimal .iv-hero-text {
+  margin: 0 auto;
+  padding-block: clamp(3rem, 12vw, 6rem);
+}
+
+/* ---- body ---- */
+.iv-body {
+  display: grid;
+  gap: 1.5rem;
+  width: min(100%, 44rem);
+  margin: 0 auto;
+  padding: 1.5rem 1rem 2rem;
+}
+.iv-card {
+  background: var(--iv-surface);
+  border: 1px solid var(--iv-line);
+  border-radius: var(--iv-radius);
+  padding: 1.25rem;
+  display: grid;
+  gap: 0.85rem;
+}
+.iv-when {
+  box-shadow: 0 8px 28px -14px rgb(0 0 0 / 0.3);
+}
+.iv-when-row {
+  display: flex;
+  gap: 0.85rem;
+  align-items: flex-start;
+}
+.iv-icon {
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin-top: 0.15rem;
+  color: var(--iv-accent);
+}
+.iv-label {
+  font-size: 0.75rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--iv-muted);
+  font-weight: 600;
+}
+.iv-strong {
+  font-weight: 600;
+}
+.iv-note {
+  color: var(--iv-muted);
+  font-size: 0.875rem;
+}
+.iv-address {
+  white-space: pre-line;
+}
+.iv-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--iv-ink);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.iv-message {
+  display: grid;
+  gap: 0.85rem;
+  font-size: 1.0625rem;
+}
+.iv-h2 {
+  font-size: 1.5rem;
+  font-weight: 600;
+  color: var(--iv-ink);
+}
+.iv-block {
+  display: grid;
+  gap: 0.85rem;
+}
+.iv-soft {
+  background: var(--iv-soft);
+  border-radius: var(--iv-radius);
+  padding: 1.25rem;
+}
+.iv-schedule {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0;
+  border-left: 2px solid var(--iv-accent);
+}
+.iv-schedule li {
+  display: grid;
+  grid-template-columns: 6.5rem 1fr;
+  gap: 0.75rem;
+  padding: 0.55rem 0 0.55rem 1rem;
+}
+.iv-when-time {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  display: grid;
+}
+.iv-when-day {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--iv-muted);
+}
+.iv-details {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+}
+.iv-details dt {
+  font-size: 0.75rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--iv-muted);
+  font-weight: 600;
+}
+.iv-details dd {
+  margin: 0.1rem 0 0;
+}
+.iv-photos {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0.5rem;
+}
+@media (min-width: 40rem) {
+  .iv-photos {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+.iv-photos li {
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 0.6rem;
+  background: var(--iv-soft);
+}
+.iv-photos img,
+.iv-img-wait {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.iv-contact {
+  text-align: center;
+  color: var(--iv-muted);
+  font-size: 0.9375rem;
+}
+.iv-foot {
+  padding: 1.25rem 1rem 2rem;
+  text-align: center;
+  font-size: 0.8125rem;
+  color: var(--iv-muted);
+}
+.iv-foot-note {
+  text-align: center;
+}
+
+/* ---- buttons ---- */
+.iv-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 1.4rem;
+  border-radius: 999px;
+  border: 2px solid var(--iv-accent);
+  background: var(--iv-accent);
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.iv-btn:hover:not(:disabled) {
+  background: var(--iv-accent-strong);
+  border-color: var(--iv-accent-strong);
+}
+.iv-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.iv-btn-ghost {
+  background: transparent;
+  color: var(--iv-ink);
+  border-color: var(--iv-muted);
+}
+.iv-btn-ghost:hover:not(:disabled) {
+  background: var(--iv-soft);
+  border-color: var(--iv-ink);
+}
+.iv-btn-danger {
+  background: #9b1c1c;
+  border-color: #9b1c1c;
+}
+.iv-btn-danger:hover:not(:disabled) {
+  background: #7f1414;
+  border-color: #7f1414;
+}
+.iv-btn-small {
+  min-height: 44px;
+  padding: 0 1rem;
+  margin-top: 0.35rem;
+  font-size: 0.9375rem;
+}
+.iv-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+/* ---- the reply form ---- */
+.iv-form {
+  display: grid;
+  gap: 1rem;
+}
+.iv-field-label {
+  display: block;
+  font-weight: 600;
+  font-size: 0.9375rem;
+  margin-bottom: 0.35rem;
+  padding: 0;
+}
+.iv-input {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 0.55rem 0.8rem;
+  border: 1px solid var(--iv-muted);
+  border-radius: 0.65rem;
+  background: var(--iv-surface);
+  color: var(--iv-ink);
+  font: inherit;
+}
+.iv-textarea {
+  resize: vertical;
+}
+.iv-choices {
+  display: grid;
+  gap: 0.5rem;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.iv-choice {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 0.5rem 1rem;
+  border: 2px solid var(--iv-line);
+  border-radius: 0.8rem;
+  background: var(--iv-surface);
+  cursor: pointer;
+  font-weight: 600;
+}
+.iv-choice:has(input:checked) {
+  border-color: var(--iv-accent);
+  background: var(--iv-soft);
+}
+.iv-choice:has(input:checked)::before {
+  content: '✓';
+  margin-right: 0.6rem;
+  color: var(--iv-accent);
+  font-weight: 700;
+}
+.iv-stepper {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.iv-step {
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  border: 2px solid var(--iv-accent);
+  background: var(--iv-surface);
+  color: var(--iv-ink);
+  font: inherit;
+  font-size: 1.4rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.iv-step:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.iv-count {
+  min-width: 2rem;
+  text-align: center;
+  font-size: 1.35rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.iv-mail {
+  display: grid;
+  gap: 0.6rem;
+}
+.iv-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  min-height: 44px;
+  padding: 0.4rem 0;
+  cursor: pointer;
+}
+.iv-check input {
+  width: 1.25rem;
+  height: 1.25rem;
+  margin-top: 0.2rem;
+  flex: none;
+  accent-color: var(--iv-accent);
+}
+.iv-error {
+  color: #9b1c1c;
+  font-weight: 600;
+}
+.iv-root[data-mode='dark'] .iv-error {
+  color: #ffb4b4;
+}
+.iv-notice {
+  padding: 0.7rem 0.9rem;
+  border-radius: 0.65rem;
+  background: var(--iv-soft);
+  font-size: 0.9375rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .iv-btn,
+  .iv-choice,
+  .iv-step {
+    transition:
+      background-color 0.15s ease,
+      border-color 0.15s ease;
+  }
+}
+
+/* the editor's phone-sized preview: the same page, scaled */
+.iv-preview-frame {
+  border: 1px solid var(--color-line);
+  border-radius: 0.9rem;
+  overflow: hidden;
+  background: var(--color-surface);
+}

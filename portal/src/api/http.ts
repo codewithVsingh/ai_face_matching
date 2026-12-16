@@ -52,7 +52,7 @@ type Options = {
 
 export async function api<T = void>(path: string, opts: Options = {}): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json', ...opts.headers }
-  if (activeWorkspaceId && path.startsWith('/api/') && !path.startsWith('/api/guest')) headers['X-Workspace-Id'] = activeWorkspaceId
+  if (activeWorkspaceId && path.startsWith('/api/') && !path.startsWith('/api/guest') && !path.startsWith('/api/invite')) headers['X-Workspace-Id'] = activeWorkspaceId
   let body = opts.body
   if (opts.json !== undefined) {
     headers['Content-Type'] = 'application/json'

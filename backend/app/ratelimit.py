@@ -65,6 +65,14 @@ DEFAULT_LIMITS: dict[str, tuple[int, int]] = {
     "guest.pulse": (240, 3600),  # "anything new?" polls, per guest session
     # Phase 16: a client marking photos taps quickly (one call per tap), per guest session
     "guest.proof": (3000, 3600),
+    # Phase 17: the public invitation page (the link is the secret; these stop guessing and floods)
+    "invite.view": (240, 60),  # opening the invitation, per client IP
+    "invite.file": (600, 60),  # its photos, per client IP
+    "invite.rsvp": (20, 3600),  # sending a reply, per client IP
+    "invite.rsvp_link": (600, 3600),  # ... and per invitation, so one link cannot be flooded
+    "invite.reply": (60, 3600),  # looking at / changing / withdrawing one's own reply, per client IP
+    "invite.rsvp_address": (3, 86400),  # ... and per e-mail address (nobody can be mailed in bulk)
+    "invite.remind": (6, 3600),  # the studio's "send reminder now", per user
 }
 
 _PRUNE_PROBABILITY = 0.02

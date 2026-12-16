@@ -447,6 +447,7 @@ def test_preferences_persist_and_validate_and_support_status_is_honest(client, m
         "system": True,
         "guests": True,  # Phase 14: guest photo-removal requests
         "proofing": True,  # Phase 16: a client submitted their selection
+        "rsvp": True,  # Phase 17: new RSVP replies (in-app on; the e-mail copy is off by default)
     }
     r = client.patch(
         "/api/account/preferences",

@@ -24,6 +24,7 @@ from app import (
     alerts,
     exports,
     imagepolicy,
+    invitations,
     jobs,
     outbox,
     profiling,
@@ -584,6 +585,10 @@ def main(argv: list[str] | None = None) -> int:
         if time.monotonic() - last_alerts >= ALERT_EVERY_SECONDS:
             last_alerts = time.monotonic()
             _guarded("guest alerts", lambda: _with_db(lambda db, _s: alerts.sweep(db), storage))
+            _guarded(
+                "invitation reminders and address tidy-up",
+                lambda: _with_db(lambda db, _s: invitations.sweep(db), storage),
+            )
             _guarded(
                 "mail housekeeping", lambda: _with_db(lambda db, _s: outbox.sweep(db), storage)
             )

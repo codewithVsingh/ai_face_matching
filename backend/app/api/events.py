@@ -170,6 +170,8 @@ _FULL_ACCESS = (
     "settings.manage",
     "proofing.view",
     "proofing.manage",
+    "invitation.view",
+    "invitation.manage",
 )
 
 

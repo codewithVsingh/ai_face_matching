@@ -30,6 +30,8 @@ from app.api import (
     guest_preview,
     guest_proofing,
     highlights,
+    invitations,
+    invite_public,
     notifications,
     people,
     proofing,
@@ -108,6 +110,8 @@ app.include_router(guest_preview.router)
 app.include_router(guest.router)
 app.include_router(guest_extras.router)
 app.include_router(guest_proofing.router)
+app.include_router(invitations.router)
+app.include_router(invite_public.router)
 app.include_router(proofing.router)
 app.include_router(guest_exports.router)
 app.include_router(event_exports.router)

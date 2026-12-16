@@ -22,9 +22,17 @@ CATEGORIES = {
     "system": "Workspace and system",
     "guests": "Guest requests",
     "proofing": "Client selections",
+    "rsvp": "RSVP replies",
 }
 # E-mail copies: on unless the person turns them off, except the noisy category (upload problems).
-EMAIL_DEFAULTS = {"team": True, "uploads": False, "system": True, "guests": True, "proofing": True}
+EMAIL_DEFAULTS = {
+    "team": True,
+    "uploads": False,
+    "system": True,
+    "guests": True,
+    "proofing": True,
+    "rsvp": False,  # a popular invitation would otherwise fill the inbox
+}
 EMAIL_MIN_GAP_SECONDS = 60  # one e-mail per person per category per minute; the rest stay in-app
 
 

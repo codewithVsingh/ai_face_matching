@@ -326,10 +326,11 @@ def test_preferences_expose_the_e_mail_choices_and_their_defaults(client, owner,
         "system": True,
         "guests": True,
         "proofing": True,  # Phase 16: a client submitted their selection
+        "rsvp": False,  # Phase 17: a popular invitation would fill the inbox
     }
     # the portal lists the keys and shows the labels: an object (code -> label), never a list
     assert isinstance(p["categories"], dict)
-    assert set(p["categories"]) == {"team", "uploads", "system", "guests", "proofing"}
+    assert set(p["categories"]) == {"team", "uploads", "system", "guests", "proofing", "rsvp"}
     assert all(isinstance(label, str) and label for label in p["categories"].values())
     assert _prefs(client, email={"uploads": True})["email"]["uploads"] is True
     assert (

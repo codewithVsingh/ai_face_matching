@@ -777,3 +777,118 @@ export type GuestProofMark = { asset_id: string; choice: ProofChoice | null; fav
 export type GuestProofMarkResult = { mark: GuestProofMark | null; progress: GuestProofProgress }
 /** only the fields that are sent change; `choice: null` clears the choice */
 export type GuestProofMarkInput = { choice?: ProofChoice | null; favorite?: boolean; note?: string }
+
+// ---- Phase 17: digital invitations and RSVP ------------------------------------------------------
+export type InvitationTemplate = 'wedding' | 'celebration' | 'corporate' | 'conference'
+export type InvitationCoverLayout = 'full' | 'split' | 'minimal'
+export type InvitationScheduleItem = { at: string; title: string; place: string | null }
+export type InvitationDetail = { label: string; text: string }
+/** What the host writes. Times are local wall-clock at the venue ("2030-02-14T18:30") plus an IANA zone. */
+export type InvitationContent = {
+  v: 1
+  template: InvitationTemplate
+  accent: string | null
+  heading_font: HeadingFontId
+  mode: ModeId
+  cover_layout: InvitationCoverLayout
+  title: string | null
+  tagline: string | null
+  hosts: string[]
+  message: string | null
+  starts_at: string | null
+  ends_at: string | null
+  timezone: string
+  venue_name: string | null
+  address: string | null
+  maps_url: string | null
+  schedule: InvitationScheduleItem[]
+  details: InvitationDetail[]
+  contact_line: string | null
+  cover_asset_id: string | null
+  photo_ids: string[]
+}
+export type InvitationStatus = 'none' | 'draft' | 'published' | 'changes' | 'unpublished'
+export type InvitationRules = {
+  rsvp_enabled: boolean
+  rsvp_deadline_at: string | null
+  max_guests_per_reply: number
+  capacity_total: number | null
+  remind_days_before: number | null
+  has_password: boolean
+}
+export type RsvpTotals = {
+  replies: number
+  yes: number
+  yes_guests: number
+  maybe: number
+  maybe_guests: number
+  no: number
+  capacity: number | null
+  capacity_left: number | null
+}
+export type RemindReason = 'email_not_configured' | 'not_live' | 'too_soon' | 'event_over' | 'nobody'
+export type RemindState = { ok: boolean; reason: RemindReason | null; recipients: number; next_at: string | null }
+export type InvitationState = {
+  event_id: string
+  exists: boolean
+  status: InvitationStatus
+  live: boolean
+  draft: InvitationContent | null
+  published: InvitationContent | null
+  version: number
+  /** the guest link, shown to the studio only (derived on the server, never logged) */
+  link_path: string | null
+  rules: InvitationRules
+  totals: RsvpTotals
+  mail_configured: boolean
+  remind: RemindState
+  draft_updated_at: string | null
+  published_at: string | null
+  can_manage: boolean
+}
+/** only the fields that are sent change; null clears a deadline, capacity or reminder */
+export type InvitationSettingsInput = {
+  rsvp_enabled?: boolean
+  rsvp_deadline_at?: string | null
+  max_guests_per_reply?: number
+  capacity_total?: number | null
+  remind_days_before?: number | null
+  password?: string
+  clear_password?: boolean
+}
+export type RsvpAnswer = 'yes' | 'maybe' | 'no'
+export type RsvpEmailState = 'none' | 'pending' | 'active'
+export type RsvpReply = {
+  id: string
+  name: string
+  attending: RsvpAnswer
+  guests: number
+  note: string | null
+  /** only for people who may manage the invitation */
+  email: string | null
+  email_state: RsvpEmailState
+  created_at: string
+  updated_at: string
+}
+export type RsvpRepliesPage = { total: number; items: RsvpReply[]; totals: RsvpTotals }
+export type RsvpClosedReason = 'disabled' | 'deadline_passed' | 'event_over' | 'full'
+export type PublicRsvpRules = {
+  open: boolean
+  reason: RsvpClosedReason | null
+  deadline_at: string | null
+  max_guests: number
+  spots_left: number | null
+}
+/** what a guest with the link may read: `title` is always set, `content.photo_ids` only lists photos still on the page */
+export type PublicInvitationContent = Omit<InvitationContent, 'title'> & { title: string }
+export type PublicInvitation = {
+  locked: boolean
+  title: string | null
+  content: PublicInvitationContent | null
+  version: number | null
+  rsvp: PublicRsvpRules | null
+  mail_available: boolean
+}
+export type RsvpInput = { name: string; attending: RsvpAnswer; guests: number; note: string | null; email: string | null; email_consent: boolean }
+export type OwnReply = { name: string; attending: RsvpAnswer; guests: number; note: string | null; email_hint: string | null; email_state: RsvpEmailState }
+export type RsvpSaved = { edit_token: string; reply: OwnReply; email: 'none' | 'check_your_inbox' | 'not_available' }

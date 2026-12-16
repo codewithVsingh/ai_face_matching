@@ -6,8 +6,8 @@ export function defaultMessage(eventName: string, url: string): string {
 
 export const whatsappLink = (message: string) => `https://wa.me/?text=${encodeURIComponent(message)}`
 
-export function mailtoLink(eventName: string, message: string): string {
-  return `mailto:?subject=${encodeURIComponent(`Photos from ${eventName}`)}&body=${encodeURIComponent(message)}`
+export function mailtoLink(eventName: string, message: string, subject = `Photos from ${eventName}`): string {
+  return `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(message)}`
 }
 
 /** File names that are safe on every system and do not repeat the secret. */

@@ -178,6 +178,9 @@ export function safeAccent(hex: string | null | undefined, fallback = '#1d4ed8')
 export function defaultHeadline(): string {
   return 'Scan to find your photos'
 }
+/** Phase 17: the same poster designer is used for an invitation link. */
+export const INVITATION_HEADLINE = 'Scan to open the invitation'
+export const INVITATION_SUBLINE = 'See the details and tell us if you can come.'
 export function defaultSubline(faceSearch: boolean): string {
   return faceSearch ? 'Take a selfie and we will find the photos you are in.' : 'Open the gallery on your phone.'
 }

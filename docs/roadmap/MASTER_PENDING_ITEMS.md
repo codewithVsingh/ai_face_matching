@@ -12,7 +12,7 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 |---|---|---|---|
 | D1 | **Accuracy test - labelled run done (Phase 12 follow-up, 2026-12-15)**: 21 people, 210 faces. At the current threshold (about 0.36) roughly 1.4% of same-person pairs are missed and 2.9% of different-person pairs are wrongly matched; 0.40 gives 2.7% / 0.84%, 0.45 gives 6.2% / 0.18%. **Owner chose 0.40 (applied, was 0.363); `people_threshold` and the quality gate remain untuned.** Small set, look-alike bias (P12-2) | High | owner, now |
 | D12 | **Web fonts for gallery design (Phase 15).** Four open-licence (SIL OFL 1.1) font families are bundled and self-hosted (Playfair Display, Cormorant Garamond, Oswald, Source Serif 4; Inter was already there). Please confirm you are happy with that, and say whether galleries in Devanagari or other scripts matter (the bundled files cover Latin, Latin Extended, Cyrillic and Vietnamese (Greek too for Source Serif); other scripts fall back to the phone's own font) | Low | owner, before 23 |
-| D3 | Legal review of the consent notice (draft `2026-12-v1`) **and, since Phase 14, the short wording for e-mail alert sign-up, unsubscribe and photo-removal requests** (guest pages and Help) | High | before any commercial use; 23 |
+| D3 | Legal review of the consent notice (draft `2026-12-v1`) **and, since Phase 14, the short wording for e-mail alert sign-up, unsubscribe and photo-removal requests** (guest pages and Help) **and, since Phase 17, the invitation page, its e-mails and the RSVP notes (D14)** | High | before any commercial use; 23 |
 | D5 | Is provider multipart enough, or is tus wanted? (Phase 10 kept multipart + classic fallback; no tus, no desktop sync) | Low | 23 |
 | D6 | Selfie camera on a real phone (HTTPS or localhost) **and a printed QR poster scanned by a real phone** (Phase 13) | Med | owner |
 | D7 | Accept the provisional EventLens look, name and photos | Low | 24 |
@@ -21,8 +21,9 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | P6-B01/B02/B27 | Authorise live IDrive e2 / Backblaze B2 certification; choose primary/backup provider, region, retention | High | 22/23 |
 | P6-B26/R1 | Retention policy (nothing expires by itself today) | Med | with D3 |
 | P8-1 | Support e-mail address (`AFM_SUPPORT_EMAIL`): **Phase 14 uses it as the Reply-To of every system e-mail (verified locally)**; the owner still has to set it for the real installation. Until set, Help & Support says honestly that no contact is configured | Low | owner |
-| P14-1 | **Choose the SMTP provider and sending domain, set `AFM_SMTP_*` + `AFM_MAIL_FROM_ADDRESS`, publish SPF/DKIM/DMARC.** Until then e-mail is honestly shown as "not set up" and nothing is sent. Phase 14 was verified against a local test mail server only (never a real provider, never a real address) | High for commercial | owner, before 23 |
+| P14-1 | **Choose the SMTP provider and sending domain, set `AFM_SMTP_*` + `AFM_MAIL_FROM_ADDRESS`, publish SPF/DKIM/DMARC.** Until then e-mail is honestly shown as "not set up" and nothing is sent. Phase 14 was verified against a local test mail server only (never a real provider, never a real address). **Since Phase 17 this also decides whether invitation confirmations and reminders reach anyone** | High for commercial | owner, before 23 |
 | D13 | **Try the Lightroom file-name list in your own Lightroom (Phase 16, new).** The proofing export can write the chosen photos as one line (`IMG_0001, IMG_0002, ...`, no extension by default) for Lightroom Classic's Library Filter > Text > File Name > **Contains**. It follows what Adobe Community posts describe; **no Lightroom is installed here, so it has not been tried**. Please paste a real list into your Lightroom and tell me whether it selects the right photos (and with or without the extension) | Med | owner, before 17 |
+| D14 | **Wording of the invitation (Phase 17, new).** The invitation page, its reply card and privacy line, the confirmation and reminder e-mails (`backend/app/mailtext.py`, `portal/src/features/invitation/`, `portal/src/pages/invite/`) and the notes about what happens to a guest's name, note and e-mail address (kept until the host deletes the reply; the address is deleted 14 days after the event) are drafts. Part of the D3 legal review | Med | with D3; before any commercial use |
 | P14-9 | **`.env.local` on this PC sets `AFM_MATCH_THRESHOLD` to 0.45, which overrides the 0.40 default you chose.** Your running API therefore matches at 0.45 (stricter) until you remove or change that line. Found when the full test run failed on it; the tests now pin 0.40 themselves. Not changed by the assistant (your file) | Med | owner, now |
 
 ## B. Engineering follow-ups
@@ -79,7 +80,7 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | P11-5 | Real-phone test of the guest portal, selfie camera and install is not done (D6) | Med | owner |
 | P11-6 | Highlights are limited to 60, managed by workspace writers only (not collaborators or organisers) | Low | - |
 | P11-7 | Face discovery was not exercised with real faces in the browser walkthrough (synthetic photos have none); backend discovery tests unchanged. **Still true in Phase 12** (see P12-1) | Low | 13 |
-| P11-8 | Collaborator uploads become visible to guests as soon as they are processed (existing policy); publishing a *hidden* photo is now writer-only, but there is no "needs approval" queue for new uploads | Low | 17 |
+| P11-8 | Collaborator uploads become visible to guests as soon as they are processed (existing policy); publishing a *hidden* photo is now writer-only, but there is no "needs approval" queue for new uploads. **Re-phased again in Phase 17 (your decision: no carry-overs); target 20, my proposal** | Low | 20 |
 | P11-9 | Phase 10 follow-ups accepted by the owner: HEIC/RAW support deferred to **Phase 20**; Groq stays optional and parked (P9-2) | - | 20 |
 
 ## B4. New in Phase 12 (known limits)
@@ -100,7 +101,7 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | ID | Item | Sev | Phase |
 |---|---|---|---|
 | P13-1 | **A QR code cannot be made for an old link** (the secret is hashed and shown once, by design). The photographer uses *Replace & QR*, which ends the old link and signs its guests out. Revisit only if reprinting proves painful (an encrypted-secret option was considered and rejected for now) | Low | - |
-| P13-2 | Poster designs are provisional: three templates, system fonts, no uploaded backgrounds, no saved per-event design; the story size is PNG only. **Re-phased in Phase 15:** the gallery design work did not touch posters | Low | 17 |
+| P13-2 | Poster designs are provisional: three templates, system fonts, no uploaded backgrounds, no saved per-event design; the story size is PNG only. **Re-phased in Phase 15:** the gallery design work did not touch posters. **Re-phased again in Phase 17 (your decision: no carry-overs); target 21, my proposal** | Low | 21 |
 | P13-3 | **Printed poster not scanned with a real phone**; print colour and size on paper unverified (QR decodes in software from every design and size) | Med | owner (D6) |
 | P13-4 | No per-poster scan tracking: one link printed many times counts together; use separate links per place | Low | 18 |
 | P13-5 | The QR holds the full-length link (dense at small sizes); a short-link redirect service would need a new public route and is not planned | Low | - |
@@ -126,7 +127,7 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 
 | ID | Item | Sev | Phase |
 |---|---|---|---|
-| P15-1 | **Watermark position and opacity are not built.** The existing text watermark stays an event setting that applies to guest images immediately; it is not part of the draft/publish design and the editor only shows its status | Low | 17 |
+| P15-1 | **Watermark position and opacity are not built.** The existing text watermark stays an event setting that applies to guest images immediately; it is not part of the draft/publish design and the editor only shows its status. **Re-phased again in Phase 17 (your decision: no carry-overs); target 21, my proposal** | Low | 21 |
 | P15-2 | The bundled fonts cover Latin, Latin Extended, Cyrillic and Vietnamese (Greek too for Source Serif) only; Devanagari and other scripts use the phone's own font. Licence check is yours (D12) | Low | owner (D12) |
 | P15-3 | The unsaved-changes guard in the design editor is the browser's leave-page warning only; there is no in-app blocker when you click another tab of the portal | Low | - |
 | P15-4 | A **standalone gallery is an event record** (`kind = gallery`) with the same storage, links and guest portal. It has no separate delivery model, no face search (turning it on answers 409) and no AI Delivery tab. **Proofing works for galleries since Phase 16** | Low | - |
@@ -140,7 +141,7 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 
 | ID | Item | Sev | Phase |
 |---|---|---|---|
-| P16-1 | **Nothing is e-mailed to clients.** The studio sends each client's private link themselves (copy, WhatsApp, mail app); the client e-mail field is only a note. No invitation, reminder or "deadline is near" e-mail exists. Needs D10 (SMTP) and a decision on what a client may be mailed | Med | after D10 |
+| P16-1 | **Nothing is e-mailed to clients.** The studio sends each client's private link themselves (copy, WhatsApp, mail app); the client e-mail field is only a note. No invitation, reminder or "deadline is near" e-mail exists. Needs D10 (SMTP) and a decision on what a client may be mailed. (Phase 17 invitations do send e-mail, but only to guests who opted in and confirmed; proofing clients are still not mailed) | Med | after D10 |
 | P16-2 | **Lightroom list not verified in Lightroom (D13).** The one-line list and its how-to follow Adobe Community descriptions. Very long lists (over 300 names) are flagged because Lightroom can stall; Lightroom matches partially, so the extension setting and the studio's own file names matter | Med | owner (D13) |
 | P16-3 | Selections are **separate per client**. There is no shared single selection for a couple or a family (the studio's review shows all clients together and "chosen by everyone") | Low | - |
 | P16-4 | No "Preview as this client" (the studio sees a client's marks on the Review page, and the gallery itself in Guest preview). A photographer's guest preview cannot change a selection (403) | Low | - |
@@ -149,6 +150,29 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | P16-7 | The proofing grid is a fixed grid (not the gallery's masonry / editorial layout), and the filters other than All load every photo in the browser (fine for hundreds of photos, not tuned for thousands) | Low | - |
 | P16-8 | Each submitted round is stored as a frozen list (used for the "file name changed since submission" and "no longer available" flags), but there is no page that lists earlier rounds | Low | - |
 | P16-9 | Checked in a desktop Chromium at 1280 px and a touch-emulated 390 px phone, not on a real phone and not with a screen reader (D6) | Med | owner (D6) |
+
+## B9. New in Phase 17 (known limits)
+
+| ID | Item | Sev | Phase |
+|---|---|---|---|
+| P17-1 | **No invitation e-mail reaches a real guest until D10.** The confirmation, the automatic reminder and the manual reminder use the Phase 14 outbox and were verified only against a local Mailpit (never a real provider or address). WhatsApp is copy-text / click-to-chat; no WhatsApp Business API and no SMS | High for commercial | owner (D10) |
+| P17-2 | **One shared link: anyone holding it can reply, more than once, under any name.** There is no personal link per guest, no guest list or import, no plus-one names, meal choices or seating. The password, the deadline, the capacity and the rate limits are the guards; the host deletes duplicates | Med | - |
+| P17-3 | **After Replace link** the "change your reply" links in earlier e-mails stop working, and a guest who opens the new link on the same device sees an empty form (their remembered reply belongs to the old link), so they may reply twice | Low | - |
+| P17-4 | **When the event is full the guest page hides the reply form**, although the server still accepts a "No": a guest cannot tell the hosts they cannot come once the places are gone | Low | - |
+| P17-5 | The invitation and the gallery stay separate **by your decision**: no "see the photos" button from the invitation after the event and no shared access | Low | by decision |
+| P17-6 | Photos on the invitation: a cover and up to 6 chosen photos, web size, **not watermarked**, no face search; anyone with the link (and password) can save them | Low | - |
+| P17-7 | Maps: a link only (Google, Apple and OpenStreetMap hosts); no embedded map and no address lookup | Low | - |
+| P17-8 | Replies stay until the host deletes them or the event is deleted; only e-mail addresses are removed by themselves (14 days after the event, 48 hours if unconfirmed). A retention rule for replies belongs with D3 / R1 | Med | with D3 |
+| P17-9 | Times are the clock at the venue in one IANA zone and the calendar file is written in UTC; no recurring or multi-day series, no per-guest time zone; the page is English only | Low | - |
+| P17-10 | The manual reminder can be sent once per 12 hours and the automatic one once per reply; there is no page that lists reminders already sent (only the Activity entry and the notification) | Low | - |
+| P17-11 | Checked in a desktop Chromium at 390 and 1280 px and a touch-emulated phone, **not on a real phone, not with a screen reader, and the calendar file was not imported into a real calendar app** (D6) | Med | owner (D6) |
+| P17-12 | The confirmation dialog on "Send a reminder now" was added after the browser walkthrough and was checked by tests, `tsc` and a build only, not in the browser | Low | next walkthrough |
+
+## C-8. Closed in Phase 17
+
+- **Digital invitations and RSVP**: an invitation per event with four templates (wedding, birthday and celebration, corporate, conference), three cover layouts, your photos, date and time in the venue's zone, venue and maps link, schedule, hosts and notes; **one shared link** (optional password, deadline, capacity, replaceable) with draft and publish; RSVP (Yes / Maybe / No, guest count, note, change and withdraw), calendar file, double opt-in e-mail confirmation and reminders (automatic and manual) through the existing outbox, WhatsApp reminder text, QR through QR Studio, a replies dashboard and CSV export. Separate link from the gallery (your decision). Migration **0013** (additive) applied to `afm` on 2026-12-16 after a verified backup (restored into a scratch database first).
+- **Re-phased again by your decision (no carry-overs)**: **P13-2** poster designs, **P15-1** watermark position and opacity, **P11-8** upload approval queue. The target phases (20 and 21) are my proposal; you can move them.
+- Found and fixed on the way: a stale refetch that sent no edit token after a reply; unsent mail for a removed address was still sent; a collaborator received the invitation link; the mail's change-reply link was ignored by the page; the reminder button sent on one click (now asks); `tzdata` declared as a dependency. One finding that was already there: `ruff check tests` reports BLE001 in `tests/uploads/test_quota.py` (Phase 7).
 
 ## C-7. Closed in Phase 16
 
