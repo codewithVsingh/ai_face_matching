@@ -242,6 +242,10 @@ class Event(Base):
             "media_asset.id", ondelete="SET NULL", use_alter=True, name="fk_event_cover_asset"
         )
     )
+    # Phase 18: "pause guest access" - while set, no guest can enter or keep browsing (staff previews
+    # still work). The note is shown to guests, so it is plain text the host wrote for them.
+    guest_paused_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    guest_pause_note: Mapped[str | None] = mapped_column(sa.Text)
     __table_args__ = (
         UniqueConstraint("id", "org_id", name="uq_event_id_org_id"),  # target for composite FKs
         CheckConstraint(_in("state", ("active", "archived")), name="state_valid"),
@@ -251,6 +255,9 @@ class Event(Base):
             name="watermark_text_length",
         ),
         CheckConstraint("length(trim(name)) > 0", name="name_not_blank"),
+        CheckConstraint(
+            "guest_pause_note IS NULL OR length(guest_pause_note) <= 200", name="pause_note_length"
+        ),
         Index("ix_event_org_id", "org_id"),
     )
 
@@ -1502,4 +1509,195 @@ class RsvpResponse(Base):
             "email_state",
             postgresql_where=text("email_state <> 'none'"),
         ),
+    )
+
+
+# ---- Phase 18: analytics and corporate solutions ----------------------------------------------------
+OVERLAY_TEXT_POSITIONS = ("tiled", "center", "top_left", "top_right", "bottom_left", "bottom_right")
+OVERLAY_LOGO_POSITIONS = (
+    "top_left",
+    "top_center",
+    "top_right",
+    "middle_left",
+    "center",
+    "middle_right",
+    "bottom_left",
+    "bottom_center",
+    "bottom_right",
+)
+OVERLAY_LOGO_SOURCES = ("none", "workspace", "sponsor")
+LEAD_STATES = ("pending", "confirmed", "unverified")
+MAX_SPONSORS_PER_EVENT = 6
+MAX_SPONSOR_NAME = 80
+MAX_LEADS_PER_EVENT = 5000
+MAX_LEAD_NAME = 100
+MAX_PAUSE_NOTE = 200
+
+
+class EventMetricDay(Base):
+    """A durable daily counter for something that is NOT otherwise kept long enough to be measured
+    (today only e-mail delivery outcomes: the outbox deletes finished rows after two weeks). One row
+    per event, day and metric - a number, never a person or an address."""
+
+    __tablename__ = "event_metric_day"
+    event_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("event.id", ondelete="CASCADE"), primary_key=True
+    )
+    day: Mapped[date] = mapped_column(sa.Date, primary_key=True)
+    metric: Mapped[str] = mapped_column(sa.Text, primary_key=True)
+    value: Mapped[int] = mapped_column(sa.BigInteger, server_default=text("0"))
+    __table_args__ = (CheckConstraint("value >= 0", name="value_non_negative"),)
+
+
+class EventSponsor(Base):
+    """A sponsor the host shows on the guest gallery and/or in the photo overlay. The logo is a small
+    re-encoded PNG kept in the database (like the workspace logo): no metadata, no external URL."""
+
+    __tablename__ = "event_sponsor"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    event_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    name: Mapped[str] = mapped_column(sa.Text)
+    url: Mapped[str | None] = mapped_column(sa.Text)
+    logo_data: Mapped[bytes | None] = mapped_column(sa.LargeBinary)
+    logo_content_type: Mapped[str | None] = mapped_column(sa.Text)
+    logo_sha256: Mapped[str | None] = mapped_column(sa.Text)
+    sort_order: Mapped[int] = mapped_column(sa.Integer, server_default=text("0"))
+    show_in_gallery: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("true"))
+    use_in_overlay: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("false"))
+    created_at: Mapped[datetime] = created()
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["event_id", "org_id"], ["event.id", "event.org_id"], ondelete="CASCADE"
+        ),
+        UniqueConstraint("id", "event_id", name="uq_event_sponsor_id_event_id"),
+        CheckConstraint(
+            f"length(trim(name)) BETWEEN 1 AND {MAX_SPONSOR_NAME}", name="name_length"
+        ),
+        CheckConstraint("url IS NULL OR url LIKE 'https://%'", name="url_https"),
+        Index("ix_event_sponsor_event_id_sort_order", "event_id", "sort_order"),
+    )
+
+
+class EventOverlay(Base):
+    """How the event's stamp over guest-facing web-size photos looks (text position and strength, an
+    optional logo). The text itself stays `event.watermark_text`. A missing row, or one with the
+    default values, gives exactly the stamp the platform always made. Originals are never stamped."""
+
+    __tablename__ = "event_overlay"
+    event_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid, primary_key=True)
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    text_position: Mapped[str] = mapped_column(sa.Text, server_default="tiled")
+    text_opacity: Mapped[int] = mapped_column(sa.Integer, server_default=text("59"))
+    logo_source: Mapped[str] = mapped_column(sa.Text, server_default="none")
+    sponsor_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid)
+    logo_position: Mapped[str] = mapped_column(sa.Text, server_default="bottom_right")
+    logo_opacity: Mapped[int] = mapped_column(sa.Integer, server_default=text("85"))
+    logo_scale: Mapped[int] = mapped_column(sa.Integer, server_default=text("18"))
+    updated_at: Mapped[datetime] = created()
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["event_id", "org_id"], ["event.id", "event.org_id"], ondelete="CASCADE"
+        ),
+        ForeignKeyConstraint(
+            ["sponsor_id", "event_id"],
+            ["event_sponsor.id", "event_sponsor.event_id"],
+            ondelete="SET NULL (sponsor_id)",
+        ),
+        CheckConstraint(_in("text_position", OVERLAY_TEXT_POSITIONS), name="text_position_valid"),
+        CheckConstraint("text_opacity BETWEEN 10 AND 100", name="text_opacity_range"),
+        CheckConstraint(_in("logo_source", OVERLAY_LOGO_SOURCES), name="logo_source_valid"),
+        CheckConstraint(_in("logo_position", OVERLAY_LOGO_POSITIONS), name="logo_position_valid"),
+        CheckConstraint("logo_opacity BETWEEN 10 AND 100", name="logo_opacity_range"),
+        CheckConstraint("logo_scale BETWEEN 8 AND 40", name="logo_scale_range"),
+    )
+
+
+class EventReportLink(Base):
+    """The read-only report link of an event (aggregates only). Like the invitation link it is
+    DERIVED (an HMAC of the event id and `link_version`), so nothing secret is stored and
+    "Replace link" just raises `link_version`."""
+
+    __tablename__ = "event_report_link"
+    event_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid, primary_key=True)
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    enabled: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("true"))
+    link_version: Mapped[int] = mapped_column(sa.Integer, server_default=text("1"))
+    created_at: Mapped[datetime] = created()
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["event_id", "org_id"], ["event.id", "event.org_id"], ondelete="CASCADE"
+        ),
+        CheckConstraint("link_version >= 1", name="link_version_positive"),
+    )
+
+
+class LeadCapture(Base):
+    """The host's optional "hear from us" card for an event's guests (Phase 18). Entering, searching
+    and downloading never depend on it. `notice_version` rises whenever anything the guest agrees to
+    changes, so every lead records exactly which wording was shown."""
+
+    __tablename__ = "lead_capture"
+    event_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid, primary_key=True)
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    enabled: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("false"))
+    headline: Mapped[str] = mapped_column(sa.Text, server_default="Stay in touch")
+    purpose: Mapped[str] = mapped_column(sa.Text, server_default="")
+    recipient_label: Mapped[str] = mapped_column(sa.Text, server_default="")
+    share_with_sponsor_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid)
+    ask_name: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("true"))
+    ask_company: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("false"))
+    notice_version: Mapped[int] = mapped_column(sa.Integer, server_default=text("1"))
+    updated_at: Mapped[datetime] = created()
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("app_user.id", ondelete="SET NULL")
+    )
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["event_id", "org_id"], ["event.id", "event.org_id"], ondelete="CASCADE"
+        ),
+        ForeignKeyConstraint(
+            ["share_with_sponsor_id", "event_id"],
+            ["event_sponsor.id", "event_sponsor.event_id"],
+            ondelete="SET NULL (share_with_sponsor_id)",
+        ),
+        CheckConstraint("length(headline) BETWEEN 1 AND 80", name="headline_length"),
+        CheckConstraint("length(purpose) <= 200", name="purpose_length"),
+        CheckConstraint("length(recipient_label) <= 80", name="recipient_length"),
+        CheckConstraint("notice_version >= 1", name="notice_version_positive"),
+    )
+
+
+class Lead(Base):
+    """One guest who ticked the box to be contacted by the host (and, if the host said so on the card,
+    a named sponsor). There is NO link to a guest session, a face search or a photo: a lead cannot be
+    joined to what anyone looked at. `notice_text` is the exact wording that was shown and ticked."""
+
+    __tablename__ = "lead"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    event_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    name: Mapped[str | None] = mapped_column(sa.Text)
+    email: Mapped[str] = mapped_column(sa.Text)
+    company: Mapped[str | None] = mapped_column(sa.Text)
+    state: Mapped[str] = mapped_column(sa.Text, server_default="pending")
+    notice_version: Mapped[int] = mapped_column(sa.Integer)
+    notice_text: Mapped[str] = mapped_column(sa.Text)
+    created_at: Mapped[datetime] = created()
+    confirmed_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["event_id", "org_id"], ["event.id", "event.org_id"], ondelete="CASCADE"
+        ),
+        CheckConstraint(_in("state", LEAD_STATES), name="state_valid"),
+        CheckConstraint(
+            f"name IS NULL OR length(trim(name)) BETWEEN 1 AND {MAX_LEAD_NAME}", name="name_length"
+        ),
+        CheckConstraint(
+            f"company IS NULL OR length(trim(company)) BETWEEN 1 AND {MAX_LEAD_NAME}",
+            name="company_length",
+        ),
+        Index("uq_lead_event_id_email", "event_id", sa.func.lower(email), unique=True),
+        Index("ix_lead_event_id_created_at", "event_id", "created_at"),
+        Index("ix_lead_state_created_at", "state", "created_at"),
     )

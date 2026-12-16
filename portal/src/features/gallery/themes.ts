@@ -50,6 +50,39 @@ export const DEFAULT_LOOK: GalleryLook = {
   featured_collection_ids: [],
 }
 
+/** A restrained conference look: cool slate, a clear teal and plain type, for talks, expos and corporate events. */
+const CONFERENCE: ThemeDef = {
+  id: 'conference',
+  label: 'Conference',
+  blurb: 'Slate and teal with plain type: made for talks, expos and corporate events (pairs with the Sessions layout).',
+  defaultMode: 'light',
+  heading: 'inter',
+  light: {
+    paper: '#f3f6f7',
+    surface: '#ffffff',
+    line: '#dde4e7',
+    lineStrong: '#c3cfd4',
+    ink: '#0e1f26',
+    muted: '#46585f',
+    brand50: '#e3f0f0',
+    brand100: '#c5e1e1',
+    accent: '#0f6666',
+    accentStrong: '#0a4f4f',
+  },
+  dark: {
+    paper: '#0b1418',
+    surface: '#111d22',
+    line: '#1f2f36',
+    lineStrong: '#2f434c',
+    ink: '#e8f1f3',
+    muted: '#9db3b9',
+    brand50: '#14282c',
+    brand100: '#1c3a40',
+    accent: '#1b7f80',
+    accentStrong: '#146465',
+  },
+}
+
 export const THEMES: ThemeDef[] = [
   {
     id: 'classic',
@@ -206,6 +239,7 @@ export const THEMES: ThemeDef[] = [
       accentStrong: '#8a463a',
     },
   },
+  CONFERENCE,
 ]
 
 export const themeById = (id: ThemeId): ThemeDef => THEMES.find((t) => t.id === id) ?? THEMES[0]!
@@ -221,6 +255,7 @@ export const PHOTO_LAYOUTS: { id: PhotoLayoutId; label: string; blurb: string }[
   { id: 'grid', label: 'Grid', blurb: 'Even square tiles.' },
   { id: 'masonry', label: 'Masonry', blurb: 'Photos keep their own shape.' },
   { id: 'editorial', label: 'Editorial', blurb: 'A magazine rhythm: some large, some small (photos are cropped).' },
+  { id: 'sessions', label: 'Sessions', blurb: 'Photos grouped under a heading for each album, such as a talk, a stage or a day.' },
 ]
 
 export const MODES: { id: ModeId; label: string }[] = [

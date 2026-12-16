@@ -26,9 +26,11 @@ from sqlalchemy import select
 
 from app.models import Collection, GalleryDesign, MediaAsset
 
-Theme = Literal["classic", "fine_art", "cinematic", "modern_corporate", "wedding_editorial"]
+Theme = Literal[
+    "classic", "fine_art", "cinematic", "modern_corporate", "wedding_editorial", "conference"
+]
 CoverLayout = Literal["full", "split", "centered", "minimal"]
-PhotoLayout = Literal["grid", "masonry", "editorial"]
+PhotoLayout = Literal["grid", "masonry", "editorial", "sessions"]
 Mode = Literal["theme", "light", "dark"]
 HeadingFont = Literal["theme", "playfair", "cormorant", "oswald", "source_serif", "inter"]
 BodyFont = Literal["theme", "inter", "source_serif"]

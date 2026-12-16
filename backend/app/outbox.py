@@ -14,9 +14,9 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import delete, func, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
-from app import mailer
+from app import mailer, metrics
 from app.models import OutboundMessage
 
 log = logging.getLogger("afm.outbox")
@@ -107,6 +107,12 @@ def count_recent(db: Session, org_id: uuid.UUID, kind: str, hours: int = 24) -> 
 
 def _finish(row: OutboundMessage, state: str, now: datetime, code: str | None) -> None:
     row.state, row.finished_at, row.failure_code = state, now, code
+    session = object_session(row)
+    if session is not None and row.event_id is not None:
+        # Phase 18: the row is deleted after two weeks; the outcome is kept as a daily number
+        metrics.bump(
+            session, row.event_id, now.astimezone(UTC).date(), metrics.mail_metric(row.kind, state, code)
+        )
     row.body = row.unsubscribe_url = None  # a one-time link must not outlive the message
     row.leased_at = None
     if state == "sent":

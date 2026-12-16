@@ -86,3 +86,34 @@
     clip-path: inset(50%);
   }
 }
+
+/* Phase 18: the printable engagement report (browser Print > Save as PDF). Only the report itself is
+   printed: the studio's sidebar, tabs and buttons are hidden, the page uses the full sheet width and a
+   card is not split across two pages. */
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body:has(.analytics-report) * {
+    visibility: hidden;
+  }
+  body:has(.analytics-report) .analytics-report,
+  body:has(.analytics-report) .analytics-report * {
+    visibility: visible;
+  }
+  body:has(.analytics-report) .analytics-report {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+  }
+  .analytics-report .ui-card,
+  .analytics-report table,
+  .analytics-report figure {
+    break-inside: avoid;
+  }
+  body {
+    background: #fff !important;
+  }
+}

@@ -1,10 +1,11 @@
 import { api } from './http'
-import type { ConsentNotice, ExportItem, GuestAlbum, GuestAssetPage, GuestCollection, GuestExportScope, GuestProofMark, GuestProofMarkInput, GuestProofMarkResult, GuestProofState, GuestPulse, GuestSession, GuestTree, SearchResult } from './types'
+import type { ConsentNotice, ExportItem, GuestCorporate, LeadInput, GuestAlbum, GuestAssetPage, GuestCollection, GuestExportScope, GuestProofMark, GuestProofMarkInput, GuestProofMarkResult, GuestProofState, GuestPulse, GuestSession, GuestTree, SearchResult } from './types'
 
 export const guest = {
   notice: () => api<ConsentNotice>('/api/guest/consent-notice'),
-  enter: (token: string, password?: string) =>
-    api<GuestSession>('/api/guest/enter', { method: 'POST', json: { token, password } }),
+  /** `src: 'qr'` only when the address came from a QR code made in QR Studio (see the `?s=qr` mark) */
+  enter: (token: string, password?: string, src?: 'qr') =>
+    api<GuestSession>('/api/guest/enter', { method: 'POST', json: { token, password, ...(src ? { src } : {}) } }),
   session: () => api<GuestSession>('/api/guest/session'),
   exit: () => api('/api/guest/exit', { method: 'POST' }),
   albums: () => api<GuestAlbum[]>('/api/guest/albums'),
@@ -62,4 +63,17 @@ export const guestProofing = {
   mark: (assetId: string, b: GuestProofMarkInput) =>
     api<GuestProofMarkResult>(`/api/guest/proofing/marks/${assetId}`, { method: 'PUT', json: b }),
   submit: (note?: string) => api<GuestProofState>('/api/guest/proofing/submit', { method: 'POST', json: note?.trim() ? { note: note.trim() } : {} }),
+}
+
+/** Phase 18: sponsors shown on the gallery, the host's consent card, and the one-number share beacon. */
+export const guestCorporate = {
+  get: () => api<GuestCorporate>('/api/guest/corporate'),
+  /** counts one successful share through the phone's share sheet; carries no photo, name or address */
+  shared: () => api('/api/guest/share', { method: 'POST' }),
+  sendLead: (b: LeadInput) => api<{ received: boolean; verification: 'email' | 'none' }>('/api/guest/lead', { method: 'POST', json: b }),
+}
+/** the links in the lead e-mails: a button on a page, never an automatic GET */
+export const leadMailApi = {
+  confirm: (token: string) => api<{ event_name: string; recipient: string }>('/api/lead/mail/confirm', { method: 'POST', json: { token } }),
+  withdraw: (token: string) => api('/api/lead/mail/withdraw', { method: 'POST', json: { token } }),
 }

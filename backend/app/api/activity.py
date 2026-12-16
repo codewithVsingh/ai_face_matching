@@ -23,7 +23,7 @@ router = APIRouter(prefix="/api", tags=["activity"])
 CATEGORIES: dict[str, tuple[str, ...]] = {
     "photos": ("asset.",),
     "events": ("event.", "album.", "folder.", "collection.", "design."),
-    "sharing": ("grant.", "proofing.", "invitation."),
+    "sharing": ("grant.", "proofing.", "invitation.", "report_link.", "sponsor.", "overlay.", "leads.", "analytics."),
     "guests": ("guest.",),
     "downloads": ("export.", "guest.export."),
     "people": ("people.",),

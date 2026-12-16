@@ -290,6 +290,7 @@ def test_guest_results_are_counts_only_and_a_preview_is_not_a_guest(world):
         "searches_without_results": 1,
         "consents_given": 1,
         "consents_withdrawn": 0,
+        "enough_data": False,  # two searches say nothing about a rate
     }
     blob = w.client.get(_url(w.ev)).text
     for forbidden in ("embedding", "selfie", "session_id", "guest_session", "email"):

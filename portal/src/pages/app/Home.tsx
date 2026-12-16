@@ -129,6 +129,11 @@ export default function Home() {
               </div>
             ))}
           </div>
+          {d.guest_activity && (
+            <p className="mt-3 text-sm text-muted" aria-label="Guest activity">
+              Guests, last {d.guest_activity.days} days: <strong>{d.guest_activity.visits.toLocaleString()}</strong> visits · <strong>{d.guest_activity.searches.toLocaleString()}</strong> searches · <strong>{d.guest_activity.downloads.toLocaleString()}</strong> downloads · <strong>{d.guest_activity.shares.toLocaleString()}</strong> shares. Open an event’s Analytics tab for the detail.
+            </p>
+          )}
           {(d.uploads_in_progress > 0 || d.photos_processing > 0) && (
             <p className="mt-3 text-sm text-muted" role="status">
               {d.uploads_in_progress > 0 && `${d.uploads_in_progress} upload${d.uploads_in_progress === 1 ? '' : 's'} in progress`}

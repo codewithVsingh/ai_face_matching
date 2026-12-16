@@ -146,6 +146,9 @@ def request_export(body: ExportRequest, ctx: Guest, db: DbSession) -> ExportOut:
         scope=body.scope,
         quality=quality,
         photos=len(ids),
+        session=str(ctx.session.id),  # Phase 18: lets the host's funnel count "downloaded" per visit
+        grant=str(ctx.grant.id),
+        **({"preview": True} if ctx.grant.preview else {}),
     )
     db.commit()
     db.refresh(e)

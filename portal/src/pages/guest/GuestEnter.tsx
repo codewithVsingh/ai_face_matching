@@ -1,12 +1,13 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { guest, guestExtras } from '../../api/guest'
-import { ApiError } from '../../api/http'
+import { ApiError, isPaused } from '../../api/http'
 import { Alert, Button, Card, PageSpinner, TextField } from '../../components/ui'
 import { APP_NAME } from '../../lib/brand'
+import { PausedNotice } from './PausedNotice'
 
-type View = 'entering' | 'password' | 'invalid' | 'throttled' | 'error'
+type View = 'entering' | 'password' | 'invalid' | 'throttled' | 'error' | 'paused'
 
 /**
  * `/g/:token` - what a QR code or shared link opens. `mode="return"` is `/g/r/:token`, the link in an
@@ -14,6 +15,9 @@ type View = 'entering' | 'password' | 'invalid' | 'throttled' | 'error'
  */
 export default function GuestEnter({ mode = 'link' }: { mode?: 'link' | 'return' }) {
   const { token = '' } = useParams()
+  // a QR code made in QR Studio adds ?s=qr to the address it encodes; the only thing it changes is the visit count's source
+  const fromQr = useSearchParams()[0].get('s') === 'qr'
+  const [pausedNote, setPausedNote] = useState<string | null>(null)
   const navigate = useNavigate()
   const qc = useQueryClient()
   const [view, setView] = useState<View>('entering')
@@ -22,14 +26,17 @@ export default function GuestEnter({ mode = 'link' }: { mode?: 'link' | 'return'
   const started = useRef(false)
 
   const enter = useMutation({
-    mutationFn: (pw?: string) => (mode === 'return' ? guestExtras.returnToGallery(token, pw) : guest.enter(token, pw)),
+    mutationFn: (pw?: string) => (mode === 'return' ? guestExtras.returnToGallery(token, pw) : guest.enter(token, pw, fromQr ? 'qr' : undefined)),
     onSuccess: (session) => {
       qc.removeQueries({ queryKey: ['guest'] })
       qc.setQueryData(['guest', 'session'], session)
       navigate('/guest', { replace: true }) // the secret token leaves the address bar / history
     },
     onError: (e) => {
-      if (e instanceof ApiError && e.status === 401 && e.code === 'password_required') setView('password')
+      if (isPaused(e)) {
+        setPausedNote((e as ApiError).message)
+        setView('paused')
+      } else if (e instanceof ApiError && e.status === 401 && e.code === 'password_required') setView('password')
       else if (e instanceof ApiError && e.status === 401 && e.code === 'wrong_password') {
         setView('password')
         setWrong(true)
@@ -47,6 +54,16 @@ export default function GuestEnter({ mode = 'link' }: { mode?: 'link' | 'return'
   }, [enter])
 
   if (view === 'entering') return <PageSpinner label="Opening your gallery" />
+  if (view === 'paused')
+    return (
+      <PausedNotice
+        note={pausedNote}
+        onRetry={() => {
+          setView('entering')
+          enter.mutate(password || undefined)
+        }}
+      />
+    )
 
   return (
     <div className="mx-auto max-w-md px-4 py-16">

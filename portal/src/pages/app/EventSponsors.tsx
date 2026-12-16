@@ -1,0 +1,342 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useRef, useState } from 'react'
+import { useOutletContext } from 'react-router'
+import { sponsorsApi } from '../../api/photographer'
+import type { EventItem, LogoPosition, Overlay, OverlayBody, Sponsor, TextPosition } from '../../api/types'
+import { Alert, Badge, Button, Card, CheckField, ConfirmDialog, EmptyState, PageSpinner, TextField, useToast } from '../../components/ui'
+import { cn } from '../../lib/format'
+
+const TEXT_POSITIONS: { id: TextPosition; label: string }[] = [
+  { id: 'tiled', label: 'Repeated across the photo' },
+  { id: 'center', label: 'Centre' },
+  { id: 'top_left', label: 'Top left' },
+  { id: 'top_right', label: 'Top right' },
+  { id: 'bottom_left', label: 'Bottom left' },
+  { id: 'bottom_right', label: 'Bottom right' },
+]
+const LOGO_GRID: LogoPosition[][] = [
+  ['top_left', 'top_center', 'top_right'],
+  ['middle_left', 'center', 'middle_right'],
+  ['bottom_left', 'bottom_center', 'bottom_right'],
+]
+const prettyPos = (p: string) => p.replace('_', ' ')
+const MAX_SPONSORS = 6
+
+/** Sponsors and branding: who is thanked on the guest gallery, and the look of the stamp over guest photos. */
+export default function EventSponsors() {
+  const { event } = useOutletContext<{ event: EventItem }>()
+  const list = useQuery({ queryKey: ['sponsors', event.id], queryFn: () => sponsorsApi.list(event.id) })
+  return (
+    <div className="space-y-5">
+      <p className="max-w-2xl text-[15px] text-muted">
+        Thank your sponsors on the guest gallery and put a logo or your name on the photos guests see. Originals and your own views are never stamped.
+      </p>
+      {list.isPending && <PageSpinner />}
+      {list.error && <Alert>{list.error.message}</Alert>}
+      {list.data && <SponsorList eventId={event.id} items={list.data} />}
+      <OverlayEditor eventId={event.id} watermarkText={event.watermark_text} />
+    </div>
+  )
+}
+
+function SponsorList({ eventId, items }: { eventId: string; items: Sponsor[] }) {
+  const qc = useQueryClient()
+  const toast = useToast()
+  const [name, setName] = useState('')
+  const [url, setUrl] = useState('')
+  const [removing, setRemoving] = useState<Sponsor | null>(null)
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: ['sponsors', eventId] })
+    void qc.invalidateQueries({ queryKey: ['overlay', eventId] })
+    void qc.invalidateQueries({ queryKey: ['lead-config', eventId] })
+  }
+  const add = useMutation({
+    mutationFn: () => sponsorsApi.add(eventId, { name: name.trim(), url: url.trim() || null }),
+    onSuccess: () => {
+      setName('')
+      setUrl('')
+      refresh()
+      toast.show('Sponsor added. Add a logo to show it on the gallery.', 'success')
+    },
+  })
+  const remove = useMutation({
+    mutationFn: (id: string) => sponsorsApi.remove(eventId, id),
+    onSuccess: () => {
+      setRemoving(null)
+      refresh()
+      toast.show('Sponsor removed.', 'success')
+    },
+  })
+  return (
+    <Card>
+      <h2 className="font-display text-lg font-semibold">Sponsors</h2>
+      <p className="mb-3 mt-1 text-sm text-muted">Up to {MAX_SPONSORS}. A web address must start with https://. Logos can be PNG, JPEG or WebP.</p>
+      {items.length === 0 ? (
+        <EmptyState title="No sponsors yet">Add the first one below.</EmptyState>
+      ) : (
+        <ul className="divide-y divide-line">
+          {items.map((s) => (
+            <SponsorRow key={s.id} eventId={eventId} s={s} onChanged={refresh} onRemove={() => setRemoving(s)} />
+          ))}
+        </ul>
+      )}
+      {items.length < MAX_SPONSORS && (
+        <form
+          className="mt-4 grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (name.trim()) add.mutate()
+          }}
+        >
+          <TextField label="Sponsor name" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} required />
+          <TextField label="Web address (optional)" value={url} placeholder="https://" inputMode="url" onChange={(e) => setUrl(e.target.value)} />
+          <Button type="submit" loading={add.isPending} disabled={!name.trim()}>
+            Add sponsor
+          </Button>
+        </form>
+      )}
+      {add.error && <Alert className="mt-3">{add.error.message}</Alert>}
+      <ConfirmDialog
+        open={!!removing}
+        title={`Remove ${removing?.name ?? 'this sponsor'}?`}
+        confirmLabel="Remove"
+        danger
+        busy={remove.isPending}
+        error={remove.error?.message}
+        onConfirm={() => removing && remove.mutate(removing.id)}
+        onClose={() => setRemoving(null)}
+      >
+        <p>It disappears from the gallery and from any overlay or lead card that used it.</p>
+      </ConfirmDialog>
+    </Card>
+  )
+}
+
+function SponsorRow({ eventId, s, onChanged, onRemove }: { eventId: string; s: Sponsor; onChanged: () => void; onRemove: () => void }) {
+  const toast = useToast()
+  const file = useRef<HTMLInputElement>(null)
+  const patch = useMutation({
+    mutationFn: (b: Partial<Pick<Sponsor, 'show_in_gallery' | 'use_in_overlay'>>) => sponsorsApi.patch(eventId, s.id, b),
+    onSuccess: onChanged,
+    onError: (e) => toast.show(e.message, 'error'),
+  })
+  const upload = useMutation({
+    mutationFn: (f: File) => sponsorsApi.setLogo(eventId, s.id, f),
+    onSuccess: () => {
+      onChanged()
+      toast.show('Logo saved.', 'success')
+    },
+    onError: (e) => toast.show(e.message, 'error'),
+  })
+  const dropLogo = useMutation({ mutationFn: () => sponsorsApi.removeLogo(eventId, s.id), onSuccess: onChanged, onError: (e) => toast.show(e.message, 'error') })
+  return (
+    <li className="flex flex-wrap items-center gap-4 py-3">
+      <div className="flex size-16 shrink-0 items-center justify-center rounded-lg border border-line bg-paper">
+        {s.has_logo && s.logo_url ? <img src={s.logo_url} alt={`${s.name} logo`} className="max-h-14 max-w-14 object-contain" /> : <span className="text-xs text-muted">No logo</span>}
+      </div>
+      <div className="min-w-0 flex-1">
+        <p className="font-medium">{s.name}</p>
+        {s.url && <p className="truncate text-sm text-muted">{s.url}</p>}
+        <div className="mt-1 flex flex-wrap gap-x-5 gap-y-1">
+          <CheckField label="Show on the gallery" checked={s.show_in_gallery} disabled={patch.isPending} onChange={(e) => patch.mutate({ show_in_gallery: e.target.checked })} />
+          <CheckField label="Use its logo on photos" checked={s.use_in_overlay} disabled={patch.isPending || !s.has_logo} onChange={(e) => patch.mutate({ use_in_overlay: e.target.checked })} />
+        </div>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <input
+          ref={file}
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          className="sr-only"
+          aria-label={`Logo file for ${s.name}`}
+          onChange={(e) => {
+            const f = e.target.files?.[0]
+            e.target.value = ''
+            if (f) upload.mutate(f)
+          }}
+        />
+        <Button variant="secondary" size="sm" loading={upload.isPending} onClick={() => file.current?.click()}>
+          {s.has_logo ? 'Replace logo' : 'Upload logo'}
+        </Button>
+        {s.has_logo && (
+          <Button variant="ghost" size="sm" loading={dropLogo.isPending} onClick={() => dropLogo.mutate()}>
+            Remove logo
+          </Button>
+        )}
+        <Button variant="ghost" size="sm" onClick={onRemove}>
+          Remove
+        </Button>
+      </div>
+    </li>
+  )
+}
+
+function OverlayEditor({ eventId, watermarkText }: { eventId: string; watermarkText: string | null }) {
+  const q = useQuery({ queryKey: ['overlay', eventId], queryFn: () => sponsorsApi.overlay(eventId) })
+  if (q.isPending) return <PageSpinner />
+  if (q.error || !q.data) return <Alert>{q.error?.message ?? 'Could not load the overlay.'}</Alert>
+  return <OverlayForm key={JSON.stringify(q.data)} eventId={eventId} saved={q.data} watermarkText={watermarkText} />
+}
+
+const bodyOf = (o: Overlay): OverlayBody => ({
+  text_position: o.text_position,
+  text_opacity: o.text_opacity,
+  logo_source: o.logo_source,
+  sponsor_id: o.sponsor_id,
+  logo_position: o.logo_position,
+  logo_opacity: o.logo_opacity,
+  logo_scale: o.logo_scale,
+})
+
+function OverlayForm({ eventId, saved, watermarkText }: { eventId: string; saved: Overlay; watermarkText: string | null }) {
+  const qc = useQueryClient()
+  const toast = useToast()
+  const [b, setB] = useState<OverlayBody>(() => bodyOf(saved))
+  const dirty = JSON.stringify(b) !== JSON.stringify(bodyOf(saved))
+  const [preview, setPreview] = useState<string | null>(null)
+  const [previewError, setPreviewError] = useState(false)
+  const set = (patch: Partial<OverlayBody>) => setB((x) => ({ ...x, ...patch }))
+  // a preview of the settings on a sample picture, refreshed shortly after the last change; nothing is saved
+  useEffect(() => {
+    let live = true
+    let url: string | null = null
+    const t = window.setTimeout(() => {
+      sponsorsApi
+        .previewOverlay(eventId, b)
+        .then((blob) => {
+          if (!live) return
+          url = URL.createObjectURL(blob)
+          setPreview(url)
+          setPreviewError(false)
+        })
+        .catch(() => live && setPreviewError(true))
+    }, 350)
+    return () => {
+      live = false
+      window.clearTimeout(t)
+      if (url) URL.revokeObjectURL(url)
+    }
+  }, [eventId, b])
+  useEffect(() => {
+    if (!dirty) return
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault()
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [dirty])
+  const save = useMutation({
+    mutationFn: () => sponsorsApi.saveOverlay(eventId, b),
+    onSuccess: (o) => {
+      qc.setQueryData(['overlay', eventId], o)
+      toast.show('Overlay saved. Guests see it on their next photo.', 'success')
+    },
+  })
+  const logoChoices = [
+    { id: 'none', label: 'No logo' },
+    ...(saved.workspace_logo ? [{ id: 'workspace', label: 'My workspace logo' }] : []),
+    ...saved.sponsors_with_logo.map((s) => ({ id: `sponsor:${s.id}`, label: s.name })),
+  ]
+  const choice = b.logo_source === 'sponsor' && b.sponsor_id ? `sponsor:${b.sponsor_id}` : b.logo_source
+  const hasLogo = b.logo_source !== 'none'
+  return (
+    <Card>
+      <h2 className="font-display text-lg font-semibold">Photo overlay</h2>
+      <p className="mb-4 mt-1 text-sm text-muted">What guests see stamped on previews and ZIP files. Original-quality downloads and your own views stay clean.</p>
+      <div className="grid gap-6 lg:grid-cols-[1fr_1fr]">
+        <div className="space-y-5">
+          <fieldset className="space-y-3">
+            <legend className="font-medium">Text</legend>
+            {watermarkText ? <p className="text-sm text-muted">Text: “{watermarkText}” (change it in the event settings).</p> : <p className="text-sm text-muted">No watermark text is set in the event settings, so only a logo can be shown.</p>}
+            <label className="block text-sm">
+              <span className="mb-1 block font-medium">Where the text goes</span>
+              <select className="w-full rounded-lg border border-line bg-surface px-3 py-2" value={b.text_position} onChange={(e) => set({ text_position: e.target.value as TextPosition })}>
+                {TEXT_POSITIONS.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <Slider label="Text strength" value={b.text_opacity} min={10} max={100} unit="%" onChange={(v) => set({ text_opacity: v })} />
+          </fieldset>
+          <fieldset className="space-y-3">
+            <legend className="font-medium">Logo</legend>
+            <label className="block text-sm">
+              <span className="mb-1 block font-medium">Which logo</span>
+              <select
+                className="w-full rounded-lg border border-line bg-surface px-3 py-2"
+                value={choice}
+                onChange={(e) => {
+                  const v = e.target.value
+                  if (v.startsWith('sponsor:')) set({ logo_source: 'sponsor', sponsor_id: v.slice(8) })
+                  else set({ logo_source: v as 'none' | 'workspace', sponsor_id: null })
+                }}
+              >
+                {logoChoices.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {hasLogo && (
+              <>
+                <div>
+                  <p className="mb-1 text-sm font-medium" id="logo-pos">
+                    Where the logo goes
+                  </p>
+                  <div role="radiogroup" aria-labelledby="logo-pos" className="grid w-40 grid-cols-3 gap-1">
+                    {LOGO_GRID.flat().map((p) => (
+                      <button
+                        key={p}
+                        type="button"
+                        role="radio"
+                        aria-checked={b.logo_position === p}
+                        aria-label={prettyPos(p)}
+                        onClick={() => set({ logo_position: p })}
+                        className={cn('h-9 rounded border', b.logo_position === p ? 'border-brand-600 bg-brand-100' : 'border-line bg-paper')}
+                      />
+                    ))}
+                  </div>
+                </div>
+                <Slider label="Logo strength" value={b.logo_opacity} min={10} max={100} unit="%" onChange={(v) => set({ logo_opacity: v })} />
+                <Slider label="Logo size" value={b.logo_scale} min={8} max={40} unit="% of the width" onChange={(v) => set({ logo_scale: v })} />
+              </>
+            )}
+            {logoChoices.length === 1 && <p className="text-sm text-muted">Upload a sponsor logo above (or add a workspace logo in Brand) to choose it here.</p>}
+          </fieldset>
+          {save.error && <Alert>{save.error.message}</Alert>}
+          <div className="flex gap-2">
+            <Button loading={save.isPending} disabled={!dirty} onClick={() => save.mutate()}>
+              Save overlay
+            </Button>
+            <Button variant="ghost" disabled={!dirty} onClick={() => setB(bodyOf(saved))}>
+              Undo changes
+            </Button>
+            {dirty && <Badge tone="warn">Not saved</Badge>}
+          </div>
+        </div>
+        <div>
+          <p className="mb-2 text-sm font-medium">Preview on a sample picture</p>
+          <div className="overflow-hidden rounded-xl border border-line bg-paper">
+            {preview ? <img src={preview} alt="Sample picture with the overlay as guests will see it" className="h-auto w-full" /> : <div className="grid aspect-[3/2] place-items-center text-sm text-muted">{previewError ? 'The preview is not available.' : 'Making the preview…'}</div>}
+          </div>
+          <p className="mt-2 text-xs text-muted">A made-up picture, not one of your photos. Nothing is saved until you press Save.</p>
+        </div>
+      </div>
+    </Card>
+  )
+}
+
+function Slider({ label, value, min, max, unit, onChange }: { label: string; value: number; min: number; max: number; unit: string; onChange: (v: number) => void }) {
+  return (
+    <label className="block text-sm">
+      <span className="mb-1 flex justify-between font-medium">
+        {label}
+        <span className="font-normal text-muted tabular-nums">
+          {value} {unit}
+        </span>
+      </span>
+      <input type="range" className="w-full" min={min} max={max} value={value} onChange={(e) => onChange(Number(e.target.value))} />
+    </label>
+  )
+}

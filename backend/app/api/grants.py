@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import delete, func, select, update
 
-from app import alerts, exports, register, tombstones
+from app import alerts, analytics, exports, register, tombstones
 from app.audit import audit
 from app.config import get_settings
 from app.deps import WRITE_ROLES, CurrentUser, DbSession, load_event, load_scoped
@@ -247,6 +247,13 @@ def list_grants(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> list[G
             .group_by(GuestSession.grant_id)
         ).all()
     }
+    # Phase 18: guest sessions are deleted about a week after they expire, which used to make these
+    # numbers shrink. The audit log is never pruned, so the larger of the two is the true count (they
+    # count the same visits and searches).
+    for gid, (visits, searches, last) in analytics.link_usage(db, event.id).items():
+        key = uuid.UUID(gid)
+        n0, s0, l0 = usage.get(key, (0, 0, None))
+        usage[key] = (max(n0, visits), max(s0, searches), max(filter(None, (l0, last)), default=None))
     grants = db.scalars(
         select(AccessGrant)
         .where(AccessGrant.event_id == event.id, AccessGrant.preview.is_(False))

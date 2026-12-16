@@ -73,6 +73,7 @@ EVENT_CAPABILITIES: dict[str, frozenset[str]] = {
             "albums.write",
             "proofing.view",
             "invitation.view",
+            "analytics.view",  # aggregate numbers only (Phase 18)
         }
     ),
     # coordinates: sees the event and photos, edits its details and client information, manages guest links
@@ -86,6 +87,8 @@ EVENT_CAPABILITIES: dict[str, frozenset[str]] = {
             "proofing.manage",
             "invitation.view",
             "invitation.manage",
+            "analytics.view",
+            "leads.manage",  # the organizer owns the leads the guests agreed to share (Phase 18)
         }
     ),
 }

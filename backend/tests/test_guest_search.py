@@ -380,7 +380,11 @@ def test_the_selfie_is_never_stored_anywhere(world, tmp_path, monkeypatch, stora
     meta = db.execute(
         text("SELECT meta::text FROM audit_event WHERE action = 'guest.search'")
     ).scalar()
-    assert meta == '{"result_count": 3}'
+    # Phase 18 added the link id (never the session, a face or the selfie) so per-link numbers outlive the session
+    import json as _json
+
+    assert set(_json.loads(meta)) == {"grant", "result_count"}
+    assert _json.loads(meta)["result_count"] == 3
 
 
 # ---- abuse limits -----------------------------------------------------------------------------

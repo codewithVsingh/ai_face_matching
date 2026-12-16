@@ -187,3 +187,21 @@ Two new tables; nothing existing is renamed, removed or changed. Tested in `test
 What is deliberately **not** stored: the invitation link or any token (derived on demand), the password in the clear, any selfie or face data; the CSV is built when downloaded and never stored; a guest's e-mail address is removed on unsubscribe, withdraw, 48 hours if unconfirmed, 14 days after the event and on archive. The e-mail body of a queued message is wiped once sent (Phase 14 behaviour).
 
 Downgrade drops the two tables (invitations and replies are lost; events, photos and links are untouched).
+
+## Phase 18 changes (migration `0014`, additive; applied to `afm` on 2026-12-16 after a verified backup)
+
+Six new tables and two nullable columns plus one check on `event`; nothing existing is renamed, removed or changed. Tested in `tests/test_migration_0014.py` (up from 0013 with data, the e-mail back-fill, every constraint, down, up again, models == migrations) on a disposable database.
+
+| Table / column | Purpose and key points |
+|---|---|
+| `event_metric_day` (new) | durable daily counters: primary key `(event_id, day, metric)`, `value` >= 0, cascade with the event. **Only e-mail outcomes today** (`mail.sent.<family>`, `mail.failed.<family>`, `mail.expired.<family>`, day = UTC): the outbox deletes finished rows after 14 days, so delivery numbers are added here as each message finishes. The migration back-fills it from finished `outbound_message` rows that still exist. A counter is a whole number for an event and a day, never a person or an address. |
+| `event_report_link` (new) | one per event: `enabled`, `link_version` (>= 1). The report link itself is **derived** from the version and never stored; replacing it bumps the version. |
+| `event_sponsor` (new) | `name` (1 to 80), `url` (https only, check), `logo_data` (PNG <= 256 px, re-encoded), `logo_content_type`, `logo_sha256`, `sort_order`, `show_in_gallery`, `use_in_overlay`; unique `(id, event_id)` so other tables can refer to it per event; cascade with the event. At most 6 per event is enforced by the API under the event row lock. |
+| `event_overlay` (new) | one per event: `text_position`, `text_opacity` 10 to 100 (default 59, today's look), `logo_source` (none / workspace / sponsor), `sponsor_id` (composite foreign key to `event_sponsor(id, event_id)`, `SET NULL (sponsor_id)` when the sponsor goes), `logo_position`, `logo_opacity`, `logo_scale` 8 to 40. Checks keep every choice inside its list. |
+| `lead_capture` (new) | one per event: `enabled`, `headline` (1 to 80), `purpose` (<= 200), `recipient_label` (<= 80), `share_with_sponsor_id` (same composite key, `SET NULL`), `ask_name`, `ask_company`, `notice_version` (>= 1), `updated_by`. |
+| `lead` (new) | `name` (1 to 100 or null), `email`, `company` (1 to 100 or null), `state` (`pending`, `confirmed`, `unverified`), `notice_version` and `notice_text` (**the words the guest ticked, stored with the answer**), `created_at`, `confirmed_at`. Unique `(event_id, lower(email))`; cascade with the event. **No guest-session id, no asset id, no link to a search or a face**: a test fails if a column name mentions one. |
+| `event.guest_paused_at`, `event.guest_pause_note` (new columns) | the "pause guest access" switch; the note is <= 200 characters (check `ck_event_pause_note_length`). |
+
+What is deliberately **not** stored: visitor ids, network addresses, user agents, fingerprints, per-person analytics, the report link, and any face or selfie data. The CSV files are built when downloaded and never stored. Unconfirmed leads are deleted after 48 hours and every lead 90 days after the event (`leads.sweep`).
+
+Downgrade drops the six tables and the two columns (sponsors, overlay settings, leads and the daily counters are lost; events, photos and links are untouched, and every overlay falls back to the plain text watermark).

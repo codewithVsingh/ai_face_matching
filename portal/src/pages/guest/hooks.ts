@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { QueryClient } from '@tanstack/react-query'
-import { guest } from '../../api/guest'
+import { guest, guestCorporate } from '../../api/guest'
 import type { GuestAsset } from '../../api/types'
 
 export const useGuestAlbums = () => useQuery({ queryKey: ['guest', 'albums'], queryFn: guest.albums })
@@ -43,3 +43,6 @@ export function useToggleFavorite() {
     onSettled: () => qc.invalidateQueries({ queryKey: ['guest', 'favorites'] }),
   })
 }
+
+/** Phase 18: the sponsors to thank and the host's consent card (both optional; an empty answer means show nothing). */
+export const useGuestCorporate = () => useQuery({ queryKey: ['guest', 'corporate'], queryFn: guestCorporate.get, staleTime: 60_000 })

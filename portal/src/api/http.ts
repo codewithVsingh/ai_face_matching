@@ -84,3 +84,5 @@ export async function api<T = void>(path: string, opts: Options = {}): Promise<T
 }
 
 export const isUnauthorized = (e: unknown) => e instanceof ApiError && e.status === 401
+/** the host switched guest access off for a while (Phase 18): 503 with the code `guest_paused` */
+export const isPaused = (e: unknown) => e instanceof ApiError && e.status === 503 && e.code === 'guest_paused'

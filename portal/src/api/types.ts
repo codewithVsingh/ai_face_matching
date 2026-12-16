@@ -197,6 +197,9 @@ export type EventItem = {
   /** the caller's role for this event and what they may do here (the server enforces it) */
   my_role?: Role | null
   access?: string[]
+  /** Phase 18: guest access is paused by the host (the note is what guests are told) */
+  guest_paused?: boolean
+  guest_pause_note?: string | null
 }
 export type EventDetailsInput = {
   event_type?: string | null
@@ -221,7 +224,10 @@ export type EventTeamMember = {
 }
 export type EventTeam = { members: EventTeamMember[]; candidates: EventTeamMember[]; can_manage: boolean }
 
+/** Phase 18: totals over the last 30 days across the events the caller can see (no person, no list) */
+export type DashboardGuestActivity = { days: number; visits: number; searches: number; downloads: number; shares: number }
 export type DashboardData = {
+  guest_activity?: DashboardGuestActivity | null
   galleries_total?: number
   events_total: number
   events_active: number
@@ -493,9 +499,9 @@ export type SearchResult = { count: number; matches: GuestAsset[] }
 export type ConsentNotice = { version: string; purpose: string; text: string }
 
 // ---- galleries, collections and design (Phase 15) ----
-export type ThemeId = 'classic' | 'fine_art' | 'cinematic' | 'modern_corporate' | 'wedding_editorial'
+export type ThemeId = 'classic' | 'fine_art' | 'cinematic' | 'modern_corporate' | 'wedding_editorial' | 'conference'
 export type CoverLayout = 'full' | 'split' | 'centered' | 'minimal'
-export type PhotoLayoutId = 'grid' | 'masonry' | 'editorial'
+export type PhotoLayoutId = 'grid' | 'masonry' | 'editorial' | 'sessions'
 export type ModeId = 'theme' | 'light' | 'dark'
 export type HeadingFontId = 'theme' | 'playfair' | 'cormorant' | 'oswald' | 'source_serif' | 'inter'
 export type BodyFontId = 'theme' | 'inter' | 'source_serif'
@@ -599,7 +605,7 @@ export type DeliverySummary = {
   faces: number
   models: string
   thresholds: { match_threshold: number; people_threshold: number; min_face_px: number; min_det_score: number; max_yaw_ratio: number; min_sharpness: number }
-  guests: { searches: number; searches_with_results: number; searches_without_results: number; consents_given: number; consents_withdrawn: number }
+  guests: { searches: number; searches_with_results: number; searches_without_results: number; consents_given: number; consents_withdrawn: number; enough_data?: boolean }
 }
 export type AttentionItem = {
   asset_id: string
@@ -892,3 +898,174 @@ export type PublicInvitation = {
 export type RsvpInput = { name: string; attending: RsvpAnswer; guests: number; note: string | null; email: string | null; email_consent: boolean }
 export type OwnReply = { name: string; attending: RsvpAnswer; guests: number; note: string | null; email_hint: string | null; email_state: RsvpEmailState }
 export type RsvpSaved = { edit_token: string; reply: OwnReply; email: 'none' | 'check_your_inbox' | 'not_available' }
+
+// ---- analytics and corporate solutions (Phase 18) ----
+/** Aggregates only: nothing here names, lists or follows a person. */
+export type AnalyticsGrain = 'hour' | 'day' | 'month'
+export type AnalyticsPoint = { t: string; visits: number; searches: number; downloads: number; shares: number }
+export type AnalyticsFunnel = { visits: number; consented: number; searched: number; found: number; downloaded: number }
+export type AnalyticsSources = { qr: number; link: number; alert_email: number; other: number }
+export type AnalyticsRegistrations = {
+  face_search_consents: number
+  alert_signups: number
+  alert_subscribers_now: number
+  rsvp_replies: number
+  leads: number
+}
+export type AnalyticsDiscovery = {
+  searches: number
+  found: number
+  found_nothing: number
+  consents_withdrawn: number
+  nothing_rate: number | null
+  enough_data: boolean
+}
+export type AnalyticsDownloads = {
+  single: number
+  single_web: number
+  single_original: number
+  zip_requests: number
+  zip_downloads: number
+  zip_photos: number
+  shares: number
+}
+export type AnalyticsLink = { id: string; label: string | null; kind: string; state: 'active' | 'revoked' | 'expired'; visits: number; searches: number; downloads: number }
+export type AnalyticsProcessing = {
+  photos_ready: number
+  photos_processing: number
+  photos_failed: number
+  photos_quarantined: number
+  jobs_succeeded: number
+  jobs_failed: number
+  jobs_waiting: number
+  failure_rate: number | null
+  avg_seconds: number | null
+  failures: Record<string, number>
+}
+export type AnalyticsStorage = {
+  original_bytes: number
+  preview_bytes: number
+  thumbnail_bytes: number
+  workspace_quota_bytes: number | null
+  workspace_used_bytes: number
+  share_of_quota: number | null
+}
+export type AnalyticsMail = { sent: number; failed: number; expired: number; waiting: number; by_family: Record<string, Record<string, number>> }
+export type AnalyticsPhotographer = { name: string; photos: number; ready: number; failed: number; bytes: number }
+export type EventAnalytics = {
+  first: string
+  last: string
+  tz: string
+  grain: AnalyticsGrain
+  visits: number
+  unique_visitors: number
+  returning_visits: number
+  unclassified_visits: number
+  unique_note: string
+  sources: AnalyticsSources
+  registrations: AnalyticsRegistrations
+  discovery: AnalyticsDiscovery
+  downloads: AnalyticsDownloads
+  funnel: AnalyticsFunnel
+  series: AnalyticsPoint[]
+  links: AnalyticsLink[]
+  processing: AnalyticsProcessing
+  storage: AnalyticsStorage
+  mail: AnalyticsMail
+  photographers: AnalyticsPhotographer[]
+  definitions: Record<string, string>
+}
+/** What the public report link shows: engagement only. */
+export type EventReport = Pick<
+  EventAnalytics,
+  'first' | 'last' | 'tz' | 'grain' | 'visits' | 'unique_visitors' | 'sources' | 'registrations' | 'discovery' | 'downloads' | 'funnel' | 'series' | 'definitions'
+> & { event_name: string; event_date: string | null }
+export type AnalyticsQuery = { first?: string; last?: string; tz?: string; grain?: AnalyticsGrain }
+export type WorkspaceAnalytics = {
+  first: string
+  last: string
+  tz: string
+  visits: number
+  searches: number
+  downloads: number
+  shares: number
+  events: { id: string; name: string; visits: number; searches: number; downloads: number }[]
+}
+export type EventOperations = {
+  paused: boolean
+  paused_at: string | null
+  pause_note: string | null
+  jobs_waiting: number
+  jobs_running: number
+  failure_rate_24h: number | null
+  active_sessions: number
+  visits_15m: number
+  searches_15m: number
+  mail_waiting: number
+  photos_processing: number
+  photos_failed: number
+  checked_at: string
+}
+export type ReportLink = { enabled: boolean; path: string | null }
+
+export type Sponsor = {
+  id: string
+  name: string
+  url: string | null
+  has_logo: boolean
+  logo_url: string | null
+  show_in_gallery: boolean
+  use_in_overlay: boolean
+  sort_order: number
+}
+export type SponsorInput = { name: string; url?: string | null; show_in_gallery?: boolean; use_in_overlay?: boolean }
+export type TextPosition = 'tiled' | 'center' | 'top_left' | 'top_right' | 'bottom_left' | 'bottom_right'
+export type LogoPosition = 'top_left' | 'top_center' | 'top_right' | 'middle_left' | 'center' | 'middle_right' | 'bottom_left' | 'bottom_center' | 'bottom_right'
+export type LogoSource = 'none' | 'workspace' | 'sponsor'
+export type OverlayBody = {
+  text_position: TextPosition
+  text_opacity: number
+  logo_source: LogoSource
+  sponsor_id: string | null
+  logo_position: LogoPosition
+  logo_opacity: number
+  logo_scale: number
+}
+export type Overlay = OverlayBody & { watermark_text: string | null; workspace_logo: boolean; sponsors_with_logo: Sponsor[] }
+
+export type LeadState = 'pending' | 'confirmed' | 'unverified'
+export type LeadConfig = {
+  enabled: boolean
+  headline: string
+  purpose: string
+  recipient_label: string
+  share_with_sponsor_id: string | null
+  ask_name: boolean
+  ask_company: boolean
+  notice_version: number
+  notice: string
+  recipient: string
+  mail_configured: boolean
+  sponsors: { id: string; name: string }[]
+  totals: Record<string, number>
+  retention_days: number
+}
+export type LeadConfigInput = Pick<LeadConfig, 'enabled' | 'headline' | 'purpose' | 'recipient_label' | 'share_with_sponsor_id' | 'ask_name' | 'ask_company'>
+export type LeadRow = { id: string; name: string | null; email: string; company: string | null; state: LeadState; notice_version: number; created_at: string; confirmed_at: string | null }
+export type LeadPage = { total: number; items: LeadRow[]; totals: Record<string, number> }
+
+/** The guest's side: sponsors to show and the host's consent card. */
+export type GuestSponsor = { id: string; name: string; url: string | null; logo_url: string | null }
+export type GuestLeadCard = {
+  headline: string
+  notice: string
+  notice_version: number
+  ask_name: boolean
+  ask_company: boolean
+  recipient: string
+  shared_with: string | null
+  verification: 'email' | 'none'
+  preview: boolean
+}
+export type GuestCorporate = { sponsors: GuestSponsor[]; lead: GuestLeadCard | null }
+export type LeadInput = { email: string; name?: string | null; company?: string | null; consent: boolean; notice_version: number }

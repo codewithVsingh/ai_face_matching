@@ -21,6 +21,9 @@ const ITEMS: Item[] = [
   { to: 'collections', label: 'Collections', icon: 'panel', needs: 'assets.read' },
   { to: 'design', label: 'Gallery design', icon: 'brand', needs: 'settings.manage' },
   { to: 'sharing', label: 'Sharing', icon: 'qr', needs: 'sharing.manage' },
+  { to: 'analytics', label: 'Analytics', icon: 'activity', needs: 'analytics.view' },
+  { to: 'sponsors', label: 'Sponsors & branding', icon: 'brand', needs: 'sponsors.manage' },
+  { to: 'leads', label: 'Leads', icon: 'tag', needs: 'leads.manage' },
   { to: 'proofing', label: 'Proofing', icon: 'check', needs: 'proofing.view' },
   { to: 'highlights', label: 'Highlights', icon: 'star', needs: 'settings.manage' },
   { to: 'preview', label: 'Guest preview', icon: 'eye', needs: 'sharing.manage' },
@@ -83,6 +86,18 @@ export default function EventLayout() {
           </Link>
         )}
       </div>
+      {ev.guest_paused && (
+        <Alert tone="warn" className="mb-3">
+          <strong>Guest access is paused.</strong> Guests see a “back soon” page{ev.guest_pause_note ? ` with your note: “${ev.guest_pause_note}”` : ''}.{' '}
+          {can(ev, 'analytics.manage') ? (
+            <Link to="analytics" className="underline">
+              Resume from Analytics
+            </Link>
+          ) : (
+            'Ask the photographer or an admin to resume.'
+          )}
+        </Alert>
+      )}
       <div className="control-center">
         <nav aria-label="Event sections" className="control-nav">
           {items.map((t) => (

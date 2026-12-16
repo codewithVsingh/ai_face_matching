@@ -11,7 +11,7 @@ import { GuestViewer } from '../../features/guest/GuestViewer'
 import { RemovalDialog } from '../../features/guest/RemovalDialog'
 import { cn } from '../../lib/format'
 import { useGuestSession } from '../../lib/session'
-import { useToggleFavorite } from './hooks'
+import { useGuestTree, useToggleFavorite } from './hooks'
 
 export type GuestLayoutMode = PhotoLayoutId
 type Props = {
@@ -25,7 +25,7 @@ type Props = {
 }
 
 /** Photo grid or masonry with lazy thumbnails, incremental loading, selection and the viewer. */
-export function GuestPhotos({ items, label, onNearEnd, layout = 'grid', selectable = true, tile }: Props) {
+export function GuestPhotos({ items: given, label, onNearEnd, layout = 'grid', selectable = true, tile }: Props) {
   const session = useGuestSession().data
   const look = useGalleryLook()
   const [open, setOpen] = useState<number | null>(null)
@@ -37,6 +37,10 @@ export function GuestPhotos({ items, label, onNearEnd, layout = 'grid', selectab
   const qc = useQueryClient()
   const sentinel = useRef<HTMLDivElement>(null)
   const canSelect = selectable && !!session?.can_download
+  // "sessions": photos sit under a heading for their album, in the album order the photographer set
+  const tree = useGuestTree().data
+  const sections = useMemo(() => (layout === 'sessions' ? sessionSections(given, tree?.albums ?? []) : null), [layout, given, tree])
+  const items = useMemo(() => (sections ? sections.flatMap((s) => s.items) : given), [sections, given])
 
   // load the next page shortly before the end is reached
   useEffect(() => {
@@ -110,8 +114,16 @@ export function GuestPhotos({ items, label, onNearEnd, layout = 'grid', selectab
           </Button>
         </div>
       )}
-      <div role="list" aria-label={label} className={LAYOUT_CLASS[layout]} style={tileStyle}>
-        {items.map((a, i) => {
+      {(sections ?? [{ id: 'all', title: null, items, start: 0 }]).map((sec) => (
+      <section key={sec.id} aria-label={sec.title ?? undefined} className={sec.title ? 'guest-session' : undefined}>
+        {sec.title && (
+          <h2 className="guest-session-title guest-serif" id={`session-${sec.id}`}>
+            {sec.title} <span className="text-sm font-normal text-muted">({sec.items.length})</span>
+          </h2>
+        )}
+      <div role="list" aria-label={sec.title ?? label} className={LAYOUT_CLASS[layout]} style={tileStyle}>
+        {sec.items.map((a, j) => {
+          const i = sec.start + j
           const ratio = a.width && a.height ? `${a.width} / ${a.height}` : undefined
           const chosen = picked.has(a.id)
           return (
@@ -143,6 +155,8 @@ export function GuestPhotos({ items, label, onNearEnd, layout = 'grid', selectab
           )
         })}
       </div>
+      </section>
+      ))}
       <div ref={sentinel} aria-hidden="true" />
       {selecting && (
         <div className="guest-selectbar" role="region" aria-label="Selected photos">
@@ -187,4 +201,23 @@ export function BackLink({ to, children }: { to: string; children: React.ReactNo
       <span aria-hidden="true">←</span> {children}
     </Link>
   )
+}
+
+type Section = { id: string; title: string | null; items: GuestAsset[]; start: number }
+
+/**
+ * The "sessions" layout: loaded photos split by album, in the album order the photographer set, with
+ * photos that are in no album last. One album (or none) needs no headings. Pure so it can be tested.
+ */
+export function sessionSections(items: GuestAsset[], albums: { id: string; title: string }[]): Section[] {
+  const known = new Set(albums.map((a) => a.id))
+  const groups = albums.map((a) => ({ id: a.id, title: a.title as string | null, items: items.filter((x) => x.album_id === a.id), start: 0 }))
+  groups.push({ id: 'unfiled', title: 'More photos', items: items.filter((x) => !x.album_id || !known.has(x.album_id)), start: 0 })
+  const shown = groups.filter((g) => g.items.length > 0)
+  let start = 0
+  for (const g of shown) {
+    g.start = start
+    start += g.items.length
+  }
+  return shown.length <= 1 ? shown.map((g) => ({ ...g, title: null })) : shown
 }

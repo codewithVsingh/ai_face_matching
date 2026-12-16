@@ -39,6 +39,13 @@ PUBLIC_STAFF = {
     ("GET", "/api/invite/{token}/reply"),
     ("PUT", "/api/invite/{token}/reply"),
     ("DELETE", "/api/invite/{token}/reply"),
+    # Phase 18: the read-only engagement report and the buttons behind lead-consent e-mails. Public on
+    # purpose: the derived report token / the signed mail token in the request is the credential, and a
+    # forged, replaced or expired one changes nothing and says nothing.
+    ("GET", "/api/report/{token}"),
+    ("POST", "/api/lead/mail/confirm"),
+    ("POST", "/api/lead/mail/withdraw"),
+    ("POST", "/api/lead/mail/one-click"),
 }
 PUBLIC_GUEST = {
     ("POST", "/api/guest/enter"),

@@ -1,3 +1,5 @@
+import { guestCorporate } from '../../api/guest'
+
 /** One photo download with progress and plain error messages (the server decides what is allowed). */
 export class DownloadError extends Error {}
 
@@ -65,6 +67,7 @@ export async function sharePhoto(blob: Blob, name: string, title: string): Promi
   if (!canShareFiles() || !navigator.canShare({ files: [file] })) return 'unsupported'
   try {
     await navigator.share({ files: [file], title })
+    void guestCorporate.shared().catch(() => undefined) // counts one share; never blocks or reports
     return 'shared'
   } catch (e) {
     return e instanceof DOMException && e.name === 'AbortError' ? 'cancelled' : 'unsupported'

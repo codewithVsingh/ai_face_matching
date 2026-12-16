@@ -25,6 +25,7 @@ from app.api import (
     events,
     grants,
     guest,
+    guest_corporate,
     guest_exports,
     guest_extras,
     guest_preview,
@@ -32,6 +33,7 @@ from app.api import (
     highlights,
     invitations,
     invite_public,
+    lead_public,
     notifications,
     people,
     proofing,
@@ -39,6 +41,9 @@ from app.api import (
     uploads,
     workspaces,
 )
+from app.api import analytics as analytics_api
+from app.api import leads as leads_api
+from app.api import sponsors as sponsors_api
 from app.config import get_settings
 from app.db import get_db
 from app.ratelimit import RateLimited
@@ -112,6 +117,12 @@ app.include_router(guest_extras.router)
 app.include_router(guest_proofing.router)
 app.include_router(invitations.router)
 app.include_router(invite_public.router)
+app.include_router(analytics_api.router)
+app.include_router(analytics_api.public_router)
+app.include_router(sponsors_api.router)
+app.include_router(leads_api.router)
+app.include_router(guest_corporate.router)
+app.include_router(lead_public.router)
 app.include_router(proofing.router)
 app.include_router(guest_exports.router)
 app.include_router(event_exports.router)

@@ -348,7 +348,10 @@ def test_requests_are_audited_without_personal_detail(world, build_exports):
         text("SELECT action, meta FROM audit_event WHERE action LIKE 'guest.export%' ORDER BY id")
     ).all()
     assert [r[0] for r in rows] == ["guest.export.request", "guest.export.download"]
-    assert rows[0][1] == {"scope": "all", "quality": "web", "photos": 3}
+    # counts, labels and the ids the funnel needs: no name, address, network address or file name
+    meta = rows[0][1]
+    assert {k: meta[k] for k in ("scope", "quality", "photos")} == {"scope": "all", "quality": "web", "photos": 3}
+    assert set(meta) == {"scope", "quality", "photos", "session", "grant"}
 
 
 # ---- ending a ZIP -----------------------------------------------------------------------------

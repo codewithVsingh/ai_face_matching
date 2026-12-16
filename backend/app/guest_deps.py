@@ -47,6 +47,22 @@ def ensure_gate_open(db) -> None:
         )
 
 
+def ensure_not_paused(event: Event, grant: AccessGrant | None = None) -> None:
+    """Phase 18: while the host has paused guest access nobody gets in or keeps browsing. A staff
+    preview (a photographer looking at what guests see) is not a guest and keeps working."""
+    if event.guest_paused_at is None or (grant is not None and grant.preview):
+        return
+    raise HTTPException(
+        status.HTTP_503_SERVICE_UNAVAILABLE,
+        {
+            "code": "guest_paused",
+            "message": event.guest_pause_note
+            or "This gallery is paused for a moment. Please try again soon.",
+        },
+        headers={"Retry-After": "60"},
+    )
+
+
 def current_guest(request: Request, db: DbSession) -> GuestContext:
     ensure_gate_open(db)
     unauth = HTTPException(status.HTTP_401_UNAUTHORIZED, "Guest session is not valid")
@@ -70,6 +86,7 @@ def current_guest(request: Request, db: DbSession) -> GuestContext:
     ).first()
     if row is None:
         raise unauth
+    ensure_not_paused(row[2], row[1])
     return GuestContext(session=row[0], grant=row[1], event=row[2])
 
 

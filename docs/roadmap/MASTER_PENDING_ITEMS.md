@@ -4,7 +4,7 @@ One backlog for everything that is unfinished, deferred or waiting for a decisio
 reports. **Each item has a future phase.** Update this file at the end of every phase instead of writing a new pending-items document.
 Severity = impact on the roadmap: **High** blocks a claim you will want to make, **Med** should be solved before real users, **Low** polish or measurement.
 
-Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (done), 11 guest portal (done), 12 AI delivery and accuracy (done, D1 labelling pending), 14 e-mail, notifications, removal requests and guest alerts (done), 15 premium galleries and event customization (done), 16 client proofing and album selection (done), 17 invitations and poster designs, 22 billing, 23 final certification and production, 24 website.
+Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (done), 11 guest portal (done), 12 AI delivery and accuracy (done, D1 labelling pending), 14 e-mail, notifications, removal requests and guest alerts (done), 15 premium galleries and event customization (done), 16 client proofing and album selection (done), 17 invitations (done), 18 event analytics and corporate solutions (done), 19 studio CRM (now also event agency management), 22 billing, 23 final certification and production, 24 website.
 
 ## A. Waiting for the owner
 
@@ -24,6 +24,7 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | P14-1 | **Choose the SMTP provider and sending domain, set `AFM_SMTP_*` + `AFM_MAIL_FROM_ADDRESS`, publish SPF/DKIM/DMARC.** Until then e-mail is honestly shown as "not set up" and nothing is sent. Phase 14 was verified against a local test mail server only (never a real provider, never a real address). **Since Phase 17 this also decides whether invitation confirmations and reminders reach anyone** | High for commercial | owner, before 23 |
 | D13 | **Try the Lightroom file-name list in your own Lightroom (Phase 16, new).** The proofing export can write the chosen photos as one line (`IMG_0001, IMG_0002, ...`, no extension by default) for Lightroom Classic's Library Filter > Text > File Name > **Contains**. It follows what Adobe Community posts describe; **no Lightroom is installed here, so it has not been tried**. Please paste a real list into your Lightroom and tell me whether it selects the right photos (and with or without the extension) | Med | owner, before 17 |
 | D14 | **Wording of the invitation (Phase 17, new).** The invitation page, its reply card and privacy line, the confirmation and reminder e-mails (`backend/app/mailtext.py`, `portal/src/features/invitation/`, `portal/src/pages/invite/`) and the notes about what happens to a guest's name, note and e-mail address (kept until the host deletes the reply; the address is deleted 14 days after the event) are drafts. Part of the D3 legal review | Med | with D3; before any commercial use |
+| D15 | **Lead-capture wording and retention (Phase 18, new).** The sentence a guest ticks, the lead card, the confirmation e-mail and the withdraw page are drafts; leads are deleted 48 hours after if unconfirmed and **90 days after the event** otherwise (my choice, not a legal one). See `docs/OPEN_DECISIONS.md` | Med | with D3 |
 | P14-9 | **`.env.local` on this PC sets `AFM_MATCH_THRESHOLD` to 0.45, which overrides the 0.40 default you chose.** Your running API therefore matches at 0.45 (stricter) until you remove or change that line. Found when the full test run failed on it; the tests now pin 0.40 themselves. Not changed by the assistant (your file) | Med | owner, now |
 
 ## B. Engineering follow-ups
@@ -92,8 +93,8 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | P12-3 | 371 HEIC files (87% of one event folder) and one video were not evaluated; HEIC is not supported until Phase 20 | Med | 20 |
 | P12-4 | Thresholds are shown read-only in AI Delivery; there is no per-event tuning and none is planned until D1 is labelled | Low | after D1 |
 | P12-5 | No automatic re-scan when the model or quality gate changes (the photographer uses "Re-scan everything"); the cap is 2,000 photos per request | Low | 20 |
-| P12-6 | Excluding from face matching is one photo at a time on the AI Delivery page (the Photo Drive remains the place for bulk work); guest delivery totals cover the whole event, with no date range or per-link breakdown | Low | 18 |
-| P12-7 | The "many searches found nothing" hint is advisory (fixed 40% rule), not a measured quality alarm | Low | 18 |
+| P12-6 | **Closed in Phase 18** (date range and per-link numbers are on the Analytics tab; staff previews no longer count). Still true: excluding from face matching is one photo at a time on the AI Delivery page (the Photo Drive remains the place for bulk work) | Low | done |
+| P12-7 | **Closed in Phase 18**: the hint now needs at least 20 real searches (`enough_data`), shows the measured share and links to Analytics. It is still advisory, not an accuracy measure (D1) | Low | done |
 | P12-8 | Evaluation scripts are run by hand; their outputs (`data/eval/`) contain embeddings and file paths of real people's photos and are gitignored: keep them on this PC | Med | owner |
 
 ## B5. New in Phase 13 (known limits)
@@ -103,7 +104,7 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | P13-1 | **A QR code cannot be made for an old link** (the secret is hashed and shown once, by design). The photographer uses *Replace & QR*, which ends the old link and signs its guests out. Revisit only if reprinting proves painful (an encrypted-secret option was considered and rejected for now) | Low | - |
 | P13-2 | Poster designs are provisional: three templates, system fonts, no uploaded backgrounds, no saved per-event design; the story size is PNG only. **Re-phased in Phase 15:** the gallery design work did not touch posters. **Re-phased again in Phase 17 (your decision: no carry-overs); target 21, my proposal** | Low | 21 |
 | P13-3 | **Printed poster not scanned with a real phone**; print colour and size on paper unverified (QR decodes in software from every design and size) | Med | owner (D6) |
-| P13-4 | No per-poster scan tracking: one link printed many times counts together; use separate links per place | Low | 18 |
+| P13-4 | **Partly closed in Phase 18**: each link's visits, searches and downloads are now durable and a QR scan is told apart from a pasted link (`?s=qr` inside the QR). Still true: one link printed many times counts together; use a separate link (and QR) per place | Low | with P18-3 |
 | P13-5 | The QR holds the full-length link (dense at small sizes); a short-link redirect service would need a new public route and is not planned | Low | - |
 | P13-6 | The share kit opens WhatsApp or the mail app with a prefilled text; there is no in-app sending of gallery links (decided in Phase 14: it would be a spam relay and the link is shown once). WhatsApp Business API is not built | Low | - |
 | P13-7 | A replaced password link keeps the old password; the photographer must tell guests the new link, not the password (the old link answers "unavailable") | Low | - |
@@ -127,7 +128,7 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 
 | ID | Item | Sev | Phase |
 |---|---|---|---|
-| P15-1 | **Watermark position and opacity are not built.** The existing text watermark stays an event setting that applies to guest images immediately; it is not part of the draft/publish design and the editor only shows its status. **Re-phased again in Phase 17 (your decision: no carry-overs); target 21, my proposal** | Low | 21 |
+| P15-1 | **Watermark position and opacity are not built.** The existing text watermark stays an event setting that applies to guest images immediately; it is not part of the draft/publish design. **CLOSED in Phase 18**: position and strength of the text, and a sponsor or workspace logo, are on the Sponsors & branding tab with a live preview | Low | done |
 | P15-2 | The bundled fonts cover Latin, Latin Extended, Cyrillic and Vietnamese (Greek too for Source Serif) only; Devanagari and other scripts use the phone's own font. Licence check is yours (D12) | Low | owner (D12) |
 | P15-3 | The unsaved-changes guard in the design editor is the browser's leave-page warning only; there is no in-app blocker when you click another tab of the portal | Low | - |
 | P15-4 | A **standalone gallery is an event record** (`kind = gallery`) with the same storage, links and guest portal. It has no separate delivery model, no face search (turning it on answers 409) and no AI Delivery tab. **Proofing works for galleries since Phase 16** | Low | - |
@@ -151,6 +152,26 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | P16-8 | Each submitted round is stored as a frozen list (used for the "file name changed since submission" and "no longer available" flags), but there is no page that lists earlier rounds | Low | - |
 | P16-9 | Checked in a desktop Chromium at 1280 px and a touch-emulated 390 px phone, not on a real phone and not with a screen reader (D6) | Med | owner (D6) |
 
+## B10. New in Phase 18 (known limits)
+
+| ID | Item | Sev | Phase |
+|---|---|---|---|
+| P18-1 | **"Unique visitors" is an estimate that can only be too high**: it counts visits that arrived without a valid guest cookie, so a cleared cookie, a new device or a private window counts again. No identifier is added to improve it (by the privacy rule). Visits recorded before Phase 18 carry no such mark | Low | by design |
+| P18-2 | Analytics are **computed live** from the audit log and a few tables; there is no pre-aggregation and no load test with millions of rows. The window is capped at 400 days (hourly: 31 days) | Med | 22/23 |
+| P18-3 | **Source tracking**: only a QR made in QR Studio after Phase 18 carries `?s=qr`; older printed codes, pasted links and links opened from an alert e-mail count as "link" or "alert e-mail". No per-poster tracking beyond one link per place (P13-4) | Low | - |
+| P18-4 | **Shares and downloads are what the app can see**: only a successful phone share-sheet call counts as a share (copying a link, screenshots and "save image" are invisible) | Low | by design |
+| P18-5 | E-mail delivery numbers start with Phase 18 (plus finished rows that still existed at migration) and were verified only against the local Mailpit catcher (D10) | Med | with D10 |
+| P18-6 | **Lead capture** sends nothing to a sponsor or any CRM: the host exports a CSV. Wording and the 90-day keep are drafts (**D15**); without mail set up a lead is stored "not verified"; at most 5,000 per event | Med | with D15 / D3 |
+| P18-7 | **Overlay**: only web-size guest photos and guest ZIPs are stamped, never originals; a stamp is deterrence, not protection (it can be cropped); one overlay per event | Low | - |
+| P18-8 | **Pause**: one reversible switch for the whole event (no schedule, no per-link pause, no automatic slow-down); a page already open may show an ordinary error until its next check | Low | - |
+| P18-9 | **Report link**: one per event, no password or expiry; anyone holding it sees the engagement totals; no scheduled or e-mailed reports; no server-made PDF (use the browser's Print > Save as PDF) | Low | - |
+| P18-10 | **Event agency management is not built** (several client events and billing under one agency, per-client branding and access). Re-phased to the CRM phase by your decision | Med | 19 |
+| P18-11 | **Multiple photographers**: uploads are attributed and totalled per team member; no per-photographer permission, shift or payout view | Low | - |
+| P18-12 | The workspace-wide numbers are an API (`/api/workspaces/{org}/analytics`) and a 30-day line on the home page; no dedicated workspace analytics page yet | Low | 19 |
+| P18-13 | "Browsing now" counts unexpired guest sessions (not live presence); the operations panel refreshes every 10 seconds (no websockets) | Low | - |
+| P18-14 | The conference "Sessions" layout groups by album and only photos already loaded | Low | - |
+| P18-15 | Charts are hand-drawn SVG with a table alternative; checked in desktop Chromium at 1280 and a touch-emulated 390 px phone, **not with a screen reader or on a real phone** (D6) | Med | owner (D6) |
+
 ## B9. New in Phase 17 (known limits)
 
 | ID | Item | Sev | Phase |
@@ -167,6 +188,12 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | P17-10 | The manual reminder can be sent once per 12 hours and the automatic one once per reply; there is no page that lists reminders already sent (only the Activity entry and the notification) | Low | - |
 | P17-11 | Checked in a desktop Chromium at 390 and 1280 px and a touch-emulated phone, **not on a real phone, not with a screen reader, and the calendar file was not imported into a real calendar app** (D6) | Med | owner (D6) |
 | P17-12 | The confirmation dialog on "Send a reminder now" was added after the browser walkthrough and was checked by tests, `tsc` and a build only, not in the browser | Low | next walkthrough |
+
+## C-9. Closed in Phase 18
+
+- **Event analytics** (visits, unique-visitor estimate, QR / link / alert-e-mail sources, funnel, hourly / daily / monthly series, registrations kept apart, found / found nothing, downloads and shares, per-link numbers, processing, storage, e-mail delivery, uploads per photographer), CSV, printable report and a read-only report link; **large-event operations** (live numbers, pause and resume guests); **sponsors and branded overlays**; **consent-based lead capture** with double opt-in; **conference theme and sessions layout**. Migration **0014** (additive).
+- **P12-6, P12-7, P15-1 closed; P13-4 partly closed.** The Sharing tab's per-link counts no longer shrink when guest sessions are purged.
+- **Re-phased by your decision**: event agency management -> Phase 19 (CRM).
 
 ## C-8. Closed in Phase 17
 

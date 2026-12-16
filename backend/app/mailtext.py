@@ -89,6 +89,24 @@ def rsvp_confirm(
     return subject, body
 
 
+def lead_confirm(
+    event: str, recipient: str, sponsor: str | None, notice: str, confirm_url: str, withdraw_url: str
+):
+    """Sent to the address a guest typed into the 'stay in touch' card. Nothing is switched on until
+    they press the link, so a stranger who typed someone else's address only causes this one mail."""
+    who = f"{recipient} and {sponsor}" if sponsor else recipient
+    subject = f"Confirm: stay in touch with {recipient}"
+    body = (
+        f"Someone (hopefully you) asked at the {event} photo gallery to be contacted by {who}.\n\n"
+        f"What was agreed: {notice}\n\n"
+        f"To confirm, open this link:\n{confirm_url}\n\n"
+        "If this was not you, ignore this e-mail - nothing is sent and the address is deleted "
+        "automatically within two days.\n\n"
+        f"Withdraw and delete your details at any time: {withdraw_url}" + SIGNATURE
+    )
+    return subject, body
+
+
 def rsvp_reminder(title: str, when: str, where: str, invitation_url: str, unsubscribe_url: str):
     subject = f"Reminder: {title}"
     lines = [f"A reminder about {title}.", f"When: {when}"]

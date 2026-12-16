@@ -148,6 +148,8 @@ class EventOut(BaseModel):
     internal_notes: str | None = None
     cover_asset_id: uuid.UUID | None = None
     cover_url: str | None = None
+    guest_paused: bool = False  # Phase 18: guests are held out (staff previews still work)
+    guest_pause_note: str | None = None
     album_count: int = 0
     # published = active and reachable through at least one live guest link (derived, never stored)
     published: bool = False
@@ -172,6 +174,10 @@ _FULL_ACCESS = (
     "proofing.manage",
     "invitation.view",
     "invitation.manage",
+    "analytics.view",
+    "analytics.manage",  # report link, operations panel, pause guest access
+    "sponsors.manage",  # sponsors and the photo overlay
+    "leads.manage",
 )
 
 
@@ -299,6 +305,8 @@ def _enrich(db, rows: list[tuple[Event, str]]) -> list[EventOut]:
                 cover_url=f"/api/assets/{e.cover_asset_id}/thumb"
                 if e.cover_asset_id in cover_ok
                 else None,
+                guest_paused=e.guest_paused_at is not None,
+                guest_pause_note=e.guest_pause_note,
                 album_count=albums.get(e.id, 0),
                 published=e.state == "active" and e.id in live,
                 last_activity_at=active_at.get(e.id) or e.created_at,

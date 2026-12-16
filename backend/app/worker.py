@@ -26,6 +26,7 @@ from app import (
     imagepolicy,
     invitations,
     jobs,
+    leads,
     outbox,
     profiling,
     removals,
@@ -588,6 +589,9 @@ def main(argv: list[str] | None = None) -> int:
             _guarded(
                 "invitation reminders and address tidy-up",
                 lambda: _with_db(lambda db, _s: invitations.sweep(db), storage),
+            )
+            _guarded(
+                "lead tidy-up", lambda: _with_db(lambda db, _s: leads.sweep(db), storage)
             )
             _guarded(
                 "mail housekeeping", lambda: _with_db(lambda db, _s: outbox.sweep(db), storage)

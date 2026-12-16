@@ -3,8 +3,9 @@ import { Navigate, useLocation } from 'react-router'
 import type { ReactNode } from 'react'
 import { auth } from '../api/photographer'
 import { guest } from '../api/guest'
-import { ApiError, isUnauthorized } from '../api/http'
+import { ApiError, isPaused, isUnauthorized } from '../api/http'
 import { PageSpinner } from '../components/ui'
+import { PausedNotice } from '../pages/guest/PausedNotice'
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -12,7 +13,7 @@ export const queryClient = new QueryClient({
       refetchOnWindowFocus: false,
       staleTime: 15_000,
       // 4xx answers are decisions, not glitches: do not retry them
-      retry: (count, err) => !(err instanceof ApiError && err.status < 500 && err.status !== 0) && count < 2,
+      retry: (count, err) => !(err instanceof ApiError && err.status < 500 && err.status !== 0) && !isPaused(err) && count < 2,
     },
   },
 })
@@ -62,6 +63,7 @@ export function RequireAuth({ children }: { children: ReactNode }) {
 export function RequireGuest({ children }: { children: ReactNode }) {
   const s = useGuestSession()
   if (s.isPending) return <PageSpinner label="Opening the gallery" />
+  if (isPaused(s.error)) return <PausedNotice note={(s.error as ApiError).message} onRetry={() => void s.refetch()} />
   if (!s.data) return <Navigate to="/guest/ended" replace />
   return children
 }

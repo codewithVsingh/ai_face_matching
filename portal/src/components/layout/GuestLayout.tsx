@@ -5,6 +5,7 @@ import { guest } from '../../api/guest'
 import { useGalleryFonts } from '../../features/gallery/fonts'
 import { galleryStyle, resolveBody, resolveHeading } from '../../features/gallery/themes'
 import { NewPhotosBanner } from '../../features/guest/NewPhotosBanner'
+import { SponsorBand } from '../../features/guest/SponsorBand'
 import { registerGuestShell, useGuestManifest } from '../../features/guest/pwa'
 import { useGuestSession } from '../../lib/session'
 import { Icon, type IconName } from '../ui'
@@ -134,6 +135,7 @@ export function GuestLayout() {
           <main id="main" className="guest-main">
             <NewPhotosBanner />
             <Outlet />
+            <SponsorBand />
             <footer className="border-t border-line py-5 text-center text-xs text-muted">
               <p className="mx-auto max-w-xl px-4">
                 Private to people with the link. Face matching, if used, only searches this event and your selfie is never stored.

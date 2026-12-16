@@ -32,7 +32,7 @@ from pathlib import Path
 from sqlalchemy import and_, delete, or_, select, text, update
 from sqlalchemy.orm import Session, sessionmaker
 
-from app import tombstones, watermark
+from app import overlay, tombstones, watermark
 from app.config import get_settings
 from app.deps import WRITE_ROLES
 from app.guest_deps import GuestContext, visible_asset_filter
@@ -330,7 +330,7 @@ def _build(db: Session, storage: StorageAdapter, export_id: uuid.UUID) -> None:
         )
     }
     want = "original" if quality == "original" else "preview"
-    stamp = None if staff else event.watermark_text  # guests only; originals are never stamped
+    stamp = None if staff else overlay.resolve(db, event)  # guests only; originals are never stamped
     org_id, event_id = export.org_id, export.event_id
 
     fd, tmp_name = tempfile.mkstemp(prefix="afm-export-", suffix=".zip")

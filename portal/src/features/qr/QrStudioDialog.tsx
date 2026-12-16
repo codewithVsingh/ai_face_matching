@@ -66,7 +66,9 @@ function Studio({ created, event, purpose, startMessage }: { created: QrLink; ev
   const studioName = showStudio ? (profile?.name ?? '') : ''
   const options = useMemo(() => ({ template, size, showPhoto: showPhoto && !!assets.photo, showStudio: showStudio && (!!studioName || !!assets.logo) }), [template, size, showPhoto, assets.photo, showStudio, studioName, assets.logo])
   const content = useMemo(
-    () => ({ headline, subline, eventName: event.name, meta, studioName, accent, url }),
+    // only the code inside the poster carries ?s=qr, so a scan is told apart from a pasted link in the visit numbers;
+    // the link people copy or send stays plain
+    () => ({ headline, subline, eventName: event.name, meta, studioName, accent, url: `${url}?s=qr` }),
     [headline, subline, event.name, meta, studioName, accent, url],
   )
   const drawn = useMemo(() => ({ ...assets, logo: showStudio ? assets.logo : null }), [assets, showStudio])

@@ -1,20 +1,21 @@
 """The photographer dashboard (Phase 9): real numbers for the active workspace, nothing invented.
 Counts follow the same visibility rule as the events list, so an assigned collaborator only ever sees
-their own events. Metrics that belong to later phases (views, downloads, revenue) are not offered."""
+their own events. Guest activity (Phase 18) is aggregate counts only; revenue is not offered."""
 
 from __future__ import annotations
 
 import uuid
-from datetime import date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 from fastapi import APIRouter
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 
 from app.api.events import EventOut, _enrich, visible_events
 from app.deps import ActiveWorkspace, CurrentUser, DbSession
 from app.models import (
     UPLOAD_ACTIVE_STATES,
+    AuditEvent,
     MediaAsset,
     UploadSession,
 )
@@ -31,7 +32,18 @@ class FailedAsset(BaseModel):
     created_at: datetime
 
 
+class GuestActivity(BaseModel):
+    """What guests did in the last 30 days across the events the caller can see: totals only."""
+
+    days: int
+    visits: int
+    searches: int
+    downloads: int
+    shares: int
+
+
 class Dashboard(BaseModel):
+    guest_activity: GuestActivity | None = None
     events_total: int
     galleries_total: int = 0
     events_active: int
@@ -47,6 +59,37 @@ class Dashboard(BaseModel):
     recent_events: list[EventOut]
     upcoming_events: list[EventOut]
     failed_assets: list[FailedAsset]
+
+
+ACTIVITY_DAYS = 30
+
+
+def _guest_activity(db, event_ids: list[uuid.UUID]) -> GuestActivity:
+    since = datetime.now(UTC) - timedelta(days=ACTIVITY_DAYS)
+    rows = dict(
+        db.execute(
+            select(AuditEvent.action, func.count())
+            .where(
+                AuditEvent.event_id.in_(event_ids),
+                AuditEvent.created_at >= since,
+                AuditEvent.meta["preview"].astext.is_(None),
+                or_(
+                    and_(AuditEvent.action == "guest.enter", AuditEvent.decision == "allow"),
+                    AuditEvent.action.in_(
+                        ("guest.search", "guest.download", "guest.export.download", "guest.share")
+                    ),
+                ),
+            )
+            .group_by(AuditEvent.action)
+        ).all()
+    )
+    return GuestActivity(
+        days=ACTIVITY_DAYS,
+        visits=int(rows.get("guest.enter", 0)),
+        searches=int(rows.get("guest.search", 0)),
+        downloads=int(rows.get("guest.download", 0)) + int(rows.get("guest.export.download", 0)),
+        shares=int(rows.get("guest.share", 0)),
+    )
 
 
 @router.get("", response_model=Dashboard)
@@ -98,6 +141,7 @@ def dashboard(user: CurrentUser, db: DbSession, active: ActiveWorkspace) -> Dash
                     created_at=a.created_at,
                 )
             )
+    activity = _guest_activity(db, ids) if ids else None
     today = date.today()
     live_active = [e for e in events if e.state == "active"]
     recent = sorted(everything, key=lambda e: e.last_activity_at or e.created_at, reverse=True)[:5]
@@ -106,6 +150,7 @@ def dashboard(user: CurrentUser, db: DbSession, active: ActiveWorkspace) -> Dash
         key=lambda e: e.event_date,
     )[:5]
     return Dashboard(
+        guest_activity=activity,
         galleries_total=len(galleries),
         events_total=len(events),
         events_active=len(live_active),

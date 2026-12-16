@@ -186,14 +186,20 @@ def face_count(db: Session, event_id: uuid.UUID) -> int:
     )
 
 
-def guest_results(db: Session, event: Event) -> dict[str, int]:
+MIN_SEARCHES_FOR_RATE = 20  # below this a percentage of searches says nothing (Phase 18)
+
+
+def guest_results(db: Session, event: Event) -> dict[str, int | bool]:
     """What guests got out of it, as counts only (no person, no selfie, no photo ids). A search
-    that returned nothing is counted from the audit row written for every search."""
+    that returned nothing is counted from the audit row written for every search. A staff preview is
+    not a guest and is left out. For dates and links see the Analytics tab."""
     searches = func.count()
     empty = func.count().filter(AuditEvent.meta["result_count"].astext == "0")
     s, zero = db.execute(
         select(searches, empty).where(
-            AuditEvent.event_id == event.id, AuditEvent.action == "guest.search"
+            AuditEvent.event_id == event.id,
+            AuditEvent.action == "guest.search",
+            AuditEvent.meta["preview"].astext.is_(None),
         )
     ).one()
     given = db.scalar(
@@ -210,6 +216,8 @@ def guest_results(db: Session, event: Event) -> dict[str, int]:
         "searches_without_results": zero,
         "consents_given": given or 0,
         "consents_withdrawn": withdrawn or 0,
+        # Phase 18 (P12-7): the "many searches found nothing" note needs enough searches to mean anything
+        "enough_data": s >= MIN_SEARCHES_FOR_RATE,
     }
 
 

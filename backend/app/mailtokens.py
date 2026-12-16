@@ -18,7 +18,20 @@ from app.config import get_settings
 # Phase 17 adds the invitation purposes: `invite` (the invitation's own link; `extra` is its link
 # version, so "Replace link" kills the old one), `rsvp` (a guest's right to change or withdraw THEIR
 # reply; `extra` is the event id), `rsvp_confirm` and `rsvp_unsub` (the links in an RSVP e-mail).
-PURPOSES = ("confirm", "unsub", "return", "invite", "rsvp", "rsvp_confirm", "rsvp_unsub")
+# Phase 18: `report` (the read-only report link; `extra` is its link version) and `lead_confirm` /
+# `lead_unsub` (the links in a lead's confirmation e-mail).
+PURPOSES = (
+    "confirm",
+    "unsub",
+    "return",
+    "invite",
+    "rsvp",
+    "rsvp_confirm",
+    "rsvp_unsub",
+    "report",
+    "lead_confirm",
+    "lead_unsub",
+)
 
 
 def _mac(purpose: str, obj_id: uuid.UUID, extra: str = "") -> bytes:

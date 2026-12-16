@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
-import { useOutletContext, useSearchParams } from 'react-router'
+import { Link, useOutletContext, useSearchParams } from 'react-router'
 import { aiDelivery, assets as assetsApi } from '../../api/photographer'
 import type { AttentionItem, AttentionState, DeliveryState, DeliverySummary, EventItem } from '../../api/types'
 import { Alert, Badge, Button, Card, ConfirmDialog, EmptyState, PageSpinner, SelectField, useToast } from '../../components/ui'
@@ -173,11 +173,13 @@ function Overview({ event, s, onAttention }: { event: EventItem; s: DeliverySumm
           ))}
         </dl>
         {s.guests.consents_withdrawn > 0 && <p className="mt-2 text-sm text-muted">{plural(s.guests.consents_withdrawn, 'guest')} withdrew consent.</p>}
-        {s.guests.searches > 0 && s.guests.searches_without_results / s.guests.searches > 0.4 && (
+        {s.guests.enough_data && s.guests.searches_without_results / s.guests.searches > 0.4 && (
           <Alert tone="neutral" className="mt-3">
-            Many searches found nothing. Check that every photo has been scanned, and see “No clear face” and “No face found” under Needs attention.
+            {Math.round((s.guests.searches_without_results / s.guests.searches) * 100)}% of the {s.guests.searches.toLocaleString()} searches found nothing. Check that every photo has been scanned, and see “No clear face” and “No face found” under Needs attention.{' '}
+            <Link to="../analytics" relative="path" className="underline">See it over time in Analytics</Link>
           </Alert>
         )}
+        {!s.guests.enough_data && s.guests.searches > 0 && <p className="mt-2 text-sm text-muted">Too few searches so far to say whether many found nothing (this needs 20). Staff previews are not counted.</p>}
       </Card>
 
       <Card>

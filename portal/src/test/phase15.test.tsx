@@ -130,8 +130,8 @@ const shell = {
 // ---------------------------------------------------------------------------------------------
 
 describe('theme library', () => {
-  it('offers the classic look plus the four named themes', () => {
-    expect(THEMES.map((t) => t.id)).toEqual(['classic', 'fine_art', 'cinematic', 'modern_corporate', 'wedding_editorial'])
+  it('offers the classic look plus the four named themes and (Phase 18) the conference theme', () => {
+    expect(THEMES.map((t) => t.id)).toEqual(['classic', 'fine_art', 'cinematic', 'modern_corporate', 'wedding_editorial', 'conference'])
   })
 
   it.each(THEMES.flatMap((t) => (['light', 'dark'] as const).map((m) => [t.id, m] as const)))('%s (%s) keeps every text and button colour readable', (id, mode) => {

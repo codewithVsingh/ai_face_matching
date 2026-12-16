@@ -1,5 +1,19 @@
-import { api } from './http'
+import { api, ApiError } from './http'
 import type {
+  AnalyticsQuery,
+  EventAnalytics,
+  EventOperations,
+  EventReport,
+  LeadConfig,
+  LeadConfigInput,
+  LeadPage,
+  LeadState,
+  Overlay,
+  OverlayBody,
+  ReportLink,
+  Sponsor,
+  SponsorInput,
+  WorkspaceAnalytics,
   AttentionPage,
   AttentionState,
   DeliverySummary,
@@ -473,4 +487,70 @@ export const invitationApi = {
   remind: (eventId: string) => api<{ queued: number }>(`/api/events/${eventId}/invitation/remind`, { method: 'POST' }),
   /** the address the browser opens to download the file (same site, signed in by the cookie) */
   exportUrl: (eventId: string) => `/api/events/${eventId}/invitation/replies/export.csv`,
+}
+
+/** Phase 18: analytics. Aggregates only; the CSV is a plain download built on request, never stored. */
+const analyticsQs = (q: AnalyticsQuery) => {
+  const p = new URLSearchParams()
+  // the server's names for the two ends of the range are `from` and `to`
+  if (q.first) p.set('from', q.first)
+  if (q.last) p.set('to', q.last)
+  if (q.tz) p.set('tz', q.tz)
+  if (q.grain) p.set('grain', q.grain)
+  const s = p.toString()
+  return s ? `?${s}` : ''
+}
+export const analyticsApi = {
+  get: (eventId: string, q: AnalyticsQuery = {}) => api<EventAnalytics>(`/api/events/${eventId}/analytics${analyticsQs(q)}`),
+  csvUrl: (eventId: string, q: AnalyticsQuery = {}) => `/api/events/${eventId}/analytics/export.csv${analyticsQs(q)}`,
+  workspace: (orgId: string, q: AnalyticsQuery = {}) => api<WorkspaceAnalytics>(`/api/workspaces/${orgId}/analytics${analyticsQs(q)}`),
+  operations: (eventId: string) => api<EventOperations>(`/api/events/${eventId}/operations`),
+  pause: (eventId: string, note: string) => api<EventOperations>(`/api/events/${eventId}/operations/pause`, { method: 'POST', json: { note: note.trim() || null } }),
+  resume: (eventId: string) => api<EventOperations>(`/api/events/${eventId}/operations/resume`, { method: 'POST' }),
+  reportLink: (eventId: string) => api<ReportLink>(`/api/events/${eventId}/report-link`),
+  enableReportLink: (eventId: string, replace = false) =>
+    api<ReportLink>(`/api/events/${eventId}/report-link${replace ? '?replace=true' : ''}`, { method: 'POST' }),
+  disableReportLink: (eventId: string) => api(`/api/events/${eventId}/report-link`, { method: 'DELETE' }),
+  /** the public read-only report: no sign-in, the link's secret is in the path */
+  report: (token: string, q: AnalyticsQuery = {}) => api<EventReport>(`/api/report/${encodeURIComponent(token)}${analyticsQs(q)}`),
+}
+
+/** Phase 18: sponsors, the photo overlay and the consent-based lead card. */
+export const sponsorsApi = {
+  list: (eventId: string) => api<Sponsor[]>(`/api/events/${eventId}/sponsors`),
+  add: (eventId: string, b: SponsorInput) => api<Sponsor>(`/api/events/${eventId}/sponsors`, { method: 'POST', json: b }),
+  patch: (eventId: string, id: string, b: Partial<SponsorInput> & { sort_order?: number }) =>
+    api<Sponsor>(`/api/events/${eventId}/sponsors/${id}`, { method: 'PATCH', json: b }),
+  remove: (eventId: string, id: string) => api(`/api/events/${eventId}/sponsors/${id}`, { method: 'DELETE' }),
+  setLogo: (eventId: string, id: string, file: File) => {
+    // the server reads a multipart form with one field called `file` (like the workspace logo)
+    const form = new FormData()
+    form.append('file', file)
+    return api<Sponsor>(`/api/events/${eventId}/sponsors/${id}/logo`, { method: 'PUT', body: form })
+  },
+  removeLogo: (eventId: string, id: string) => api<Sponsor>(`/api/events/${eventId}/sponsors/${id}/logo`, { method: 'DELETE' }),
+  overlay: (eventId: string) => api<Overlay>(`/api/events/${eventId}/overlay`),
+  saveOverlay: (eventId: string, b: OverlayBody) => api<Overlay>(`/api/events/${eventId}/overlay`, { method: 'PUT', json: b }),
+  /** a synthetic test picture stamped with the settings being edited; nothing is saved */
+  previewOverlay: async (eventId: string, b: OverlayBody): Promise<Blob> => {
+    const res = await fetch(`/api/events/${eventId}/overlay/preview`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'image/jpeg' },
+      body: JSON.stringify(b),
+    })
+    if (!res.ok) throw new ApiError(res.status, 'Could not make the preview', null)
+    return res.blob()
+  },
+}
+export const leadsApi = {
+  config: (eventId: string) => api<LeadConfig>(`/api/events/${eventId}/leads/config`),
+  saveConfig: (eventId: string, b: LeadConfigInput) => api<LeadConfig>(`/api/events/${eventId}/leads/config`, { method: 'PUT', json: b }),
+  list: (eventId: string, p: { state?: LeadState; q?: string; offset?: number } = {}) => {
+    const qs = new URLSearchParams({ limit: '50', offset: String(p.offset ?? 0) })
+    if (p.state) qs.set('state', p.state)
+    if (p.q) qs.set('q', p.q)
+    return api<LeadPage>(`/api/events/${eventId}/leads?${qs}`)
+  },
+  remove: (eventId: string, id: string) => api(`/api/events/${eventId}/leads/${id}`, { method: 'DELETE' }),
+  csvUrl: (eventId: string) => `/api/events/${eventId}/leads/export.csv`,
 }

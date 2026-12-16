@@ -343,3 +343,60 @@ Audit actions (ids and counts only, never a name, note, address or link): `invit
 **Mail**: new kinds `invitation.confirm` and `invitation.reminder` through the Phase 14 outbox (`dedupe_key` per reply, queued unsent mail cancelled when an address is dropped); new token purposes `invite`, `rsvp`, `rsvp_confirm`, `rsvp_unsub` in `app/mailtokens.py` (derived, nothing stored). The confirmation's "change your reply" link is `/i/<link>?e=<edit token>`: the page keeps the token on that device and removes it from the address bar. Worker: `invitations.sweep` every 5 minutes (automatic reminder once per reply when "days before" is reached; unconfirmed addresses dropped after 48 hours; every address dropped 14 days after the event ends and on archive).
 
 Portal routes: `/app/events/:id/invitation`, `/app/events/:id/invitation/replies` (studio, event tab "Invitation"); `/i/:token`, `/i/mail/confirm`, `/i/mail/unsubscribe` (guests, outside the app shell).
+
+## Phase 18 changes (analytics and corporate solutions; migration `0014`)
+
+**Privacy rule that governs every endpoint below:** analytics are aggregates. No response, CSV, report or audit row carries a guest session id, token, network address, user agent, e-mail address or any face / embedding data, and no endpoint lists or looks up individual visits. Face data is never read by `app/analytics.py` (a test fails if the word "embedding" appears there).
+
+**New capabilities** (`app/permissions.py`, `api/events.py`): `analytics.view` (assigned collaborator and organizer, and the full-access roles), `leads.manage` (assigned organizer and full-access roles), `analytics.manage` and `sponsors.manage` (owner, admin and photographer only). Others get 404 like any event they cannot see.
+
+### Analytics (studio)
+
+| Endpoint | Notes |
+|---|---|
+| `GET /api/events/{id}/analytics?first=&last=&tz=&grain=` | needs `analytics.view`; `first` / `last` are local dates (default: last 30 days), `tz` an IANA zone (default: the workspace's, else UTC; unknown -> 422), `grain` `hour` / `day` / `month` (default hour for 1 to 2 days, else day). At most **400 days**; hourly at most **31 days**. Returns `Analytics`: `visits`, `unique_visitors` (an estimate that can only be too high), `returning_visits`, `unclassified_visits` (visits recorded before Phase 18), `sources` (qr / link / alert_email / other), `registrations` (face-search consents, alert sign-ups, active subscribers now, RSVP replies, leads: **never blended**), `discovery` (searches, found, found nothing, withdrawn consents, `nothing_rate` only when `enough_data`, i.e. at least 20 searches), `downloads` (single web / original, ZIP requests and fetches, photos in ZIPs, shares), `funnel` (visits -> consented -> searched -> found -> downloaded, computed per session **inside SQL**, five totals returned), `series` (a bucket per hour / day / month, empty ones as zeros, local time), `links` (per link: label, state, visits, searches, downloads; durable), `processing`, `storage`, `mail` (from the durable daily counters plus the live queue), `photographers` (team members who uploaded: name, photos, ready, failed, bytes) and `definitions` (what each number means). Staff previews are never counted. Rate limit `analytics.read`. |
+| `GET /api/events/{id}/analytics/export.csv` | same query and permission; UTF-8 with BOM, CRLF, cells starting with `= + - @`, tab or CR prefixed with `'`; `Cache-Control: no-store`; built on download, never stored; audited (`analytics.export`) with a row count |
+| `GET /api/workspaces/{org}/analytics` | owner / admin / photographer of that workspace: totals and a per-event table (id, name, visits, searches, downloads) |
+| `GET /api/events/{id}/operations` | needs `analytics.view`: paused flag and note, jobs waiting / running, failure rate over 24 hours, guest sessions open now, visits and searches in the last 15 minutes, e-mail waiting, photos processing / failed. Polled every 10 seconds by the portal (rate limit `analytics.live`) |
+| `POST /api/events/{id}/operations/pause` `{note?}` and `.../resume` | needs `analytics.manage`; note <= 200 characters. While paused `POST /api/guest/enter` and every guest request answer **503** `{code: "guest_paused", message}` with `Retry-After: 60`; staff previews still work. Audited (`event.guest_pause` with only `has_note`, `event.guest_resume`). `EventOut` gains `guest_paused` and `guest_pause_note`. |
+| `GET / POST / DELETE /api/events/{id}/report-link` | needs `analytics.manage`; `POST ?replace=true` makes a new link and the old one answers 404 at once. Returns `{enabled, path}`; the link is **derived** (`HMAC("report:<event>:<version>")`), never stored. Audited (`report_link.enable`, `.replace`, `.disable`) |
+| `GET /api/report/{token}?first=&last=&tz=&grain=` | **public, no login and no cookie**: engagement only (event name and date, visits, unique visitors, sources, registrations, discovery, downloads, funnel, series, definitions). No links, photographers, processing, storage, mail, leads or replies. A forged, replaced, switched-off or archived link answers one 404. `Cache-Control: no-store`, `X-Robots-Tag: noindex, nofollow`; rate limit `report.view` per IP |
+
+`GET /api/events/{id}/grants` per-link `visits` / `searches` now take the larger of the session-derived and the audit-derived count, so they no longer shrink when guest sessions are purged. `GET /api/dashboard` gains `guest_activity` (30-day totals across the events the caller can see). `GET /api/events/{id}/ai-delivery` guests block gains `enough_data` and excludes staff previews.
+
+### Guest-side measurements
+
+* `POST /api/guest/enter` accepts `src: "qr"` (the only value; anything else is 422). The audit row `guest.enter` now carries `grant`, `returning` (the browser held a valid, not revoked session) and `src` (`qr`, `link` or `alert_email`). QR Studio adds `?s=qr` **only inside the encoded QR**, so a pasted link is told apart from a scan; older printed codes count as links.
+* `guest.search`, `guest.download`, `guest.consent_granted` and `guest.export.request` carry `grant` (and `preview: true` for a staff preview); `guest.export.request` also carries `session` (so the funnel can be counted inside SQL; it is never returned).
+* `POST /api/guest/share` (204): counts one successful share-sheet call (`guest.share`, rate limit `guest.share`); carries no photo, name or address.
+
+### Sponsors, overlay and leads (studio)
+
+| Endpoint | Notes |
+|---|---|
+| `GET / POST /api/events/{id}/sponsors`, `PATCH / DELETE .../{sid}` | needs `sponsors.manage`; at most 6 per event (serialised by the event row lock); `name` 1 to 80, `url` https only (no credentials, spaces or dotless hosts), `show_in_gallery`, `use_in_overlay`, `sort_order`. Audited (`sponsor.add`, `.edit`, `.delete`) |
+| `PUT / DELETE /api/events/{id}/sponsors/{sid}/logo`, `GET` | PNG, JPEG or WebP, one frame, pixel cap from settings, re-encoded to PNG <= 256 px (metadata dropped); bad files 422. Audited (`sponsor.logo_set`, `.logo_removed`) |
+| `GET / PUT /api/events/{id}/overlay` | the look of the stamp guests see: `text_position` (tiled, center, four corners), `text_opacity` 10 to 100, `logo_source` none / workspace / sponsor, `sponsor_id`, `logo_position` (3 x 3 grid), `logo_opacity` 10 to 100, `logo_scale` 8 to 40. The defaults reproduce the Phase 15 text watermark **byte for byte**. Audited (`overlay.save`) |
+| `POST /api/events/{id}/overlay/preview` | stamps a made-up gradient picture with the settings in the body and returns the JPEG (`no-store`); saves nothing; rate limit `overlay.preview` |
+| `GET / PUT /api/events/{id}/leads/config` | needs `leads.manage`: `enabled`, `headline`, `purpose`, `recipient_label`, `share_with_sponsor_id`, `ask_name`, `ask_company`. Returns the **exact notice a guest ticks** (`notice`), `notice_version` (rises only when purpose, recipient, sponsor, or what is asked changes), `mail_configured`, totals, `retention_days` (90). Audited (`leads.config`) |
+| `GET /api/events/{id}/leads?state=&q=&limit=&offset=`, `DELETE .../{lid}` | list (name, e-mail, company, state `pending` / `confirmed` / `unverified`, notice version, times) and delete one. Audited (`leads.delete`, no address) |
+| `GET /api/events/{id}/leads/export.csv` | neutralised, `no-store`, includes a `verified` column, never stored; audited (`leads.export`) with a row count |
+
+The staff overlay never touches originals or staff views: only `GET /api/guest/assets/{id}/file?...` for web-size photos and guest ZIPs are stamped (`overlay.resolve`), and the cache key includes the whole spec and the logo's hash.
+
+### Guest-side corporate features
+
+| Endpoint | Notes |
+|---|---|
+| `GET /api/guest/corporate` | `{sponsors: [{id, name, url, logo_url}], lead: {headline, notice, notice_version, ask_name, ask_company, recipient, shared_with, verification: email / none, preview} \| null}`; only sponsors marked "show in gallery" |
+| `GET /api/guest/sponsors/{sid}/logo` | inside a guest session only |
+| `POST /api/guest/lead` `{email, name?, company?, consent, notice_version}` | needs a guest session and a **ticked box** (422 otherwise); `notice_version` must match (409 `notice_changed`); a staff preview answers 409 `preview`; a full card (5000) 409 `closed`; the answer is the same for a new and an existing address; rate limits `guest.lead` (per session), `guest.lead_ip`, `guest.lead_address` (3 a day). The lead row has **no session id and no link to a search, a photo or a face**; the audit row `guest.lead` carries only the event id. With mail set up the lead is `pending` and a double opt-in mail (`lead.confirm`) is queued; without mail it is stored `unverified` and labelled so |
+| `POST /api/lead/mail/confirm` `{token}`, `POST /api/lead/mail/withdraw` `{token}`, `POST /api/lead/mail/one-click?t=` | **public**: the buttons behind the mail links (a GET never changes anything). Confirm answers `{event_name, recipient}` or 404 (expired after 48 hours or withdrawn); withdraw and one-click delete the lead and cancel any queued mail, and answer 204 even for a forged token |
+
+Retention: unconfirmed leads are deleted after 48 hours, every lead 90 days after the event's last day (undated events: 90 days after it was given), when the event is archived and with the event; the worker sweeps (`leads.sweep`) every 5 minutes.
+
+**Mail**: new kind `lead.confirm`; token purposes `report`, `lead_confirm`, `lead_unsub` in `app/mailtokens.py`. Finished mail now also bumps the durable daily counter `mail.<sent|failed|expired>.<family>` so delivery numbers survive the 14-day deletion of outbox rows.
+
+**Gallery design**: theme `conference` and photo layout `sessions` are added to the fixed choices (anything else is still 422).
+
+Portal routes: `/app/events/:id/analytics`, `/app/events/:id/analytics/report` (print page), `/app/events/:id/sponsors`, `/app/events/:id/leads` (studio); `/r/:token` (public report), `/l/mail/confirm`, `/l/mail/withdraw` (guests, outside the app shell).

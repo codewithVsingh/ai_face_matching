@@ -29,7 +29,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from app import collections as collection_sets
 from app import consent as consent_notice
-from app import exports, guest_view, jobs, mailer, register, tombstones, watermark
+from app import exports, guest_view, jobs, mailer, overlay, register, tombstones, watermark
 from app.api.assets import bytes_response, file_response
 from app.audit import audit
 from app.config import get_settings
@@ -44,6 +44,7 @@ from app.guest_deps import (
     Guest,
     GuestContext,
     ensure_gate_open,
+    ensure_not_paused,
     load_visible_asset,
     scope_filter,
     visible_asset_filter,
@@ -88,6 +89,9 @@ SELFIE_TYPES = {"image/jpeg", "image/png", "image/webp"}
 class EnterIn(BaseModel):
     token: str = Field(min_length=8, max_length=256)
     password: str | None = Field(default=None, max_length=128)
+    # Phase 18: where this visit came from, for the host's aggregate numbers. Only "qr" (the link was
+    # opened from a QR code made by QR Studio) is ever sent; anything else is refused, not stored.
+    src: Literal["qr"] | None = None
 
 
 class GuestEventOut(BaseModel):
@@ -371,7 +375,7 @@ def enter(
         .where(AccessGrant.token_hash == token_hash(body.token))
     ).first()
     grant, event = (row[0], row[1]) if row else (None, None)
-    return admit(db, request, response, storage, grant, event, body.password, ip_key)
+    return admit(db, request, response, storage, grant, event, body.password, ip_key, src=body.src)
 
 
 def admit(
@@ -385,6 +389,7 @@ def admit(
     ip_key: str,
     *,
     via: str | None = None,
+    src: str | None = None,
 ) -> GuestSessionOut:
     """The one way into a gallery: checks the link (unknown / revoked / expired / event archived all
     answer alike), the password for password links, ends this browser's previous guest session and
@@ -415,6 +420,7 @@ def admit(
             db.commit()
         # identical answer for unknown / revoked / expired: nothing to learn from probing
         raise HTTPException(status.HTTP_404_NOT_FOUND, "This link is not valid any more")
+    ensure_not_paused(event, grant)
 
     if grant.kind == "password":
         gkey = f"grant:{grant.id}"
@@ -447,12 +453,15 @@ def admit(
     # one guest session per browser: a previous one (maybe for another event) ends here
     leftovers: list[uuid.UUID] = []
     old = request.cookies.get(GUEST_COOKIE)
+    returning = False  # Phase 18: this browser still held a valid session - the only "returning" signal
     if old:
-        old_ids = db.scalars(
-            select(GuestSession.id).where(
+        old_rows = db.execute(
+            select(GuestSession.id, GuestSession.expires_at).where(
                 GuestSession.token_hash == token_hash(old), GuestSession.revoked_at.is_(None)
             )
         ).all()
+        old_ids = [r[0] for r in old_rows]
+        returning = any(r[1] > now for r in old_rows)
         if old_ids:
             db.execute(
                 update(GuestSession).where(GuestSession.id.in_(old_ids)).values(revoked_at=now)
@@ -480,6 +489,9 @@ def admit(
         event_id=grant.event_id,
         object_type="guest_session",
         object_id=session.id,
+        grant=str(grant.id),  # which link (a label the host chose), never the secret
+        returning=returning,
+        src=src or ("alert_email" if via == "alert_email" else "link"),
         **({"via": via} if via else {}),
     )
     db.commit()
@@ -655,13 +667,32 @@ def get_file(
                 status.HTTP_503_SERVICE_UNAVAILABLE,
                 "This photo can't be prepared for download right now.",
             ) from None
+        _audit_download(db, ctx, "original")
         return bytes_response(data, obj.content_type, extra)
-    if ctx.event.watermark_text:
-        data = watermark.watermarked(
-            obj.sha256, lambda: store.read_bytes(obj.key), ctx.event.watermark_text
-        )
+    stamp = overlay.resolve(db, ctx.event)  # text and/or logo; never on originals
+    if kind == "download":
+        _audit_download(db, ctx, "web")
+    if stamp is not None:
+        data = watermark.watermarked(obj.sha256, lambda: store.read_bytes(obj.key), stamp)
         return bytes_response(data, "image/jpeg", extra)
     return file_response(storage, obj, extra)
+
+
+def _audit_download(db, ctx: GuestContext, quality: str) -> None:
+    """One audit row per single-photo download (Phase 18 counts them). It names the session only so
+    the host's numbers can ask "did anyone download?" - the photo and the guest never appear in them."""
+    audit(
+        db,
+        "guest.download",
+        org_id=ctx.event.org_id,
+        event_id=ctx.event.id,
+        object_type="guest_session",
+        object_id=ctx.session.id,
+        grant=str(ctx.grant.id),
+        quality=quality,
+        **({"preview": True} if ctx.grant.preview else {}),
+    )
+    db.commit()
 
 
 # ---- favourites -------------------------------------------------------------------------------
@@ -821,6 +852,8 @@ def _search(
             object_type="guest_session",
             object_id=ctx.session.id,
             notice_version=consent_notice.NOTICE_VERSION,
+            grant=str(ctx.grant.id),
+            **({"preview": True} if ctx.grant.preview else {}),
         )
         db.commit()
 
@@ -930,6 +963,8 @@ def _search(
         object_type="guest_session",
         object_id=ctx.session.id,
         result_count=len(assets),
+        grant=str(ctx.grant.id),
+        **({"preview": True} if ctx.grant.preview else {}),
     )
     db.commit()
     return SearchOut(count=len(assets), matches=_outs(db, ctx, assets))

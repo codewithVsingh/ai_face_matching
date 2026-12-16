@@ -34,6 +34,7 @@ class GuestResults(BaseModel):
     searches_without_results: int
     consents_given: int
     consents_withdrawn: int
+    enough_data: bool = False  # enough searches for a percentage to mean anything
 
 
 class SummaryOut(BaseModel):

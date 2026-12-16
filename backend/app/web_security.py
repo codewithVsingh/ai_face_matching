@@ -66,7 +66,9 @@ def allowed_origins(host: str | None) -> set[str]:
     return out
 
 
-_LOGO_PATH = re.compile(r"^/api/workspaces/[0-9a-fA-F-]{36}/logo$")
+_LOGO_PATH = re.compile(
+    r"^/api/(workspaces/[0-9a-fA-F-]{36}/logo|events/[0-9a-fA-F-]{36}/sponsors/[0-9a-fA-F-]{36}/logo)$"
+)
 
 
 def body_limit(method: str, path: str) -> int:

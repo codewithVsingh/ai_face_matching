@@ -8,9 +8,10 @@ export const LAYOUT_CLASS: Record<PhotoLayoutId, string> = {
   grid: 'guest-grid',
   masonry: 'guest-masonry',
   editorial: 'guest-editorial',
+  sessions: 'guest-grid', // sessions are grids under one heading per album
 }
 
-const isLayout = (v: unknown): v is PhotoLayoutId => v === 'grid' || v === 'masonry' || v === 'editorial'
+const isLayout = (v: unknown): v is PhotoLayoutId => v === 'grid' || v === 'masonry' || v === 'editorial' || v === 'sessions'
 
 /** The look of the gallery this guest is in (the classic look when the server sent none). */
 export function useGalleryLook(): GalleryLook {

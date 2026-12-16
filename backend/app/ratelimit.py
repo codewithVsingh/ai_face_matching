@@ -73,6 +73,16 @@ DEFAULT_LIMITS: dict[str, tuple[int, int]] = {
     "invite.reply": (60, 3600),  # looking at / changing / withdrawing one's own reply, per client IP
     "invite.rsvp_address": (3, 86400),  # ... and per e-mail address (nobody can be mailed in bulk)
     "invite.remind": (6, 3600),  # the studio's "send reminder now", per user
+    # Phase 18: analytics, the read-only report, sponsors, the photo overlay and lead capture
+    "analytics.read": (240, 60),  # opening / exporting analytics, per user
+    "analytics.live": (120, 60),  # the operations panel refreshes itself, per user
+    "report.view": (120, 60),  # the public report (the link is the secret), per client IP
+    "guest.share": (60, 3600),  # "I shared a photo" notes, per guest session
+    "guest.lead": (5, 3600),  # "stay in touch" sign-ups, per guest session
+    "guest.lead_ip": (20, 3600),  # ... per client IP
+    "guest.lead_address": (3, 86400),  # ... and per e-mail address (nobody can be mailed in bulk)
+    "sponsor.logo": (30, 3600),  # logo uploads, per user
+    "overlay.preview": (120, 60),  # the live overlay preview, per user
 }
 
 _PRUNE_PROBABILITY = 0.02

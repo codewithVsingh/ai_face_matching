@@ -7,6 +7,12 @@ import { ToastProvider } from './components/ui'
 import { queryClient, RequireAuth, RequireGuest } from './lib/session'
 import { Login, Register } from './pages/Auth'
 import EventAlbums from './pages/app/EventAlbums'
+import EventAnalytics from './pages/app/EventAnalytics'
+import EventAnalyticsReport from './pages/app/EventAnalyticsReport'
+import EventLeads from './pages/app/EventLeads'
+import EventSponsors from './pages/app/EventSponsors'
+import { LeadMailConfirm, LeadMailWithdraw } from './pages/lead/LeadMail'
+import ReportPage from './pages/report/ReportPage'
 import EventCollections from './pages/app/EventCollections'
 import EventDesign from './pages/app/EventDesign'
 import Galleries from './pages/app/Galleries'
@@ -125,6 +131,10 @@ export function AppRoutes() {
           <Route path="invitation" element={<EventInvitation />} />
           <Route path="invitation/replies" element={<EventReplies />} />
           <Route path="sharing" element={<EventSharing />} />
+          <Route path="analytics" element={<EventAnalytics />} />
+          <Route path="analytics/report" element={<EventAnalyticsReport />} />
+          <Route path="sponsors" element={<EventSponsors />} />
+          <Route path="leads" element={<EventLeads />} />
           <Route path="proofing" element={<EventProofing />} />
           <Route path="proofing/:proofingId" element={<ProofingDetail />} />
           <Route path="proofing/:proofingId/review" element={<ProofingReview />} />
@@ -136,6 +146,11 @@ export function AppRoutes() {
         </Route>
         <Route path="*" element={<Navigate to="/app" replace />} />
       </Route>
+
+      {/* a host's read-only engagement report, and the links in lead-consent e-mails (buttons, never automatic) */}
+      <Route path="r/:token" element={<ReportPage />} />
+      <Route path="l/mail/confirm" element={<LeadMailConfirm />} />
+      <Route path="l/mail/withdraw" element={<LeadMailWithdraw />} />
 
       {/* invitations: /i/<secret> is the invitation link; the mail links are fixed paths that outrank it */}
       <Route path="i/mail/confirm" element={<InviteMailConfirm />} />

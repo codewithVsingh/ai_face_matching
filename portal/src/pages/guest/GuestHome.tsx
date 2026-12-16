@@ -4,6 +4,7 @@ import { FeaturedCollections } from '../../features/gallery/FeaturedCollections'
 import { GalleryHero } from '../../features/gallery/GalleryHero'
 import { useGalleryLook } from '../../features/gallery/layouts'
 import { AlertsCard } from '../../features/guest/AlertsCard'
+import { LeadCard } from '../../features/guest/LeadCard'
 import { formatDate } from '../../lib/format'
 import { useGuestSession } from '../../lib/session'
 import { useGuestCollections, useGuestHighlights } from './hooks'
@@ -108,6 +109,7 @@ export default function GuestHome() {
         </section>
 
         <AlertsCard />
+        <LeadCard />
 
         <section aria-labelledby="studio-h" className="rounded-2xl border border-line bg-surface p-5">
           <h2 id="studio-h" className="guest-serif text-xl">Photos by {s.studio.name}</h2>

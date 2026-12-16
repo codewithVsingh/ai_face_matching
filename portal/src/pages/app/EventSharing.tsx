@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { useOutletContext, useSearchParams } from 'react-router'
+import { Link, useOutletContext, useSearchParams } from 'react-router'
 import { grants as grantsApi } from '../../api/photographer'
 import type { EventItem, Grant, GrantCreated } from '../../api/types'
 import {
@@ -207,7 +207,12 @@ export default function EventSharing() {
           </dl>
           <p className="mt-3 text-sm text-muted">
             Counts only. Submitted selfies are not stored. Consent evidence can reference a temporary guest
-            session.
+            session. Each link’s visits and searches are kept after guest sessions end; for charts, sources (QR or link)
+            and downloads see{' '}
+            <Link to="../analytics" relative="path" className="underline">
+              Analytics
+            </Link>
+            .
           </p>
         </Card>
       )}
