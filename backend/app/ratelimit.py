@@ -83,6 +83,16 @@ DEFAULT_LIMITS: dict[str, tuple[int, int]] = {
     "guest.lead_address": (3, 86400),  # ... and per e-mail address (nobody can be mailed in bulk)
     "sponsor.logo": (30, 3600),  # logo uploads, per user
     "overlay.preview": (120, 60),  # the live overlay preview, per user
+    # Phase 19: the studio CRM. The enquiry form and a client's document page are public (the link
+    # is the secret; these stop guessing, floods and mass sign-ups)
+    "crm.export": (20, 3600),  # CSV / calendar downloads, per user
+    "enquiry.view": (120, 60),  # opening the enquiry form, per client IP
+    "enquiry.submit": (5, 3600),  # sending an enquiry, per client IP
+    "enquiry.link": (60, 3600),  # ... and per enquiry link, so one link cannot be flooded
+    "enquiry.address": (3, 86400),  # ... and per e-mail address
+    "doc.view": (240, 60),  # a client opening a document, per client IP
+    "doc.decide": (20, 3600),  # accept / decline / agree, per client IP
+    "doc.logo": (120, 60),  # the studio logo on a client page, per client IP
 }
 
 _PRUNE_PROBABILITY = 0.02

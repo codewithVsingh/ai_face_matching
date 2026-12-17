@@ -29,6 +29,7 @@ CATEGORIES: dict[str, tuple[str, ...]] = {
     "downloads": ("export.", "guest.export."),
     "people": ("people.",),
     "team": ("team.", "workspace.", "user.", "event.assign", "event.unassign"),
+    "studio": ("crm.",),
 }
 
 
@@ -122,7 +123,7 @@ def activity(
     db: DbSession,
     active: ActiveWorkspace,
     event_id: uuid.UUID | None = None,
-    category: Literal["photos", "events", "sharing", "guests", "downloads", "people", "team"]
+    category: Literal["photos", "events", "sharing", "guests", "downloads", "people", "team", "studio"]
     | None = None,
     before: int | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,

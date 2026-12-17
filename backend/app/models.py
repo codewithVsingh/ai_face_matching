@@ -1718,3 +1718,536 @@ class Lead(Base):
         Index("ix_lead_event_id_created_at", "event_id", "created_at"),
         Index("ix_lead_state_created_at", "state", "created_at"),
     )
+
+
+# ---- Phase 19: studio CRM --------------------------------------------------------------------------
+# Money is always a whole number of the currency's minor unit (paise, cents, yen). Tax and line discounts
+# are basis points (1 bp = 0.01 %). CRM data is the studio's CLIENTS' business data: nothing here ever
+# points at a guest session, a face search or a photo.
+CRM_CURRENCIES: dict[str, int] = {  # code -> decimals of the minor unit
+    "INR": 2, "USD": 2, "EUR": 2, "GBP": 2, "AED": 2, "AUD": 2, "CAD": 2, "SGD": 2,
+    "NZD": 2, "ZAR": 2, "CHF": 2, "JPY": 0,
+}
+CONTACT_KINDS = ("person", "company", "vendor", "freelancer")
+LEAD_SOURCES = ("enquiry_form", "manual", "event_guest", "referral", "other")
+LEAD_STAGES = ("new", "contacted", "quoted", "won", "lost")
+NOTE_KINDS = ("note", "call", "meeting", "follow_up")
+CRM_JOB_STATES = ("booked", "completed", "cancelled")
+APPOINTMENT_KINDS = ("meeting", "consultation", "shoot", "other")
+DOC_KINDS = ("quote", "contract", "invoice")
+DOC_STATES = ("draft", "issued", "void")
+DOC_DECISIONS = ("accepted", "declined", "agreed")
+PAYMENT_METHODS = ("cash", "bank", "upi", "card", "cheque", "other")
+EXPENSE_CATEGORIES = (
+    "travel", "equipment", "accommodation", "food", "software", "marketing", "printing", "fees", "other",
+)
+EQUIPMENT_CATEGORIES = ("camera", "lens", "light", "audio", "drone", "storage", "support", "other")
+EQUIPMENT_STATUSES = ("available", "in_repair", "retired")
+TEMPLATE_KINDS = ("contract", "quote_terms", "invoice_terms", "enquiry_reply")
+MAX_CRM_LINES = 50
+
+
+class CrmSettings(Base):
+    """One row per workspace: currency, tax default, document numbering and the enquiry link."""
+
+    __tablename__ = "crm_settings"
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("organization.id", ondelete="CASCADE"), primary_key=True
+    )
+    currency: Mapped[str] = mapped_column(sa.Text, server_default="INR")
+    default_tax_bp: Mapped[int] = mapped_column(sa.Integer, server_default=text("0"))
+    payment_terms_days: Mapped[int] = mapped_column(sa.Integer, server_default=text("14"))
+    quote_valid_days: Mapped[int] = mapped_column(sa.Integer, server_default=text("30"))
+    quote_prefix: Mapped[str] = mapped_column(sa.Text, server_default="Q-")
+    contract_prefix: Mapped[str] = mapped_column(sa.Text, server_default="C-")
+    invoice_prefix: Mapped[str] = mapped_column(sa.Text, server_default="INV-")
+    next_quote: Mapped[int] = mapped_column(sa.Integer, server_default=text("1"))
+    next_contract: Mapped[int] = mapped_column(sa.Integer, server_default=text("1"))
+    next_invoice: Mapped[int] = mapped_column(sa.Integer, server_default=text("1"))
+    payment_instructions: Mapped[str] = mapped_column(sa.Text, server_default="")
+    invoice_terms: Mapped[str] = mapped_column(sa.Text, server_default="")
+    # the public enquiry form: the link is derived (never stored); Replace link raises the version
+    enquiry_enabled: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("true"))
+    enquiry_link_version: Mapped[int] = mapped_column(sa.Integer, server_default=text("1"))
+    enquiry_notice: Mapped[str] = mapped_column(sa.Text, server_default="")
+    enquiry_notice_version: Mapped[int] = mapped_column(sa.Integer, server_default=text("1"))
+    updated_at: Mapped[datetime] = created()
+    __table_args__ = (
+        CheckConstraint(_in("currency", tuple(CRM_CURRENCIES)), name="currency_valid"),
+        CheckConstraint("default_tax_bp BETWEEN 0 AND 10000", name="tax_range"),
+        CheckConstraint("payment_terms_days BETWEEN 0 AND 365", name="terms_range"),
+        CheckConstraint("quote_valid_days BETWEEN 1 AND 365", name="valid_range"),
+        CheckConstraint(
+            "next_quote >= 1 AND next_contract >= 1 AND next_invoice >= 1", name="counters_positive"
+        ),
+        CheckConstraint("length(payment_instructions) <= 1000", name="instructions_length"),
+        CheckConstraint("length(invoice_terms) <= 2000", name="terms_length"),
+        CheckConstraint("length(enquiry_notice) <= 600", name="notice_length"),
+        CheckConstraint("enquiry_link_version >= 1", name="link_version_positive"),
+        CheckConstraint("enquiry_notice_version >= 1", name="notice_version_positive"),
+    )
+
+
+class Contact(Base):
+    """A client, company, vendor or freelancer of the studio (a client's personal data)."""
+
+    __tablename__ = "contact"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("organization.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(sa.Text, server_default="person")
+    name: Mapped[str] = mapped_column(sa.Text)
+    company_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid)
+    email: Mapped[str | None] = mapped_column(sa.Text)
+    phone: Mapped[str | None] = mapped_column(sa.Text)
+    address: Mapped[str | None] = mapped_column(sa.Text)
+    tax_id: Mapped[str | None] = mapped_column(sa.Text)
+    notes: Mapped[str | None] = mapped_column(sa.Text)
+    archived_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    erased_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("app_user.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = created()
+    __table_args__ = (
+        UniqueConstraint("id", "org_id", name="uq_contact_id_org_id"),
+        ForeignKeyConstraint(
+            ["company_id", "org_id"],
+            ["contact.id", "contact.org_id"],
+            ondelete="SET NULL (company_id)",
+        ),
+        CheckConstraint(_in("kind", CONTACT_KINDS), name="kind_valid"),
+        CheckConstraint("length(trim(name)) BETWEEN 1 AND 120", name="name_length"),
+        CheckConstraint("company_id IS NULL OR company_id <> id", name="not_own_company"),
+        Index("ix_contact_org_id_name", "org_id", "name"),
+    )
+
+
+class CrmLead(Base):
+    """A sales enquiry. Named `crm_lead` so it is never confused with Phase 18's guest `lead`."""
+
+    __tablename__ = "crm_lead"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("organization.id", ondelete="CASCADE"))
+    contact_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid)
+    name: Mapped[str] = mapped_column(sa.Text)
+    email: Mapped[str | None] = mapped_column(sa.Text)
+    phone: Mapped[str | None] = mapped_column(sa.Text)
+    source: Mapped[str] = mapped_column(sa.Text, server_default="manual")
+    source_detail: Mapped[str | None] = mapped_column(sa.Text)
+    stage: Mapped[str] = mapped_column(sa.Text, server_default="new")
+    event_type: Mapped[str | None] = mapped_column(sa.Text)
+    wanted_date: Mapped[date | None] = mapped_column(sa.Date)
+    location: Mapped[str | None] = mapped_column(sa.Text)
+    budget_minor: Mapped[int | None] = mapped_column(sa.BigInteger)
+    message: Mapped[str | None] = mapped_column(sa.Text)
+    owner_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("app_user.id", ondelete="SET NULL")
+    )
+    lost_reason: Mapped[str | None] = mapped_column(sa.Text)
+    notice_version: Mapped[int | None] = mapped_column(sa.Integer)
+    created_at: Mapped[datetime] = created()
+    updated_at: Mapped[datetime] = created()
+    closed_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    __table_args__ = (
+        UniqueConstraint("id", "org_id", name="uq_crm_lead_id_org_id"),
+        ForeignKeyConstraint(
+            ["contact_id", "org_id"],
+            ["contact.id", "contact.org_id"],
+            ondelete="SET NULL (contact_id)",
+        ),
+        CheckConstraint(_in("source", LEAD_SOURCES), name="source_valid"),
+        CheckConstraint(_in("stage", LEAD_STAGES), name="stage_valid"),
+        CheckConstraint("length(trim(name)) BETWEEN 1 AND 120", name="name_length"),
+        CheckConstraint("budget_minor IS NULL OR budget_minor >= 0", name="budget_non_negative"),
+        CheckConstraint(
+            "stage <> 'lost' OR (lost_reason IS NOT NULL AND length(trim(lost_reason)) > 0)",
+            name="lost_has_reason",
+        ),
+        Index("ix_crm_lead_org_id_stage", "org_id", "stage"),
+    )
+
+
+class Job(Base):
+    """A confirmed photography assignment. `event_id` joins it to the event that delivers it."""
+
+    __tablename__ = "job"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("organization.id", ondelete="CASCADE"))
+    contact_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    lead_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid)
+    event_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid)
+    name: Mapped[str] = mapped_column(sa.Text)
+    state: Mapped[str] = mapped_column(sa.Text, server_default="booked")
+    shoot_start: Mapped[date | None] = mapped_column(sa.Date)
+    shoot_end: Mapped[date | None] = mapped_column(sa.Date)
+    venue: Mapped[str | None] = mapped_column(sa.Text)
+    delivery_due: Mapped[date | None] = mapped_column(sa.Date)
+    notes: Mapped[str | None] = mapped_column(sa.Text)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("app_user.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = created()
+    __table_args__ = (
+        UniqueConstraint("id", "org_id", name="uq_job_id_org_id"),
+        UniqueConstraint("event_id", name="uq_job_event_id"),
+        ForeignKeyConstraint(["contact_id", "org_id"], ["contact.id", "contact.org_id"]),
+        ForeignKeyConstraint(
+            ["lead_id", "org_id"],
+            ["crm_lead.id", "crm_lead.org_id"],
+            ondelete="SET NULL (lead_id)",
+        ),
+        ForeignKeyConstraint(
+            ["event_id", "org_id"],
+            ["event.id", "event.org_id"],
+            ondelete="SET NULL (event_id)",
+        ),
+        CheckConstraint(_in("state", CRM_JOB_STATES), name="state_valid"),
+        CheckConstraint("length(trim(name)) BETWEEN 1 AND 160", name="name_length"),
+        CheckConstraint(
+            "shoot_start IS NULL OR shoot_end IS NULL OR shoot_end >= shoot_start",
+            name="shoot_order",
+        ),
+        Index("ix_job_org_id_shoot_start", "org_id", "shoot_start"),
+    )
+
+
+class JobAssignment(Base):
+    """Who works a job: a workspace member (user_id) or a freelancer without a login (contact_id)."""
+
+    __tablename__ = "job_assignment"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    job_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("app_user.id", ondelete="CASCADE")
+    )
+    contact_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid)
+    role_label: Mapped[str] = mapped_column(sa.Text, server_default="Photographer")
+    fee_minor: Mapped[int] = mapped_column(sa.BigInteger, server_default=text("0"))
+    created_at: Mapped[datetime] = created()
+    __table_args__ = (
+        ForeignKeyConstraint(["job_id", "org_id"], ["job.id", "job.org_id"], ondelete="CASCADE"),
+        ForeignKeyConstraint(["contact_id", "org_id"], ["contact.id", "contact.org_id"]),
+        CheckConstraint("(user_id IS NULL) <> (contact_id IS NULL)", name="one_person"),
+        CheckConstraint("fee_minor >= 0", name="fee_non_negative"),
+        CheckConstraint("length(trim(role_label)) BETWEEN 1 AND 60", name="role_length"),
+        Index(
+            "uq_job_assignment_job_user",
+            "job_id",
+            "user_id",
+            unique=True,
+            postgresql_where=text("user_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_job_assignment_job_contact",
+            "job_id",
+            "contact_id",
+            unique=True,
+            postgresql_where=text("contact_id IS NOT NULL"),
+        ),
+    )
+
+
+class CrmNote(Base):
+    """A note, call or meeting log, or a follow-up (a note with a due time), on a lead, contact or job."""
+
+    __tablename__ = "crm_note"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    lead_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid)
+    contact_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid)
+    job_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid)
+    kind: Mapped[str] = mapped_column(sa.Text, server_default="note")
+    body: Mapped[str] = mapped_column(sa.Text)
+    due_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    done_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    notified_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("app_user.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = created()
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["lead_id", "org_id"], ["crm_lead.id", "crm_lead.org_id"], ondelete="CASCADE"
+        ),
+        ForeignKeyConstraint(
+            ["contact_id", "org_id"], ["contact.id", "contact.org_id"], ondelete="CASCADE"
+        ),
+        ForeignKeyConstraint(["job_id", "org_id"], ["job.id", "job.org_id"], ondelete="CASCADE"),
+        CheckConstraint(_in("kind", NOTE_KINDS), name="kind_valid"),
+        CheckConstraint(
+            "(lead_id IS NOT NULL)::int + (contact_id IS NOT NULL)::int + (job_id IS NOT NULL)::int = 1",
+            name="one_subject",
+        ),
+        CheckConstraint("length(trim(body)) BETWEEN 1 AND 2000", name="body_length"),
+        CheckConstraint("kind = 'follow_up' OR due_at IS NULL", name="due_only_follow_up"),
+        Index("ix_crm_note_org_id_created_at", "org_id", "created_at"),
+        Index(
+            "ix_crm_note_due",
+            "org_id",
+            "due_at",
+            postgresql_where=text("kind = 'follow_up' AND done_at IS NULL"),
+        ),
+    )
+
+
+class Appointment(Base):
+    __tablename__ = "appointment"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("organization.id", ondelete="CASCADE"))
+    title: Mapped[str] = mapped_column(sa.Text)
+    kind: Mapped[str] = mapped_column(sa.Text, server_default="meeting")
+    starts_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))
+    ends_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))
+    tz: Mapped[str] = mapped_column(sa.Text, server_default="UTC")
+    contact_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid)
+    job_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid)
+    lead_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid)
+    location: Mapped[str | None] = mapped_column(sa.Text)
+    notes: Mapped[str | None] = mapped_column(sa.Text)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("app_user.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = created()
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["contact_id", "org_id"],
+            ["contact.id", "contact.org_id"],
+            ondelete="SET NULL (contact_id)",
+        ),
+        ForeignKeyConstraint(
+            ["job_id", "org_id"], ["job.id", "job.org_id"], ondelete="SET NULL (job_id)"
+        ),
+        ForeignKeyConstraint(
+            ["lead_id", "org_id"],
+            ["crm_lead.id", "crm_lead.org_id"],
+            ondelete="SET NULL (lead_id)",
+        ),
+        CheckConstraint(_in("kind", APPOINTMENT_KINDS), name="kind_valid"),
+        CheckConstraint("length(trim(title)) BETWEEN 1 AND 160", name="title_length"),
+        CheckConstraint("ends_at >= starts_at", name="time_order"),
+        Index("ix_appointment_org_id_starts_at", "org_id", "starts_at"),
+    )
+
+
+class CrmPackage(Base):
+    """A priced package (a named set of lines) the studio offers; copied into a quotation."""
+
+    __tablename__ = "crm_package"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("organization.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(sa.Text)
+    description: Mapped[str | None] = mapped_column(sa.Text)
+    lines: Mapped[list] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    created_at: Mapped[datetime] = created()
+    __table_args__ = (
+        CheckConstraint("length(trim(name)) BETWEEN 1 AND 120", name="name_length"),
+        Index("ix_crm_package_org_id", "org_id"),
+    )
+
+
+class CrmTemplate(Base):
+    """A reusable business text (contract, terms, reply). `{{variables}}` come from a fixed list."""
+
+    __tablename__ = "crm_template"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("organization.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(sa.Text)
+    name: Mapped[str] = mapped_column(sa.Text)
+    body: Mapped[str] = mapped_column(sa.Text)
+    created_at: Mapped[datetime] = created()
+    updated_at: Mapped[datetime] = created()
+    __table_args__ = (
+        CheckConstraint(_in("kind", TEMPLATE_KINDS), name="kind_valid"),
+        CheckConstraint("length(trim(name)) BETWEEN 1 AND 120", name="name_length"),
+        CheckConstraint("length(body) BETWEEN 1 AND 8000", name="body_length"),
+        Index("ix_crm_template_org_id_kind", "org_id", "kind"),
+    )
+
+
+class CrmDoc(Base):
+    """A quotation, contract or invoice. A draft can be edited; an issued document is frozen (void it
+    and issue a new one). Invoice "paid / part paid / overdue" is derived from payments, never stored."""
+
+    __tablename__ = "crm_doc"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("organization.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(sa.Text)
+    state: Mapped[str] = mapped_column(sa.Text, server_default="draft")
+    number: Mapped[str | None] = mapped_column(sa.Text)
+    title: Mapped[str] = mapped_column(sa.Text)
+    contact_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    job_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid)
+    lead_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid)
+    source_doc_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid)
+    currency: Mapped[str] = mapped_column(sa.Text)
+    lines: Mapped[list] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    subtotal_minor: Mapped[int] = mapped_column(sa.BigInteger, server_default=text("0"))
+    tax_minor: Mapped[int] = mapped_column(sa.BigInteger, server_default=text("0"))
+    total_minor: Mapped[int] = mapped_column(sa.BigInteger, server_default=text("0"))
+    body: Mapped[str] = mapped_column(sa.Text, server_default="")
+    payment_instructions: Mapped[str] = mapped_column(sa.Text, server_default="")
+    client_snapshot: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    issued_on: Mapped[date | None] = mapped_column(sa.Date)
+    due_on: Mapped[date | None] = mapped_column(sa.Date)  # invoice due date / quotation valid until
+    link_version: Mapped[int] = mapped_column(sa.Integer, server_default=text("1"))
+    sent_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    viewed_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    decision: Mapped[str | None] = mapped_column(sa.Text)
+    decided_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    decided_name: Mapped[str | None] = mapped_column(sa.Text)
+    decision_note: Mapped[str | None] = mapped_column(sa.Text)
+    text_sha256: Mapped[str | None] = mapped_column(sa.Text)
+    voided_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    void_reason: Mapped[str | None] = mapped_column(sa.Text)
+    overdue_notified_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("app_user.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = created()
+    updated_at: Mapped[datetime] = created()
+    __table_args__ = (
+        UniqueConstraint("id", "org_id", name="uq_crm_doc_id_org_id"),
+        ForeignKeyConstraint(["contact_id", "org_id"], ["contact.id", "contact.org_id"]),
+        ForeignKeyConstraint(
+            ["job_id", "org_id"], ["job.id", "job.org_id"], ondelete="SET NULL (job_id)"
+        ),
+        ForeignKeyConstraint(
+            ["lead_id", "org_id"],
+            ["crm_lead.id", "crm_lead.org_id"],
+            ondelete="SET NULL (lead_id)",
+        ),
+        ForeignKeyConstraint(
+            ["source_doc_id", "org_id"],
+            ["crm_doc.id", "crm_doc.org_id"],
+            ondelete="SET NULL (source_doc_id)",
+        ),
+        CheckConstraint(_in("kind", DOC_KINDS), name="kind_valid"),
+        CheckConstraint(_in("state", DOC_STATES), name="state_valid"),
+        CheckConstraint(
+            "decision IS NULL OR " + _in("decision", DOC_DECISIONS), name="decision_valid"
+        ),
+        CheckConstraint(_in("currency", tuple(CRM_CURRENCIES)), name="currency_valid"),
+        CheckConstraint("length(trim(title)) BETWEEN 1 AND 160", name="title_length"),
+        CheckConstraint("(state = 'draft') = (number IS NULL)", name="number_iff_issued"),
+        CheckConstraint("total_minor >= 0", name="total_non_negative"),
+        CheckConstraint("total_minor = subtotal_minor + tax_minor", name="total_adds_up"),
+        CheckConstraint("link_version >= 1", name="link_version_positive"),
+        Index(
+            "uq_crm_doc_org_id_kind_number",
+            "org_id",
+            "kind",
+            "number",
+            unique=True,
+            postgresql_where=text("number IS NOT NULL"),
+        ),
+        Index("ix_crm_doc_org_id_kind_state", "org_id", "kind", "state"),
+        Index("ix_crm_doc_contact_id", "contact_id"),
+    )
+
+
+class Payment(Base):
+    """Money recorded against an invoice by hand. A refund is a negative amount. No gateway."""
+
+    __tablename__ = "payment"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    invoice_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    amount_minor: Mapped[int] = mapped_column(sa.BigInteger)
+    method: Mapped[str] = mapped_column(sa.Text, server_default="bank")
+    received_on: Mapped[date] = mapped_column(sa.Date)
+    reference: Mapped[str | None] = mapped_column(sa.Text)
+    note: Mapped[str | None] = mapped_column(sa.Text)
+    recorded_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("app_user.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = created()
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["invoice_id", "org_id"], ["crm_doc.id", "crm_doc.org_id"]
+        ),
+        ForeignKeyConstraint(["org_id"], ["organization.id"], ondelete="CASCADE"),
+        CheckConstraint("amount_minor <> 0", name="amount_not_zero"),
+        CheckConstraint(_in("method", PAYMENT_METHODS), name="method_valid"),
+        Index("ix_payment_org_id_received_on", "org_id", "received_on"),
+        Index("ix_payment_invoice_id", "invoice_id"),
+    )
+
+
+class Expense(Base):
+    __tablename__ = "expense"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("organization.id", ondelete="CASCADE"))
+    job_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid)
+    vendor_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid)
+    category: Mapped[str] = mapped_column(sa.Text, server_default="other")
+    description: Mapped[str] = mapped_column(sa.Text)
+    amount_minor: Mapped[int] = mapped_column(sa.BigInteger)
+    incurred_on: Mapped[date] = mapped_column(sa.Date)
+    billable: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("false"))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("app_user.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = created()
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["job_id", "org_id"], ["job.id", "job.org_id"], ondelete="SET NULL (job_id)"
+        ),
+        ForeignKeyConstraint(
+            ["vendor_id", "org_id"],
+            ["contact.id", "contact.org_id"],
+            ondelete="SET NULL (vendor_id)",
+        ),
+        CheckConstraint(_in("category", EXPENSE_CATEGORIES), name="category_valid"),
+        CheckConstraint("amount_minor >= 0", name="amount_non_negative"),
+        CheckConstraint("length(trim(description)) BETWEEN 1 AND 200", name="description_length"),
+        Index("ix_expense_org_id_incurred_on", "org_id", "incurred_on"),
+    )
+
+
+class Equipment(Base):
+    __tablename__ = "equipment"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("organization.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(sa.Text)
+    category: Mapped[str] = mapped_column(sa.Text, server_default="camera")
+    make_model: Mapped[str | None] = mapped_column(sa.Text)
+    serial: Mapped[str | None] = mapped_column(sa.Text)
+    purchased_on: Mapped[date | None] = mapped_column(sa.Date)
+    cost_minor: Mapped[int | None] = mapped_column(sa.BigInteger)
+    status: Mapped[str] = mapped_column(sa.Text, server_default="available")
+    notes: Mapped[str | None] = mapped_column(sa.Text)
+    created_at: Mapped[datetime] = created()
+    __table_args__ = (
+        UniqueConstraint("id", "org_id", name="uq_equipment_id_org_id"),
+        CheckConstraint(_in("category", EQUIPMENT_CATEGORIES), name="category_valid"),
+        CheckConstraint(_in("status", EQUIPMENT_STATUSES), name="status_valid"),
+        CheckConstraint("length(trim(name)) BETWEEN 1 AND 120", name="name_length"),
+        CheckConstraint("cost_minor IS NULL OR cost_minor >= 0", name="cost_non_negative"),
+        Index("ix_equipment_org_id", "org_id"),
+    )
+
+
+class EquipmentBooking(Base):
+    """Equipment reserved for a job over a date range. Overlaps are refused by the API under a lock
+    on the equipment row (a range-exclusion constraint would need an extension)."""
+
+    __tablename__ = "equipment_booking"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    equipment_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    job_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    date_from: Mapped[date] = mapped_column(sa.Date)
+    date_to: Mapped[date] = mapped_column(sa.Date)
+    created_at: Mapped[datetime] = created()
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["equipment_id", "org_id"],
+            ["equipment.id", "equipment.org_id"],
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(["job_id", "org_id"], ["job.id", "job.org_id"], ondelete="CASCADE"),
+        ForeignKeyConstraint(["org_id"], ["organization.id"], ondelete="CASCADE"),
+        CheckConstraint("date_to >= date_from", name="range_order"),
+        Index("ix_equipment_booking_equipment_id", "equipment_id", "date_from"),
+    )

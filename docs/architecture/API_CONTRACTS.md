@@ -431,3 +431,31 @@ Migrations `0015`–`0018` (additive). Full details in `docs/phases/POST_PHASE_1
 | `GET /api/workspaces/{org}/permissions` | Returns `can_edit_permissions` (`true` for `owner`), grouped grantable capabilities `groups`, and `strict_owner_only` (`workspace.delete_data`, `event.delete`, `team.permissions`). |
 | `PATCH /api/workspaces/{org}/members/{id}/permissions` `{permissions}` | Owner-only (`403` for non-owners; `422` for strictly owner-only keys). Non-owners start view-only (`BASELINE_BY_ROLE`) until granted explicit keys, **and a role change clears the grants**. |
 | `POST /api/workspaces/{org}/invitations` `{email, role, permissions?}` | Owner may pre-assign granular `permissions` on invite; `MemberOut` and `InvitationOut` expose `permissions` (and `effective_permissions` on members). |
+
+## Phase 19 changes (Studio CRM; migration `0019`)
+
+All staff routes are under `/api/workspaces/{org}/crm` (written `CRM` below), need an active member of that workspace with the permission shown, and answer `403` otherwise (owner-first: only the owner has the four CRM keys until granted; `collaborator` and `organizer` can never hold them). Money is whole minor units (`*_minor`), quantity in hundredths (`qty_x100`), tax and discount in basis points (`tax_bp`, `discount_bp`); the **server computes every total**. Audit rows carry ids and counts only.
+
+| Area | Routes | Permission |
+|---|---|---|
+| Settings | `GET/PATCH CRM/settings` (currency, default tax, terms, prefixes and counters that only move forward, payment instructions, invoice terms; currency locked once used); `GET/PUT CRM/enquiry`, `POST CRM/enquiry/replace` | view: `crm.view`; change: `finance.manage` (settings), `crm.manage` (enquiry) |
+| Contacts | `GET/POST CRM/contacts`, `GET/PATCH CRM/contacts/{id}`, `POST .../archive`, `.../unarchive`, `.../erase` (`{confirm_text: "ERASE"}`), `GET .../account` (client account view: jobs, events, documents, billed / paid / owed; money fields need `finance.view`) | `crm.view` / `crm.manage` |
+| Leads and notes | `GET/POST CRM/leads`, `GET/PATCH/DELETE CRM/leads/{id}`, `POST .../stage` (lost needs a reason), `POST .../convert`, `GET/POST CRM/notes`, `PATCH/DELETE CRM/notes/{id}` (a note with `due_at` is a follow-up), `GET CRM/follow-ups` | `crm.view` / `crm.manage` |
+| From the event side | `POST /api/events/{event_id}/leads/{guest_lead_id}/to-crm` (confirmed Phase 18 leads only; `409` if already added), `GET /api/events/{event_id}/crm-job` (`null` for anyone without `crm.view`) | `crm.manage` / `crm.view` |
+| Jobs | `GET/POST CRM/jobs`, `GET/PATCH/DELETE CRM/jobs/{id}`, `GET .../progress` (nine steps read from real records), `POST .../assignments`, `DELETE .../assignments/{id}`, `POST .../create-event` (copies name, dates, venue, client details and the allocation into event assignments), `POST .../link-event`, `.../unlink-event` | `crm.view` / `crm.manage` |
+| Calendar and equipment | `GET CRM/calendar`, `GET CRM/calendar.ics` (built on request, dates and titles only), `GET/POST CRM/appointments`, `PATCH/DELETE CRM/appointments/{id}`, `GET/POST CRM/equipment`, `PATCH/DELETE CRM/equipment/{id}`, `GET CRM/equipment/{id}/bookings`, `GET/POST CRM/jobs/{id}/equipment`, `DELETE CRM/equipment-bookings/{id}` (overlap `409` under a row lock) | `crm.view` / `crm.manage` |
+| Packages and templates | `GET/POST CRM/packages`, `PUT/DELETE CRM/packages/{id}`, `GET/POST CRM/templates`, `PUT/DELETE CRM/templates/{id}`, `GET CRM/template-variables` (a closed list; unknown `{{names}}` are refused) | `crm.view` / `crm.manage` |
+| Documents | `GET/POST CRM/docs` (`kind` quote, contract or invoice), `GET/PATCH/DELETE CRM/docs/{id}` (drafts only), `POST .../issue` (freezes the text and client block, gives the number), `.../void`, `.../mark-sent`, `.../replace-link`, `GET .../link` (the client path, shown to staff only), `POST .../to-invoice`, `.../create-job`. `DocOut.client` is the client block as issued (name, address, tax number) | quotes and contracts: `crm.view` / `crm.manage`; invoices: `finance.view` / `finance.manage` |
+| Money | `GET/POST CRM/docs/{id}/payments` (`amount_minor`, `refund`, method, date, reference; refund is limited to what was paid, payment to the balance), `GET CRM/payments`, `DELETE CRM/payments/{id}`, `GET/POST CRM/expenses`, `PUT/DELETE CRM/expenses/{id}`. Invoice status (`unpaid`, `part_paid`, `paid`, `overdue`) is derived | `finance.view` / `finance.manage` |
+| Reports | `GET CRM/dashboard`, `GET CRM/reports/{sales\|finance\|operations}?from&to`, `GET CRM/reports/{group}/{section}.csv` (formula-neutral, never stored, rate limited as `crm.export`) | `crm.view`; the finance group `finance.view` |
+
+**Public routes (no sign-in; the link is the credential; every unusable link answers one identical `404`):**
+
+| Route | Behaviour |
+|---|---|
+| `GET /api/enquire/{token}`, `.../logo` | Studio name, logo, brand colour, notice text and version, event types. Rate limited (`enquiry.view`). |
+| `POST /api/enquire/{token}` | `{name, email, phone?, event_type?, wanted_date?, location?, message?, consent, notice_version, website}`; `website` is a honeypot (any value is silently dropped with the normal answer); consent is required; rate limited per link and per address (`enquiry.submit`, `enquiry.address`); creates a `crm_lead` (source `enquiry_form`, notice version recorded) and one in-app notification. |
+| `GET /api/doc/{token}`, `.../logo` | The issued document as the client sees it (client block as issued, lines, totals, body, status for invoices); marks it viewed. Draft, void, replaced and forged links are `404`. |
+| `POST /api/doc/{token}/decision` | `{decision: accepted\|declined\|agreed, name?, note?, confirm}`; one decision only; a contract needs the typed `name`; a quotation past its valid date refuses. Stores the typed name, the time and a SHA-256 of the exact text; **no IP, no user agent**. |
+
+Tokens are derived HMACs (`app/mailtokens.py`, purposes `enquiry` and `doc`; Replace link raises the version) and are never stored, logged or audited. Notification category `crm` is new. The Activity API has a new filter `category=studio` (`crm.*` actions).

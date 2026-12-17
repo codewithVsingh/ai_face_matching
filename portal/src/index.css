@@ -137,6 +137,31 @@
     margin: 0;
     padding: 0;
   }
+  body:has(.crm-print-area) * {
+    visibility: hidden;
+  }
+  body:has(.crm-print-area) .crm-print-area,
+  body:has(.crm-print-area) .crm-print-area * {
+    visibility: visible;
+  }
+  body:has(.crm-print-area) .crm-print-area {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+  }
+  .crm-document {
+    border: 0 !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+    color: #000 !important;
+    break-inside: auto;
+  }
+  .crm-document tr {
+    break-inside: avoid;
+  }
   .analytics-report .ui-card,
   .analytics-report table,
   .analytics-report figure {

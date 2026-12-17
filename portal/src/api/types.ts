@@ -691,7 +691,7 @@ export type People = {
 }
 
 // ---- activity log (owner only) ----
-export type ActivityCategory = 'photos' | 'events' | 'sharing' | 'guests' | 'downloads' | 'people' | 'team'
+export type ActivityCategory = 'photos' | 'events' | 'sharing' | 'guests' | 'downloads' | 'people' | 'team' | 'studio'
 export type ActivityItem = {
   id: number
   created_at: string

@@ -1,10 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { useOutletContext } from 'react-router'
+import { crmApi } from '../../api/crm'
 import { leadsApi } from '../../api/photographer'
 import type { EventItem, LeadConfig, LeadConfigInput, LeadRow, LeadState } from '../../api/types'
 import { Alert, Badge, Button, Card, CheckField, ConfirmDialog, EmptyState, Icon, PageSpinner, TextAreaField, TextField, buttonClass, useToast } from '../../components/ui'
 import { formatDateTime } from '../../lib/format'
+import { useActiveWorkspace } from '../../lib/workspace'
 
 const STATE_LABEL: Record<LeadState, string> = { confirmed: 'Confirmed', pending: 'Waiting for confirmation', unverified: 'Not verified' }
 const STATE_TONE: Record<LeadState, 'good' | 'warn' | 'neutral'> = { confirmed: 'good', pending: 'warn', unverified: 'neutral' }
@@ -126,6 +128,13 @@ function LeadList({ eventId, totals, mailConfigured, retention }: { eventId: str
   const [q, setQ] = useState('')
   const [term, setTerm] = useState('')
   const [removing, setRemoving] = useState<LeadRow | null>(null)
+  const { can } = useActiveWorkspace()
+  const canCrm = can('crm.manage')
+  const toCrm = useMutation({
+    mutationFn: (id: string) => crmApi.guestLeadToCrm(eventId, id),
+    onSuccess: () => toast.show('Added to your Studio CRM as a lead. Open it under Studio CRM, Leads.', 'success'),
+    onError: (e: Error) => toast.show(e.message, 'error'),
+  })
   useEffect(() => {
     const t = window.setTimeout(() => setTerm(q.trim()), 300)
     return () => window.clearTimeout(t)
@@ -199,7 +208,12 @@ function LeadList({ eventId, totals, mailConfigured, retention }: { eventId: str
                   <td className="px-3 py-2">{l.company ?? '-'}</td>
                   <td className="px-3 py-2"><Badge tone={STATE_TONE[l.state]}>{STATE_LABEL[l.state]}</Badge></td>
                   <td className="px-3 py-2 text-muted">{formatDateTime(l.created_at)}</td>
-                  <td className="py-2 pl-3 text-right">
+                  <td className="whitespace-nowrap py-2 pl-3 text-right">
+                    {canCrm && l.state === 'confirmed' && (
+                      <Button variant="secondary" size="sm" aria-label={`Add ${l.email} to Studio CRM`} loading={toCrm.isPending && toCrm.variables === l.id} onClick={() => toCrm.mutate(l.id)}>
+                        Add to CRM
+                      </Button>
+                    )}
                     <Button variant="ghost" size="sm" aria-label={`Delete ${l.email}`} onClick={() => setRemoving(l)}>
                       Delete
                     </Button>

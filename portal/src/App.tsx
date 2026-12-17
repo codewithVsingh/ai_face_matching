@@ -12,6 +12,24 @@ import EventAnalyticsReport from './pages/app/EventAnalyticsReport'
 import EventLeads from './pages/app/EventLeads'
 import EventSponsors from './pages/app/EventSponsors'
 import { LeadMailConfirm, LeadMailWithdraw } from './pages/lead/LeadMail'
+import CrmLayout from './pages/crm/CrmLayout'
+import CrmDashboard from './pages/crm/CrmDashboard'
+import Leads from './pages/crm/Leads'
+import LeadDetail from './pages/crm/LeadDetail'
+import Contacts from './pages/crm/Contacts'
+import ContactDetail from './pages/crm/ContactDetail'
+import Jobs from './pages/crm/Jobs'
+import JobDetail from './pages/crm/JobDetail'
+import CrmCalendar from './pages/crm/CrmCalendar'
+import Documents from './pages/crm/Documents'
+import DocDetail from './pages/crm/DocDetail'
+import { Expenses, Payments } from './pages/crm/Finance'
+import Assets from './pages/crm/Assets'
+import Templates from './pages/crm/Templates'
+import Reports from './pages/crm/Reports'
+import CrmSettings from './pages/crm/CrmSettings'
+import EnquiryPage from './pages/crm/EnquiryPage'
+import DocumentPage from './pages/crm/DocumentPage'
 import ReportPage from './pages/report/ReportPage'
 import EventCollections from './pages/app/EventCollections'
 import EventDesign from './pages/app/EventDesign'
@@ -144,8 +162,32 @@ export function AppRoutes() {
           <Route path="trash" element={<EventTrash />} />
           <Route path="settings" element={<EventSettings />} />
         </Route>
+        <Route path="crm" element={<CrmLayout />}>
+          <Route index element={<CrmDashboard />} />
+          <Route path="leads" element={<Leads />} />
+          <Route path="leads/:id" element={<LeadDetail />} />
+          <Route path="contacts" element={<Contacts />} />
+          <Route path="contacts/:id" element={<ContactDetail />} />
+          <Route path="jobs" element={<Jobs />} />
+          <Route path="jobs/:id" element={<JobDetail />} />
+          <Route path="calendar" element={<CrmCalendar />} />
+          <Route path="quotes" element={<Documents kind="quote" />} />
+          <Route path="contracts" element={<Documents kind="contract" />} />
+          <Route path="invoices" element={<Documents kind="invoice" />} />
+          <Route path="docs/:id" element={<DocDetail />} />
+          <Route path="payments" element={<Payments />} />
+          <Route path="expenses" element={<Expenses />} />
+          <Route path="assets" element={<Assets />} />
+          <Route path="templates" element={<Templates />} />
+          <Route path="reports" element={<Reports />} />
+          <Route path="settings" element={<CrmSettings />} />
+        </Route>
         <Route path="*" element={<Navigate to="/app" replace />} />
       </Route>
+
+      {/* a studio's enquiry form and the private link to a quotation, contract or invoice (the link is the credential) */}
+      <Route path="enquire/:token" element={<EnquiryPage />} />
+      <Route path="d/:token" element={<DocumentPage />} />
 
       {/* a host's read-only engagement report, and the links in lead-consent e-mails (buttons, never automatic) */}
       <Route path="r/:token" element={<ReportPage />} />

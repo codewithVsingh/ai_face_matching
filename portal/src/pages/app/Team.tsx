@@ -52,6 +52,9 @@ const PERMISSION_PRESETS: { label: string; keys: string[] }[] = [
   },
 ]
 
+/** The studio CRM holds clients' personal data and money: event-restricted roles can never have it, so it is not offered to them. */
+const forRole = (role: string, groups: PermissionGroup[]) => (role === 'collaborator' || role === 'organizer' ? groups.filter((g) => g.id !== 'crm') : groups)
+
 function PermissionToggleList({
   groups,
   selected,
@@ -182,7 +185,7 @@ function MemberPermissionsDialog({
               {selected.length === 0 ? 'View only' : `${selected.length} feature${selected.length === 1 ? '' : 's'} enabled`}
             </Badge>
           </div>
-          <PermissionToggleList groups={groups} selected={selected} onChange={setSelected} />
+          <PermissionToggleList groups={forRole(member.role, groups)} selected={selected} onChange={setSelected} />
           <Alert tone="neutral">
             <strong>Strictly Owner-only:</strong> Permanently purging photos, deleting archived events, and editing
             team permissions remain reserved for the Studio owner.
@@ -339,7 +342,7 @@ function InviteDialog({
                 </Button>
               </div>
               {showPerms && (
-                <PermissionToggleList groups={groups} selected={selectedPerms} onChange={setSelectedPerms} compact />
+                <PermissionToggleList groups={forRole(role, groups)} selected={selectedPerms} onChange={setSelectedPerms} compact />
               )}
             </div>
           )}

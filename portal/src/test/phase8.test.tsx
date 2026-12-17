@@ -8,7 +8,7 @@ import { forgetWorkspace } from '../lib/workspace'
 import { mockFetch, renderApp } from './utils'
 
 const CAPS = {
-  owner: ['workspace.view', 'workspace.manage', 'team.view', 'team.manage', 'team.permissions', 'activity.view', 'events.create', 'galleries.create', 'events.write', 'storage.view', 'workspace.delete_data'],
+  owner: ['workspace.view', 'workspace.manage', 'team.view', 'team.manage', 'team.permissions', 'activity.view', 'events.create', 'galleries.create', 'events.write', 'storage.view', 'workspace.delete_data', 'crm.view', 'crm.manage', 'finance.view', 'finance.manage'],
   admin: ['workspace.view', 'workspace.manage', 'team.view', 'team.manage', 'activity.view', 'events.create', 'galleries.create', 'events.write', 'storage.view'],
   photographer: ['workspace.view', 'events.create', 'galleries.create', 'events.write', 'assets.upload', 'storage.view'],
   collaborator: ['workspace.view'],
@@ -68,17 +68,16 @@ describe('application shell', () => {
     expect(within(nav).getByRole('link', { name: 'Storage' })).toBeInTheDocument()
     expect(within(nav).queryByRole('link', { name: 'Team' })).not.toBeInTheDocument()
     expect(within(nav).queryByRole('link', { name: 'Activity' })).not.toBeInTheDocument()
-    // Galleries became real in Phase 15; later-phase modules are listed but are not links
+    // Galleries became real in Phase 15; the Studio CRM (Phase 19) is shown only to people who hold the CRM permission
     expect(within(nav).getByRole('link', { name: 'Galleries' })).toHaveAttribute('href', '/app/galleries')
-    expect(within(nav).queryByRole('link', { name: /Studio CRM/ })).not.toBeInTheDocument()
-    expect(within(nav).getByText('Studio CRM').closest('[aria-disabled="true"]')).not.toBeNull()
+    expect(within(nav).queryByText('Studio CRM')).not.toBeInTheDocument()
   })
 
   it('gives owners the team, brand and activity entries', async () => {
     mockFetch({ ...shellRoutes(meOf(m('o1', 'Rao Studio', 'owner'))), 'GET /api/workspaces/o1': { body: profile('o1', 'Rao Studio') } })
     renderApp(<AppRoutes />, '/app')
     const nav = await screen.findByRole('navigation', { name: 'Main' })
-    for (const name of ['Home', 'Events', 'Team', 'Storage', 'Brand', 'Activity', 'Subscription', 'Settings', 'Help & Support'])
+    for (const name of ['Home', 'Events', 'Studio CRM', 'Team', 'Storage', 'Brand', 'Activity', 'Subscription', 'Settings', 'Help & Support'])
       expect(within(nav).getByRole('link', { name })).toBeInTheDocument()
   })
 

@@ -216,3 +216,15 @@ All four revisions are additive and reversible; `alembic current` is `0018 (head
 | `0016` | `access_grant` + `revoked_by` (FK `app_user.id`, `SET NULL`), `revoke_reason` (text), `replaced_by_id` (FK `access_grant.id`, `SET NULL`) | Revocation and replacement attribution on share links |
 | `0017` | `album.cover_x`, `album.cover_y` (`SmallInteger`, default `50`, checks `ck_album_cover_x_range` / `ck_album_cover_y_range` `0..100`) | Focal-point coordinates for custom album cover framing |
 | `0018` | `membership.permissions`, `workspace_invitation.permissions` (JSONB arrays, default `'[]'::jsonb`) | Per-member granular capability grants (and pre-assigned invitation permissions) for Owner-first permission control |
+
+## Phase 19 changes (migration `0019`, additive; applied to `afm` on 2026-12-17 after a verified backup restored into a scratch database first)
+
+Fourteen new tables, all carrying `org_id` (cascade) with composite foreign keys `(x_id, org_id)` where they point at another workspace-owned row, so a row can never reference another workspace:
+
+* `crm_settings` (one row per workspace): currency (allow-list with minor-unit exponent), default tax, payment terms, quotation validity, number prefixes and counters (counters only move forward), payment instructions, invoice terms, enquiry form switch, notice text, **link version and notice version** (the link itself is derived, never stored).
+* `contact` (kind person, company, vendor, freelancer; optional `company_id`; archive and `erased_at`), `crm_lead` (named so it never collides with the Phase 18 guest `lead`; source, stage, follow-up date, lost reason, notice version), `crm_note` (note, call, meeting or follow-up with `due_at`, `done_at`, `notified_at`).
+* `job` (state booked, completed or cancelled; shoot and delivery dates; venue; **`event_id` nullable and unique**, so one event belongs to one job), `job_assignment` (a team member or a freelancer contact, role label, fee), `appointment` (start and end with an IANA zone), `equipment` and `equipment_booking` (overlap refused under a lock on the equipment row).
+* `crm_package`, `crm_template` (kind contract, quote terms, invoice terms, enquiry reply).
+* `crm_doc`: **one table for quotation, contract and invoice** (`kind`, `number`, `state` draft, issued or void, lines as JSON, server-computed `subtotal_minor`, `tax_minor`, `total_minor`, the frozen body, `client_snapshot`, `text_sha256`, `link_version`, sent, viewed and decision fields). Invoice paid, part paid and overdue are **derived** from `payment` and the due date, never stored. `payment` (signed amount: a refund is negative, method, date, reference) and `expense` (category, amount, date, optional job, billable flag).
+
+Privacy notes for the schema: no table here references `guest_session`, `face`, `embedding`, `search` or `media_asset` data (a test greps the CRM code for them); the only bridge from the guest side is a copied name, e-mail and company on a confirmed Phase 18 lead. Issued documents and payments survive an erase of the contact (their `client_snapshot` is kept as issued).

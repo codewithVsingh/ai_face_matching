@@ -46,6 +46,16 @@ PUBLIC_STAFF = {
     ("POST", "/api/lead/mail/confirm"),
     ("POST", "/api/lead/mail/withdraw"),
     ("POST", "/api/lead/mail/one-click"),
+    # Phase 19: a studio's enquiry form and a client's quotation / contract / invoice page. Public on
+    # purpose: the derived link token in the path is the credential (unknown, forged, replaced, switched
+    # off and void links all answer the same 404); the form stores nothing for a bot's hidden field and
+    # a document answer can be given once.
+    ("GET", "/api/enquire/{token}"),
+    ("POST", "/api/enquire/{token}"),
+    ("GET", "/api/enquire/{token}/logo"),
+    ("GET", "/api/doc/{token}"),
+    ("GET", "/api/doc/{token}/logo"),
+    ("POST", "/api/doc/{token}/decision"),
 }
 PUBLIC_GUEST = {
     ("POST", "/api/guest/enter"),

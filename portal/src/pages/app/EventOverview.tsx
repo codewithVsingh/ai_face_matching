@@ -1,5 +1,7 @@
+import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useOutletContext } from 'react-router'
+import { crmApi } from '../../api/crm'
 import type { EventItem } from '../../api/types'
 import type { IconName } from '../../components/ui'
 import { Badge, Card, Icon, SectionHeading, buttonClass, useToast } from '../../components/ui'
@@ -22,6 +24,8 @@ export default function EventOverview() {
   const toast = useToast()
   const [suggesting, setSuggesting] = useState(false)
   const team = useEventTeam(event.id)
+  // the studio job this event belongs to (empty for anyone without the CRM permission)
+  const job = useQuery({ queryKey: ['crm-job', event.id], queryFn: () => crmApi.eventJob(event.id), retry: false, staleTime: 60_000 }).data
   const albums = useAlbums(event.id)
   const proc = useProcessing(event.id).data
   const teamAssigned = (team.data?.members ?? []).some((m) => m.assigned)
@@ -172,6 +176,18 @@ export default function EventOverview() {
             </Link>
           )}
         </div>
+        {job && (
+          <p className="mt-3 text-sm">
+            <span className="text-muted">Studio job: </span>
+            <Link to={`/app/crm/jobs/${job.job_id}`} className="font-medium text-brand-700 hover:underline">
+              {job.job_name}
+            </Link>
+            <span className="text-muted"> for </span>
+            <Link to={`/app/crm/contacts/${job.contact_id}`} className="font-medium text-brand-700 hover:underline">
+              {job.contact_name}
+            </Link>
+          </p>
+        )}
         {event.description ? <p className="mt-3 whitespace-pre-line text-[15px]">{event.description}</p> : <p className="mt-3 text-sm text-muted">No description yet.</p>}
         {event.state === 'archived' && <Badge tone="warn" className="mt-3">Archived: restore it in Settings to share or upload again</Badge>}
       </Card>

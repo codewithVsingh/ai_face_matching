@@ -232,6 +232,32 @@ PERMISSION_GROUPS: list[dict] = [
         ],
     },
     {
+        "id": "crm",
+        "label": "Studio CRM & Finance",
+        "items": [
+            {
+                "key": "crm.view",
+                "label": "View the studio CRM",
+                "description": "See leads, contacts, jobs, the calendar, quotations, contracts and equipment (not invoice amounts or payments).",
+            },
+            {
+                "key": "crm.manage",
+                "label": "Manage leads, contacts, jobs & quotations",
+                "description": "Create and edit leads, contacts, jobs, appointments, packages, templates, quotations, contracts and equipment, and link jobs to events.",
+            },
+            {
+                "key": "finance.view",
+                "label": "View invoices, payments & reports",
+                "description": "See invoice amounts, payments, expenses, revenue and the finance reports.",
+            },
+            {
+                "key": "finance.manage",
+                "label": "Manage invoices, payments & expenses",
+                "description": "Issue invoices, record payments and refunds, record expenses, and change currency and numbering.",
+            },
+        ],
+    },
+    {
         "id": "admin",
         "label": "Workspace Administration",
         "items": [
@@ -305,7 +331,17 @@ WORKSPACE_CAPABILITIES: frozenset[str] = frozenset(
         "events.write",
         "storage.view",
         "activity.view",
+        "crm.view",
+        "crm.manage",
+        "finance.view",
+        "finance.manage",
     }
+)
+
+# The studio CRM is business-wide (clients, money): event-scoped roles can never hold it, even if a
+# key were stored for them.
+CRM_PERMISSIONS: frozenset[str] = frozenset(
+    {"crm.view", "crm.manage", "finance.view", "finance.manage"}
 )
 
 # Role assignment matrix: only Studio Owner can invite/manage Admins or Owners or permissions;
@@ -348,6 +384,8 @@ def resolve_member_permissions(role: str, granted: Iterable[str] | None = None) 
         return set(ALL_PERMISSIONS)
     eff = set(BASELINE_BY_ROLE.get(role, frozenset()))
     eff |= set(normalize_grants(granted))
+    if role in EVENT_SCOPED_ROLES:
+        eff -= CRM_PERMISSIONS
     # Derive coarse composite capabilities for UI tab navigation where needed
     for coarse, sources in _IMPLIED.items():
         if eff & sources:

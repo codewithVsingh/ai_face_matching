@@ -68,3 +68,12 @@ work**. It does not add any biometric capability.
 `backend/tests/test_phase7_isolation.py` (a guest/staff of one event or workspace cannot reach another),
 `backend/scripts/phase07_d8_recovery.py` (end-to-end recovery with consents), existing Phase 5 tests for
 consent-gated search and selfie non-retention.
+
+## Phase 19 addendum: Studio CRM (clients' personal data)
+
+* **What is held**: a studio's own clients and enquirers: name, e-mail, phone, address, tax number, notes, enquiry messages, the quotations, contracts and invoices addressed to them and the payments against them. This is the studio's business record about its clients and is **separate from guest data**: the CRM never reads or joins face, guest-session, search or photo data. The only bridge is the host choosing "Add to CRM" for a *confirmed* guest lead (Phase 18), which copies name, e-mail and company.
+* **Enquiry form**: a person who fills it in must tick the notice; the notice version is stored with the enquiry; the form has no tracking and sets no cookie; a hidden field and rate limits stop spam. The wording is a draft (**D16**).
+* **Access**: workspace-wide CRM keys (`crm.view`, `crm.manage`, `finance.view`, `finance.manage`) held by the owner and by members the owner grants them; collaborators and organizers can never hold them. Amounts of invoices and payments need the finance keys.
+* **Retention**: there is no automatic period (D16 asks the owner to decide). A client can be **erased** by the studio: contact details, notes, enquiry details, the client details copied onto events, appointments and draft documents are removed; jobs are renamed; **issued documents and payments are kept exactly as issued** (accounting records) and event names are not rewritten, so a client's name can remain on documents and in text the studio typed. A guest lead copied into the CRM follows CRM retention, not the 90 days of Phase 18.
+* **Client links**: anyone holding a document link can read that document; links are derived from the server key, never stored or logged, and can be replaced. A contract agreement stores a typed name, a time and a fingerprint of the text; **no IP address and no device information**; it is not a certified e-signature.
+* **Audit**: CRM audit rows carry ids and counts only (no names, addresses, messages or amounts); a test checks this. Exports (CSV, calendar file) are built on request and never stored.

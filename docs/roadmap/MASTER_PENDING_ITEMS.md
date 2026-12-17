@@ -35,7 +35,7 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | P9-4 | No bulk assignment, per-event custom roles, time-limited assignment (assignment notices now also have an optional e-mail copy, Phase 14) | Low | - |
 | P8-5 | **Partly done in Phase 14**: notifications have an optional e-mail copy per category (in-app + e-mail only). No WhatsApp, SMS, digest or push (decided: not built) | Low | - |
 | P8-6 | **Billing and plans.** Subscription page shows real usage and quota only; no plans, prices, invoices or payment | High for commercial | 22 |
-| P8-7 | **Galleries is built (Phase 15).** Studio CRM still appears in the sidebar as a disabled "Soon" item | Low | per module phase |
+| P8-7 | **Closed in Phase 19**: Galleries (Phase 15) and the Studio CRM (Phase 19) are real modules; no disabled "Soon" item remains in the sidebar | closed | - |
 | P8-8 | Workspace deletion, ownership transfer UI and workspace rename history are not built (the last owner cannot leave; create is limited to 10 owned workspaces) | Low | 09 |
 | P8-9 | Account-level e-mail change and account deletion are not available | Med | 09 / privacy workflow |
 | P8-10 | Studio logo is stored in the database (<= 512 px). Fine for a profile image; move to object storage if logos are reused in galleries or invitations | Low | 11 |
@@ -165,9 +165,9 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | P18-7 | **Overlay**: only web-size guest photos and guest ZIPs are stamped, never originals; a stamp is deterrence, not protection (it can be cropped); one overlay per event | Low | - |
 | P18-8 | **Pause**: one reversible switch for the whole event (no schedule, no per-link pause, no automatic slow-down); a page already open may show an ordinary error until its next check | Low | - |
 | P18-9 | **Report link**: one per event, no password or expiry; anyone holding it sees the engagement totals; no scheduled or e-mailed reports; no server-made PDF (use the browser's Print > Save as PDF) | Low | - |
-| P18-10 | **Event agency management is not built** (several client events and billing under one agency, per-client branding and access). Re-phased to the CRM phase by your decision | Med | 19 |
+| P18-10 | **Closed in Phase 19** as a **client account view** on a company or person contact (jobs, events, documents, billed / paid / owed). Per-client branding and client-restricted staff access were not built (P19-8) | closed | - |
 | P18-11 | **Multiple photographers**: uploads are attributed and totalled per team member; no per-photographer permission, shift or payout view | Low | - |
-| P18-12 | The workspace-wide numbers are an API (`/api/workspaces/{org}/analytics`) and a 30-day line on the home page; no dedicated workspace analytics page yet | Low | 19 |
+| P18-12 | **Closed in Phase 19** for the business side: the Studio CRM dashboard and Reports pages (sales, money, operations; tables and CSV). The event-engagement numbers across events remain the API and the home-page line | closed | - |
 | P18-13 | "Browsing now" counts unexpired guest sessions (not live presence); the operations panel refreshes every 10 seconds (no websockets) | Low | - |
 | P18-14 | The conference "Sessions" layout groups by album and only photos already loaded | Low | - |
 | P18-15 | Charts are hand-drawn SVG with a table alternative; checked in desktop Chromium at 1280 and a touch-emulated 390 px phone, **not with a screen reader or on a real phone** (D6) | Med | owner (D6) |
@@ -197,6 +197,32 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | X-2 | Workspace creation is limited by the account type **the person picked at sign-up**; there is no billing behind the "upgrade your subscription" wording | Med | with subscriptions |
 | X-3 | Share link secrets are derived from the server key, so authorised staff can show a link again; whoever holds that key and the link ids could rebuild them | Med | 23 |
 | X-4 | Activity rows written before the review fix still hold staff names, e-mail addresses and reasons (the audit log is not rewritten; development data only) | Low | - |
+
+## B12. New in Phase 19 (known limits)
+
+| ID | Item | Sev | Phase |
+|---|---|---|---|
+| P19-1 | **Documents are records, not tax invoices.** No statutory invoice fields, no tax-return export, numbering is gapless per workspace but unchecked against any national rule. Needs an accountant (**D16**) | High for commercial | before launch |
+| P19-2 | A contract "agreement" is a typed name, a time and a SHA-256 of the exact text; **not a certified e-signature** (no identity check, no IP or device kept by design) | Med | by design; D16 |
+| P19-3 | **Nothing is e-mailed**: documents, reminders and follow-ups are shared by copying the link or message (D10). Follow-up and overdue reminders are in-app notifications | Med | with D10 |
+| P19-4 | **No online payment**: payments and refunds are recorded by hand and nothing implies money moved electronically | High for commercial | 22 |
+| P19-5 | One currency per workspace, locked once a document or expense exists; no conversion, no recurring or multi-currency invoices | Low | - |
+| P19-6 | After **Erase details**, issued documents and payments keep the client's name as issued (and any name typed into a title); **event names are not rewritten**; the erase cannot be undone | Med | D16 |
+| P19-7 | A document or enquiry link has no password or expiry: anyone holding it can open it. Replace link switches the old one off. Links are derived from the server key (as share links, X-3) | Med | - |
+| P19-8 | **Agency**: client account view only; no per-client branding and no client-restricted staff access | Low | - |
+| P19-9 | No server-made PDF (browser Print > Save as PDF) and no accounting export (Tally, QuickBooks) | Low | - |
+| P19-10 | Expenses have no receipt upload; freelancer fees are recorded on a job but there is no payroll or payout flow, and freelancers have no login | Low | - |
+| P19-11 | Calendar: one month view and a day list; the `.ics` file is a one-way download built on request (no Google or Outlook sync); invoice due dates are on the in-app calendar only | Low | - |
+| P19-12 | Lead board changes stage with a select (accessible), not drag-and-drop; **follow-ups attached to a lead are not shown on the client account timeline** (only notes on the contact) | Low | - |
+| P19-13 | Enquiry form: one per studio, spam protection is rate limits and a hidden field only (no CAPTCHA); the notice text is a draft (**D16**) | Med | D16 |
+| P19-14 | A guest lead copied into the CRM follows **CRM retention** (kept until the host deletes or erases it), not the 90 days of Phase 18; there is no automatic CRM retention period (**D16**) | Med | D16 |
+| P19-15 | Reports are computed live (no pre-aggregation, no load test on large data); "profit per job" counts jobs by shoot date; checked in desktop Chromium at 1280 and 390 px, **not with a screen reader or a real phone** (D6). The staff portal has no dark mode | Med | owner |
+| P19-16 | The "Add to CRM" button, Templates and Packages pages, the Team dialogs hiding the CRM group and Replace link buttons were verified by tests and type-checking, not in the browser walkthrough | Low | - |
+
+## C-10. Closed in Phase 19
+
+- **Studio CRM**: leads, contacts, jobs, calendar, quotations, contracts, invoices, payments, expenses, templates and packages, assets, team allocation, reports, settings, connected to events (create or link an event from a job; assignments copied; progress read from real records).
+- **P18-10, P18-12 and P8-7 closed** (see the rows above).
 
 ## C-9. Closed in Phase 18
 

@@ -20,6 +20,9 @@ from app.config import get_settings
 # reply; `extra` is the event id), `rsvp_confirm` and `rsvp_unsub` (the links in an RSVP e-mail).
 # Phase 18: `report` (the read-only report link; `extra` is its link version) and `lead_confirm` /
 # `lead_unsub` (the links in a lead's confirmation e-mail).
+# Phase 19: `enquiry` (the studio's public enquiry form; the id is the workspace, `extra` its link
+# version) and `doc` (a client's quotation, contract or invoice page; `extra` is the document's link
+# version, so "Replace link" kills the old one).
 PURPOSES = (
     "confirm",
     "unsub",
@@ -31,6 +34,8 @@ PURPOSES = (
     "report",
     "lead_confirm",
     "lead_unsub",
+    "enquiry",
+    "doc",
 )
 
 

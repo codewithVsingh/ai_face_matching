@@ -23,6 +23,7 @@ CATEGORIES = {
     "guests": "Guest requests",
     "proofing": "Client selections",
     "rsvp": "RSVP replies",
+    "crm": "Studio CRM",
 }
 # E-mail copies: on unless the person turns them off, except the noisy category (upload problems).
 EMAIL_DEFAULTS = {
@@ -32,6 +33,7 @@ EMAIL_DEFAULTS = {
     "guests": True,
     "proofing": True,
     "rsvp": False,  # a popular invitation would otherwise fill the inbox
+    "crm": True,
 }
 EMAIL_MIN_GAP_SECONDS = 60  # one e-mail per person per category per minute; the rest stay in-app
 

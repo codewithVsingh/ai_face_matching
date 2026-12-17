@@ -16,6 +16,11 @@ from app.api import (
     assets,
     auth,
     collections,
+    crm_core,
+    crm_docs,
+    crm_ops,
+    crm_public,
+    crm_reports,
     dashboard,
     design,
     drive,
@@ -121,6 +126,13 @@ app.include_router(analytics_api.router)
 app.include_router(analytics_api.public_router)
 app.include_router(sponsors_api.router)
 app.include_router(leads_api.router)
+app.include_router(crm_core.router)
+app.include_router(crm_core.events_router)
+app.include_router(crm_ops.router)
+app.include_router(crm_ops.events_router)
+app.include_router(crm_docs.router)
+app.include_router(crm_reports.router)
+app.include_router(crm_public.router)
 app.include_router(guest_corporate.router)
 app.include_router(lead_public.router)
 app.include_router(proofing.router)

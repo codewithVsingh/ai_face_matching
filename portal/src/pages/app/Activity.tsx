@@ -26,6 +26,7 @@ const categories: { id: ActivityCategory | ''; label: string }[] = [
   { id: 'downloads', label: 'Downloads' },
   { id: 'people', label: 'People' },
   { id: 'team', label: 'Team' },
+  { id: 'studio', label: 'Studio CRM' },
 ]
 
 export default function Activity() {

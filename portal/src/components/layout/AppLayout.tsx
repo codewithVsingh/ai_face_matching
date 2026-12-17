@@ -31,7 +31,7 @@ export const NAV: NavSection[] = [
       { to: '/app', label: 'Home', icon: 'home', end: true },
       { to: '/app/events', label: 'Events', icon: 'grid' },
       { to: '/app/galleries', label: 'Galleries', icon: 'photo' },
-      { label: 'Studio CRM', icon: 'users', soon: true },
+      { to: '/app/crm', label: 'Studio CRM', icon: 'users', needs: 'crm.view' },
     ],
   },
   {
@@ -67,6 +67,20 @@ const CRUMBS: Record<string, string> = {
   security: 'Security',
   workspaces: 'Workspaces',
   privacy: 'Privacy',
+  crm: 'Studio CRM',
+  leads: 'Leads',
+  contacts: 'Contacts',
+  jobs: 'Jobs',
+  calendar: 'Calendar',
+  quotes: 'Quotations',
+  contracts: 'Contracts',
+  invoices: 'Invoices',
+  docs: 'Document',
+  payments: 'Payments',
+  expenses: 'Expenses',
+  assets: 'Assets',
+  templates: 'Templates',
+  reports: 'Reports',
 }
 
 export function breadcrumbs(pathname: string, gallery = false): { label: string; to?: string }[] {

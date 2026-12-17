@@ -36,6 +36,7 @@ from app import (
 )
 from app.audit import audit
 from app.config import get_settings
+from app.crm import sweep as crm_sweep
 from app.db import SessionLocal
 from app.faces.engine import FaceEngine
 from app.faces.geometry import SUPPRESSION_IOU, iou
@@ -592,6 +593,10 @@ def main(argv: list[str] | None = None) -> int:
             )
             _guarded(
                 "lead tidy-up", lambda: _with_db(lambda db, _s: leads.sweep(db), storage)
+            )
+            _guarded(
+                "CRM follow-ups and late invoices",
+                lambda: _with_db(lambda db, _s: crm_sweep.sweep(db), storage),
             )
             _guarded(
                 "mail housekeeping", lambda: _with_db(lambda db, _s: outbox.sweep(db), storage)
