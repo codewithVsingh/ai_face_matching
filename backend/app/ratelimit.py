@@ -93,6 +93,10 @@ DEFAULT_LIMITS: dict[str, tuple[int, int]] = {
     "doc.view": (240, 60),  # a client opening a document, per client IP
     "doc.decide": (20, 3600),  # accept / decline / agree, per client IP
     "doc.logo": (120, 60),  # the studio logo on a client page, per client IP
+    # Phase 20: the desktop uploader. A pairing code is typed by a person; a linked computer is busy
+    "device.create": (20, 3600),  # new pairing codes, per user
+    "device.pair": (10, 3600),  # redeeming a code, per client IP (stops guessing)
+    "device.call": (6000, 60),  # a linked computer's own calls, per computer
 }
 
 _PRUNE_PROBABILITY = 0.02

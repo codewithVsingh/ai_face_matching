@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 
-from app import permissions, team
+from app import devices, permissions, team
 from app import register as deletion_register
 from app.audit import audit
 from app.config import get_settings
@@ -295,6 +295,7 @@ def change_password(
         )
         .values(revoked_at=datetime.now(UTC))
     )
+    devices.revoke_all_for_user(db, user.id)  # linked desktop computers sign in again too
     audit(db, "user.password_changed", actor=user.id, object_type="user", object_id=user.id)
     db.commit()
     login_limiter.clear(db, key)

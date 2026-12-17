@@ -459,3 +459,20 @@ All staff routes are under `/api/workspaces/{org}/crm` (written `CRM` below), ne
 | `POST /api/doc/{token}/decision` | `{decision: accepted\|declined\|agreed, name?, note?, confirm}`; one decision only; a contract needs the typed `name`; a quotation past its valid date refuses. Stores the typed name, the time and a SHA-256 of the exact text; **no IP, no user agent**. |
 
 Tokens are derived HMACs (`app/mailtokens.py`, purposes `enquiry` and `doc`; Replace link raises the version) and are never stored, logged or audited. Notification category `crm` is new. The Activity API has a new filter `category=studio` (`crm.*` actions).
+
+
+## Phase 20 - desktop uploader (migration 0020)
+
+Full contract: `DESKTOP_UPLOADER_CONTRACT.md`. Summary:
+
+| Route | Auth | Notes |
+|---|---|---|
+| `POST /api/workspaces/{org}/devices/pairings` | cookie session, `assets.upload` | one-time code `XXXXX-XXXXX`, shown once, 10 minutes, max 5 open |
+| `GET /api/workspaces/{org}/devices` | cookie session | linked computers (label, last seen, version); never a key |
+| `DELETE /api/workspaces/{org}/devices/{id}` | cookie session | revoke at once; admins/owners may revoke anyone's, others only their own (else 404) |
+| `POST /api/device/pair` | public, rate-limited per IP | `{code, label, client_version}` -> device key, once |
+| `GET /api/device/me`, `GET /api/device/events` | device key | who it acts as; events (with albums and folders) it may upload to |
+| `POST /api/device/events/{event}/reconcile` | device key | up to 500 `{sha256, size}` -> `uploaded / in_trash / in_progress / missing`, that event only |
+| `POST/GET /api/device/events/{event}/uploads`, `GET /api/device/uploads/{id}`, `.../urls`, `.../complete`, `.../cancel` | device key | wrappers over the existing upload handlers (quota, duplicates, scanning, image policy, audit) |
+
+The device key is accepted **only** on `/api/device/*`; cookies are never read there. Rate-limit keys `device.create` 20/h, `device.pair` 10/h, `device.call` 6000/min. Audit actions `device.pairing_created`, `device.linked`, `device.revoked` (ids only). The Photo Drive's HEIC/RAW refusal message now points to the desktop app; the server's accepted types are unchanged.

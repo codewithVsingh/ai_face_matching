@@ -2251,3 +2251,53 @@ class EquipmentBooking(Base):
         CheckConstraint("date_to >= date_from", name="range_order"),
         Index("ix_equipment_booking_equipment_id", "equipment_id", "date_from"),
     )
+
+
+class DesktopPairing(Base):
+    """A one-time code a photographer reads from the portal to link a computer (Phase 20). Only the
+    SHA-256 of the code is stored; it is shown once and expires within minutes."""
+
+    __tablename__ = "desktop_pairing"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    user_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    code_hash: Mapped[str] = mapped_column(sa.Text)
+    expires_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    created_at: Mapped[datetime] = created()
+    __table_args__ = (
+        UniqueConstraint("code_hash", name="uq_desktop_pairing_code_hash"),
+        ForeignKeyConstraint(
+            ["org_id", "user_id"],
+            ["membership.org_id", "membership.user_id"],
+            ondelete="CASCADE",
+        ),
+        Index("ix_desktop_pairing_expires_at", "expires_at"),
+    )
+
+
+class DesktopDevice(Base):
+    """A linked computer. Acts as the user who paired it, inside one workspace, and can only call the
+    /api/device routes. Only the SHA-256 of its bearer token is stored."""
+
+    __tablename__ = "desktop_device"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    user_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    label: Mapped[str] = mapped_column(sa.Text)
+    token_hash: Mapped[str] = mapped_column(sa.Text)
+    client_version: Mapped[str | None] = mapped_column(sa.Text)
+    created_at: Mapped[datetime] = created()
+    last_seen_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    __table_args__ = (
+        UniqueConstraint("token_hash", name="uq_desktop_device_token_hash"),
+        ForeignKeyConstraint(
+            ["org_id", "user_id"],
+            ["membership.org_id", "membership.user_id"],
+            ondelete="CASCADE",
+        ),
+        CheckConstraint("length(trim(label)) BETWEEN 1 AND 60", name="label_length"),
+        Index("ix_desktop_device_org_id_user_id", "org_id", "user_id"),
+    )

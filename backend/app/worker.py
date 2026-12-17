@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app import (
     alerts,
+    devices,
     exports,
     imagepolicy,
     invitations,
@@ -597,6 +598,10 @@ def main(argv: list[str] | None = None) -> int:
             _guarded(
                 "CRM follow-ups and late invoices",
                 lambda: _with_db(lambda db, _s: crm_sweep.sweep(db), storage),
+            )
+            _guarded(
+                "linked-computer tidy-up",
+                lambda: _with_db(lambda db, _s: devices.sweep(db), storage),
             )
             _guarded(
                 "mail housekeeping", lambda: _with_db(lambda db, _s: outbox.sweep(db), storage)

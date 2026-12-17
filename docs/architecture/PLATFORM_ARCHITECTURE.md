@@ -61,7 +61,7 @@ flowchart LR
 
 ## Deliberate non-goals up to now
 
-No CDN, no payments, no external queue, no cloud-hosted anything, no desktop/watched-folder client, no HEIC/RAW decoding, no antivirus, no encryption-at-rest
+No CDN, no payments, no external queue, no cloud-hosted anything, no installer or auto-updating desktop app (Phase 20 added a desktop uploader that runs from source; see `DESKTOP_UPLOADER_CONTRACT.md`), no HEIC/RAW decoding **on the server** (the desktop app prepares those files on the photographer's computer), no antivirus, no encryption-at-rest
 management (left to the provider; decision backlog P6-B09), no scheduled deletion (R1).
 
 ## Phase 6.5 changes to this picture

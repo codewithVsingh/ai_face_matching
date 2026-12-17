@@ -56,6 +56,20 @@ PUBLIC_STAFF = {
     ("GET", "/api/doc/{token}"),
     ("GET", "/api/doc/{token}/logo"),
     ("POST", "/api/doc/{token}/decision"),
+    # Phase 20: the desktop app. These are not cookie-session routes: the credential is the per-computer
+    # key (`Authorization: Bearer`), which `device_context` re-checks on every call and which no other
+    # route accepts. Their workspace and event isolation is tested in test_phase20_devices.py and
+    # tests/uploads/test_phase20_device_upload.py (another workspace's ids answer 404).
+    ("POST", "/api/device/pair"),
+    ("GET", "/api/device/me"),
+    ("GET", "/api/device/events"),
+    ("POST", "/api/device/events/{event_id}/reconcile"),
+    ("POST", "/api/device/events/{event_id}/uploads"),
+    ("GET", "/api/device/events/{event_id}/uploads"),
+    ("GET", "/api/device/uploads/{session_id}"),
+    ("POST", "/api/device/uploads/{session_id}/urls"),
+    ("POST", "/api/device/uploads/{session_id}/complete"),
+    ("POST", "/api/device/uploads/{session_id}/cancel"),
 }
 PUBLIC_GUEST = {
     ("POST", "/api/guest/enter"),

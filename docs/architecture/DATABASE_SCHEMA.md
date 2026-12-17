@@ -228,3 +228,11 @@ Fourteen new tables, all carrying `org_id` (cascade) with composite foreign keys
 * `crm_doc`: **one table for quotation, contract and invoice** (`kind`, `number`, `state` draft, issued or void, lines as JSON, server-computed `subtotal_minor`, `tax_minor`, `total_minor`, the frozen body, `client_snapshot`, `text_sha256`, `link_version`, sent, viewed and decision fields). Invoice paid, part paid and overdue are **derived** from `payment` and the due date, never stored. `payment` (signed amount: a refund is negative, method, date, reference) and `expense` (category, amount, date, optional job, billable flag).
 
 Privacy notes for the schema: no table here references `guest_session`, `face`, `embedding`, `search` or `media_asset` data (a test greps the CRM code for them); the only bridge from the guest side is a copied name, e-mail and company on a confirmed Phase 18 lead. Issued documents and payments survive an erase of the contact (their `client_snapshot` is kept as issued).
+
+
+## Phase 20 - linked computers (migration 0020, additive)
+
+* `desktop_pairing` (`id`, `org_id`, `user_id`, `code_hash` unique, `expires_at`, `used_at`, `created_at`): a one-time linking code, stored only as a hash; single use through one atomic `UPDATE ... RETURNING`; composite FK `(org_id, user_id)` -> `membership` `ON DELETE CASCADE`; index on `expires_at`. The worker deletes rows expired for over an hour.
+* `desktop_device` (`id`, `org_id`, `user_id`, `label` 1-60 characters, `token_hash` unique, `client_version`, `created_at`, `last_seen_at`, `expires_at`, `revoked_at`): a linked computer, stored only as the SHA-256 of its key; same composite FK (removing a member removes their computers); index `(org_id, user_id)`. Sliding 90-day expiry, capped at 365 days from linking; expired or revoked rows are deleted after 30 days.
+
+Privacy: neither table holds a photo, face, embedding or search reference. The desktop app's own local database (`state.db` on the photographer's computer) is described in `DESKTOP_UPLOADER_CONTRACT.md`.

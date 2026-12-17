@@ -65,6 +65,7 @@ import Team from './pages/app/Team'
 import InviteAccept from './pages/InviteAccept'
 import Onboarding from './pages/Onboarding'
 import Storage from './pages/app/Storage'
+import { ComputersSettings } from './pages/app/Computers'
 import GuestEnter, { GuestEnded } from './pages/guest/GuestEnter'
 import { GuestAlertConfirm, GuestAlertUnsubscribe } from './pages/guest/GuestAlerts'
 import GuestFavorites from './pages/guest/GuestFavorites'
@@ -132,6 +133,7 @@ export function AppRoutes() {
           <Route path="security" element={<Security />} />
           <Route path="notifications" element={<NotificationSettings />} />
           <Route path="workspaces" element={<WorkspacesTab />} />
+          <Route path="computers" element={<ComputersSettings />} />
           <Route path="privacy" element={<PrivacySettings />} />
         </Route>
         <Route path="account/*" element={<Navigate to="/app/settings" replace />} />

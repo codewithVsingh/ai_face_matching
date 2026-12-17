@@ -47,6 +47,7 @@ from app.api import (
     workspaces,
 )
 from app.api import analytics as analytics_api
+from app.api import device as device_api
 from app.api import leads as leads_api
 from app.api import sponsors as sponsors_api
 from app.config import get_settings
@@ -133,6 +134,7 @@ app.include_router(crm_ops.events_router)
 app.include_router(crm_docs.router)
 app.include_router(crm_reports.router)
 app.include_router(crm_public.router)
+app.include_router(device_api.router)
 app.include_router(guest_corporate.router)
 app.include_router(lead_public.router)
 app.include_router(proofing.router)

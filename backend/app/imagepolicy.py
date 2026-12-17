@@ -28,8 +28,8 @@ FORMAT_TO_TYPE = {v: k for k, v in ALLOWED_TYPES.items()}
 # stable code -> message the portal may show to the photographer
 MESSAGES = {
     "unsupported_format": "Only JPEG, PNG and WebP photos are supported.",
-    "heic_unsupported": "HEIC/HEIF photos are not supported yet. Export them as JPEG and upload again.",
-    "raw_unsupported": "Camera RAW files are not supported yet. Export them as JPEG and upload again.",
+    "heic_unsupported": "HEIC/HEIF photos are not accepted here. Export them as JPEG, or use the desktop uploader, which converts them on your computer when it can.",
+    "raw_unsupported": "Camera RAW files are not accepted here. Export them as JPEG, or use the desktop uploader, which sends the preview image stored inside the RAW file.",
     "type_mismatch": "The file is not the type its name says it is.",
     "empty_file": "The file is empty.",
     "corrupt_image": "The file is damaged or is not a readable image.",

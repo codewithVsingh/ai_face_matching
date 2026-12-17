@@ -50,7 +50,7 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | P7-7 | Register limits: forgeable with directory + key; a record deleted before the DB applied it is undetectable; archive state is not registered | Med | 23 |
 | P7-8 | No load/abuse-at-scale test; no independent penetration test | High | 23 |
 | P7-9 | Guest privacy-request workflow, children policy, e-mail consent text | High | 11 / D3 |
-| P6-B03 | HEIC/HEIF and camera RAW intake. **Phase 10 evaluated `pillow-heif` 1.9.0 and did not adopt it:** the source is BSD but the binary wheel is GPLv2 (bundles libx265 GPLv2, libde265 LGPLv3, libheif LGPLv3) and needs Pillow >= 13. Options: an LGPL-only libheif build without x265 (decode only), or an owner licence decision. Until then HEIC/HEIF/RAW are refused with an honest message that says to export JPEG | Med | owner decision, then 14+ |
+| P6-B03 | **Closed in Phase 20, as scoped (see C-11 and D17).** The server still accepts only JPEG, PNG and WebP and still refuses HEIC/RAW (the message now points to the desktop app). The desktop app prepares them on the photographer's computer: RAW uploads its embedded preview JPEG; HEIC is converted only if a decoder is already installed (`pillow-heif` is still not adopted, GPLv2 wheel, so nothing is bundled). What remains is the licence choice in D17(b) and full-size RAW decode (P20-4) | Med | D17 |
 | P6-B04 | Dropping a *directory* onto the page keeps its hierarchy only where the browser exposes `webkitGetAsEntry`; the picker ("Upload folder") is the supported path and is built. Trash is rich now (Phase 10) | Low | 23 |
 | P6-B16 | Quota policy beyond originals (derivatives, trash) | Low | 22 |
 | P6-B17/B23 | Egress/CPU/memory instrumentation; no run above 1000 files; one-machine benchmark | Med | 23 |
@@ -82,7 +82,7 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | P11-6 | Highlights are limited to 60, managed by workspace writers only (not collaborators or organisers) | Low | - |
 | P11-7 | Face discovery was not exercised with real faces in the browser walkthrough (synthetic photos have none); backend discovery tests unchanged. **Still true in Phase 12** (see P12-1) | Low | 13 |
 | P11-8 | Collaborator uploads become visible to guests as soon as they are processed (existing policy); publishing a *hidden* photo is now writer-only, but there is no "needs approval" queue for new uploads. **Re-phased again in Phase 17 (your decision: no carry-overs); target 20, my proposal** | Low | 20 |
-| P11-9 | Phase 10 follow-ups accepted by the owner: HEIC/RAW support deferred to **Phase 20**; Groq stays optional and parked (P9-2) | - | 20 |
+| P11-9 | HEIC/RAW: **done in Phase 20 as scoped** (see P6-B03 and C-11). Groq stays optional and parked (P9-2) | - | - |
 
 ## B4. New in Phase 12 (known limits)
 
@@ -90,7 +90,7 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 |---|---|---|---|
 | P12-1 | The browser walkthroughs use synthetic photos, which contain no faces, so scanned / partial / no-clear-face states and real discovery were checked only with the scripted face engine in tests, never with real faces in the browser. A walkthrough with consented real photos on a disposable database was not done (owner's pictures stay on disk) | Low | 13 / owner |
 | P12-2 | **Labelled accuracy is a small, biased sample**: 21 people / 210 faces, labelled from automatic groups (so same-person misses are under-counted) and nothing from large-scale photos below 80 px (so the `min_face_px` comparison is empty); thresholds (`match_threshold` 0.363, `people_threshold` 0.45, quality gate) stay unchanged until you decide. Findings to review once labelled: head-turn and low-confidence rules drop more faces than the size rule; only 48% of faces were kept in the densest event | High | owner |
-| P12-3 | 371 HEIC files (87% of one event folder) and one video were not evaluated; HEIC is not supported until Phase 20 | Med | 20 |
+| P12-3 | 371 HEIC files (87% of one event folder) and one video were not evaluated. **Phase 20:** the desktop app can read HEIC only with a locally installed decoder (D17b); none is installed here, so that folder is still not evaluated, and video is not handled | Med | D17 |
 | P12-4 | Thresholds are shown read-only in AI Delivery; there is no per-event tuning and none is planned until D1 is labelled | Low | after D1 |
 | P12-5 | No automatic re-scan when the model or quality gate changes (the photographer uses "Re-scan everything"); the cap is 2,000 photos per request | Low | 20 |
 | P12-6 | **Closed in Phase 18** (date range and per-link numbers are on the Analytics tab; staff previews no longer count). Still true: excluding from face matching is one photo at a time on the AI Delivery page (the Photo Drive remains the place for bulk work) | Low | done |
@@ -218,6 +218,28 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | P19-14 | A guest lead copied into the CRM follows **CRM retention** (kept until the host deletes or erases it), not the 90 days of Phase 18; there is no automatic CRM retention period (**D16**) | Med | D16 |
 | P19-15 | Reports are computed live (no pre-aggregation, no load test on large data); "profit per job" counts jobs by shoot date; checked in desktop Chromium at 1280 and 390 px, **not with a screen reader or a real phone** (D6). The staff portal has no dark mode | Med | owner |
 | P19-16 | The "Add to CRM" button, Templates and Packages pages, the Team dialogs hiding the CRM group and Replace link buttons were verified by tests and type-checking, not in the browser walkthrough | Low | - |
+
+## B13. New in Phase 20 (known limits)
+
+| # | Limit | Sev | Phase |
+|---|---|---|---|
+| P20-1 | **All culling thresholds are untuned** and were checked on synthetic images only; no accuracy claim for real photos (D17a). The closed-eye check is a heuristic on YuNet eye points, labelled "possible closed eyes", never run on a real face in the walkthrough | High | D17 |
+| P20-2 | No installer, auto-update, code signing or tray icon: the app is a Python process started from the project folder (`python -m eventlens_desktop`) and must be running to upload. Windows only was exercised | Med | owner |
+| P20-3 | The watcher polls the folder (default every few seconds, files must stop changing for 5 s); not tested on network drives or cloud-synced folders | Low | - |
+| P20-4 | RAW uploads the **embedded preview** (smaller than the sensor image), not the RAW; HEIC needs a decoder already installed (none here); video is not handled; the server stays JPEG/PNG/WebP | Med | D17 |
+| P20-5 | The desktop screens are plain HTML and JavaScript, not Vite and React: no `tsc` or `vitest` for them. They are covered by API tests, a static safety test and the Chromium walkthrough; no screen-reader check (D6) | Low | - |
+| P20-6 | The device key sits in a private app-data file unless `keyring` is installed (it is not); the file's permissions were deliberately not tightened because an attempt locked the user out of their own file | Med | D17c |
+| P20-7 | Direct uploads need an S3-compatible provider; on the old disk store the app shows the server's "direct uploads are not enabled" sentence for every file | Low | - |
+| P20-8 | Speed was measured on a synthetic folder only (section 5 of the report); 10,000 photos was **not** measured | Low | - |
+| P20-9 | A folder that is stopped and added again shows "0 of 0 done" on its row although the queue already holds those files as done (counts belong to the folder record); nothing is uploaded twice | Low | - |
+| P20-10 | Several computers uploading the same event rely on the server's duplicate detection only; there is no conflict resolution beyond that | Low | - |
+| P20-11 | "Fewer to upload" on the cull summary counts every photo not kept (rejected and undecided); it is a computed number for the chosen settings, not a promise such as "70% fewer" | Low | - |
+
+## C-11. Closed in Phase 20
+
+- **Desktop uploader (20.1)**: pairing, watched folders, queue, pause and resume, bandwidth cap and active hours, offline recovery, upload history, duplicate detection and a reconcile report, event and album assignment.
+- **Local culling (20.2)**: blur, exact and near duplicates, bursts, exposure, low resolution, possible closed eyes; adjustable settings, compare side by side, manual overrides with undo, export selected, upload selected; non-destructive.
+- **P6-B03, P11-9 and P12-3 closed as scoped** (see the rows above); **D5** gets a note (multipart kept, tus not built).
 
 ## C-10. Closed in Phase 19
 

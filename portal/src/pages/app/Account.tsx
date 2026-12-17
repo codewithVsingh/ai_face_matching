@@ -32,6 +32,7 @@ export function SettingsLayout() {
         <NavLink to="/app/settings/security">Security</NavLink>
         <NavLink to="/app/settings/notifications">Notifications</NavLink>
         <NavLink to="/app/settings/workspaces">Workspaces</NavLink>
+        <NavLink to="/app/settings/computers">Computers</NavLink>
         <NavLink to="/app/settings/privacy">Privacy</NavLink>
       </nav>
       <Outlet />
