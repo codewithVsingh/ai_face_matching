@@ -93,6 +93,14 @@ DEFAULT_LIMITS: dict[str, tuple[int, int]] = {
     "doc.view": (240, 60),  # a client opening a document, per client IP
     "doc.decide": (20, 3600),  # accept / decline / agree, per client IP
     "doc.logo": (120, 60),  # the studio logo on a client page, per client IP
+    # Phase 21: the public portfolio page. Anyone may open it; these stop floods and scraping
+    "portfolio.view": (240, 60),  # opening a portfolio, per client IP
+    "portfolio.file": (900, 60),  # its photos and logo, per client IP
+    "portfolio.sitemap": (30, 60),  # the sitemap, per client IP
+    "portfolio.enquiry": (5, 3600),  # sending an enquiry from the page, per client IP
+    "portfolio.enquiry_page": (60, 3600),  # ... and per portfolio, so one page cannot be flooded
+    "portfolio.enquiry_address": (3, 86400),  # ... and per e-mail address
+    "portfolio.edit": (120, 60),  # editing the portfolio, per user
     # Phase 20: the desktop uploader. A pairing code is typed by a person; a linked computer is busy
     "device.create": (20, 3600),  # new pairing codes, per user
     "device.pair": (10, 3600),  # redeeming a code, per client IP (stops guessing)

@@ -39,7 +39,7 @@ export function useDebounced<T>(value: T, ms = 300): T {
 
 export const STAGES: Stage[] = ['new', 'contacted', 'quoted', 'won', 'lost']
 export const STAGE_LABEL: Record<Stage, string> = { new: 'New', contacted: 'Contacted', quoted: 'Quoted', won: 'Won', lost: 'Lost' }
-export const SOURCE_LABEL: Record<string, string> = { enquiry_form: 'Enquiry form', manual: 'Added by hand', event_guest: 'Event guest card', referral: 'Referral', other: 'Other' }
+export const SOURCE_LABEL: Record<string, string> = { enquiry_form: 'Enquiry form', manual: 'Added by hand', event_guest: 'Event guest card', referral: 'Referral', other: 'Other', portfolio: 'Portfolio' }
 
 export function StageBadge({ stage }: { stage: Stage }) {
   const tone = stage === 'won' ? 'good' : stage === 'lost' ? 'bad' : stage === 'new' ? 'accent' : 'neutral'

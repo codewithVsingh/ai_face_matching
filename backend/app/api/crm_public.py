@@ -21,7 +21,7 @@ from app.crm import docs as crmdocs
 from app.crm import intake
 from app.crm.common import line, opt_block, opt_line, settings_of
 from app.deps import DbSession
-from app.models import CrmDoc, CrmLead, Organization
+from app.models import CrmDoc, Organization
 from app.ratelimit import client_ip, enforce
 
 router = APIRouter(prefix="/api", tags=["crm-public"])
@@ -128,22 +128,7 @@ def send_enquiry(token: str, body: EnquiryIn, request: Request, response: Respon
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Please tick the box to send your enquiry")
     if body.notice_version != s.enquiry_notice_version:
         raise HTTPException(status.HTTP_409_CONFLICT, "The wording changed; please reload the page and try again")
-    lead = CrmLead(
-        org_id=org.id,
-        name=body.name,
-        email=str(body.email).lower(),
-        phone=body.phone,
-        source="enquiry_form",
-        event_type=opt_line(body.event_type, 60),
-        wanted_date=body.wanted_date,
-        location=opt_line(body.location, 160),
-        message=opt_block(body.message, 1500),
-        notice_version=s.enquiry_notice_version,
-    )
-    db.add(lead)
-    db.flush()
-    audit(db, "crm.enquiry_received", org_id=org.id, object_type="crm_lead", object_id=lead.id)
-    intake.notify_new_lead(db, lead)
+    intake.create_enquiry_lead(db, org, s, body, "enquiry_form")
     db.commit()
     return EnquiryOk()
 

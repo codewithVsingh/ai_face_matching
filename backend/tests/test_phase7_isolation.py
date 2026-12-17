@@ -70,6 +70,15 @@ PUBLIC_STAFF = {
     ("POST", "/api/device/uploads/{session_id}/urls"),
     ("POST", "/api/device/uploads/{session_id}/complete"),
     ("POST", "/api/device/uploads/{session_id}/cancel"),
+    # Phase 21: a studio's public portfolio. Public on purpose: the address in the path is the page,
+    # and only a published, live portfolio answers (unknown, draft and unpublished all give the same
+    # 404); only the photos the studio chose and that may still be shown are served, as web-size copies.
+    # Staff routes under /api/workspaces/{org_id}/portfolio need the cookie session and the permission.
+    ("GET", "/api/portfolio/sitemap.xml"),
+    ("GET", "/api/portfolio/{slug}"),
+    ("GET", "/api/portfolio/{slug}/photo/{asset_id}"),
+    ("GET", "/api/portfolio/{slug}/logo"),
+    ("POST", "/api/portfolio/{slug}/enquiry"),
 }
 PUBLIC_GUEST = {
     ("POST", "/api/guest/enter"),

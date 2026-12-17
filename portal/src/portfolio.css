@@ -1,0 +1,398 @@
+/* Phase 21: the photographer portfolio page. It sits on `.guest-root`, so every colour and font comes from the
+   same theme variables the event galleries use (see features/gallery/themes.ts). The layout answers to the width
+   of the page itself (container queries), not of the screen, so the 390 / 820 / 1280 preview in the editor lays
+   out exactly as a phone, tablet or desktop would. */
+
+.pf-root {
+  container-type: inline-size;
+  container-name: pf;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.pf-root h1,
+.pf-root h2,
+.pf-root h3 {
+  font-family: var(--g-serif);
+  letter-spacing: -0.01em;
+  line-height: 1.15;
+  margin: 0;
+}
+
+/* ---- top bar ---- */
+.pf-bar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  background: color-mix(in srgb, var(--color-surface) 92%, transparent);
+  backdrop-filter: blur(6px);
+  border-bottom: 1px solid var(--color-line);
+}
+.pf-bar-in {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.65rem 1rem;
+  max-width: 72rem;
+  margin: 0 auto;
+}
+.pf-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+}
+.pf-logo {
+  height: 2rem;
+  width: auto;
+  max-width: 6rem;
+  object-fit: contain;
+}
+.pf-brand-name {
+  font-family: var(--g-serif);
+  font-weight: 600;
+  font-size: 1.05rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pf-nav {
+  display: none;
+  gap: 1.25rem;
+  font-size: 0.9rem;
+}
+.pf-nav a,
+.pf-nav span {
+  color: var(--color-muted);
+  text-decoration: none;
+  padding: 0.25rem 0;
+}
+.pf-nav a:hover {
+  color: var(--color-ink);
+}
+.pf-nav a:focus-visible,
+.pf-btn:focus-visible,
+.pf-tile:focus-visible,
+.pf-contact a:focus-visible,
+.pf-social a:focus-visible {
+  outline: 2px solid var(--color-brand-600);
+  outline-offset: 3px;
+  border-radius: 0.25rem;
+}
+
+/* ---- hero ---- */
+.pf-hero {
+  position: relative;
+  display: grid;
+  align-items: end;
+  padding: 3.5rem 1rem 2.5rem;
+  max-width: 72rem;
+  margin: 0 auto;
+}
+.pf-hero-photo {
+  max-width: none;
+  min-height: 26rem;
+  padding: 0;
+  color: #fff;
+  isolation: isolate;
+}
+.pf-hero-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: -2;
+}
+.pf-hero-photo::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(to top, rgb(0 0 0 / 0.72), rgb(0 0 0 / 0.25) 55%, rgb(0 0 0 / 0.1));
+}
+.pf-hero-text {
+  width: 100%;
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 0 1rem 2.25rem;
+}
+.pf-hero:not(.pf-hero-photo) .pf-hero-text {
+  padding: 0;
+}
+.pf-eyebrow {
+  font-size: 0.8rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  margin: 0 0 0.75rem;
+  color: var(--color-muted);
+}
+.pf-hero-photo .pf-eyebrow {
+  color: rgb(255 255 255 / 0.85);
+}
+.pf-headline {
+  font-size: clamp(2rem, 9cqw, 3.75rem);
+  max-width: 18ch;
+}
+.pf-tagline {
+  margin: 0.85rem 0 0;
+  font-size: 1.1rem;
+  max-width: 40ch;
+  color: var(--color-muted);
+}
+.pf-hero-photo .pf-tagline {
+  color: rgb(255 255 255 / 0.92);
+}
+.pf-cta {
+  margin: 1.5rem 0 0;
+}
+.pf-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  padding: 0 1.4rem;
+  border-radius: 999px;
+  border: 0;
+  background: var(--color-brand-600);
+  color: #fff;
+  font-weight: 600;
+  font-size: 0.95rem;
+  text-decoration: none;
+  cursor: pointer;
+}
+.pf-btn:hover {
+  background: var(--color-brand-700);
+}
+.pf-btn[disabled] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* ---- sections ---- */
+.pf-section {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 2.5rem 1rem;
+  border-top: 1px solid var(--color-line);
+}
+.pf-section:first-of-type {
+  border-top: 0;
+}
+.pf-root .pf-h2 {
+  font-size: 1.7rem;
+  margin: 0 0 1.25rem;
+}
+.pf-root .pf-h3 {
+  font-size: 1.2rem;
+  margin: 0 0 0.35rem;
+}
+.pf-lead {
+  margin: 0 0 1rem;
+  color: var(--color-muted);
+  max-width: 60ch;
+}
+.pf-prose {
+  max-width: 62ch;
+}
+.pf-prose p {
+  margin: 0 0 1rem;
+}
+.pf-gallery + .pf-gallery {
+  margin-top: 2.25rem;
+}
+
+/* ---- photos ---- */
+.pf-grid {
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.pf-tile {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  padding: 0;
+  border: 0;
+  background: var(--color-brand-50);
+  border-radius: 0.5rem;
+  overflow: hidden;
+  cursor: zoom-in;
+}
+.pf-tile img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.25s ease;
+}
+.pf-tile:hover img {
+  transform: scale(1.03);
+}
+
+/* ---- cards ---- */
+.pf-people,
+.pf-services,
+.pf-quotes,
+.pf-contact,
+.pf-social {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.pf-people,
+.pf-services {
+  display: grid;
+  gap: 0.85rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+.pf-people {
+  margin-top: 1.5rem;
+}
+.pf-card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-radius: var(--g-radius);
+  padding: 1.1rem 1.2rem;
+}
+.pf-card-title {
+  font-family: var(--g-serif);
+  font-size: 1.15rem;
+  font-weight: 600;
+  margin: 0;
+}
+.pf-card-meta {
+  margin: 0.2rem 0 0;
+  font-size: 0.9rem;
+  color: var(--color-brand-600);
+  font-weight: 600;
+}
+.pf-card-text {
+  margin: 0.5rem 0 0;
+  color: var(--color-muted);
+}
+.pf-quotes {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+.pf-quote {
+  margin: 0;
+  padding: 1.2rem 1.3rem;
+  border-left: 3px solid var(--color-brand-600);
+  background: var(--color-surface);
+  border-radius: 0 var(--g-radius) var(--g-radius) 0;
+}
+.pf-quote blockquote {
+  margin: 0 0 0.6rem;
+  font-family: var(--g-serif);
+  font-size: 1.1rem;
+}
+.pf-quote figcaption {
+  font-size: 0.9rem;
+  color: var(--color-muted);
+}
+.pf-contact {
+  display: grid;
+  gap: 0.4rem;
+}
+.pf-contact a,
+.pf-social a {
+  color: var(--color-brand-600);
+  font-weight: 600;
+  text-underline-offset: 3px;
+}
+.pf-social {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  margin-top: 1rem;
+}
+
+/* ---- enquiry ---- */
+.pf-enquire form {
+  max-width: 36rem;
+  display: grid;
+  gap: 1rem;
+}
+.pf-enquire .pf-notice {
+  background: var(--color-brand-50);
+  border-radius: var(--g-radius);
+  padding: 0.9rem 1rem;
+  font-size: 0.9rem;
+}
+
+/* ---- footer ---- */
+.pf-foot {
+  border-top: 1px solid var(--color-line);
+  padding: 1.75rem 1rem 2.5rem;
+  text-align: center;
+  color: var(--color-muted);
+  font-size: 0.9rem;
+}
+.pf-foot p {
+  margin: 0;
+}
+.pf-foot-small {
+  margin-top: 0.25rem !important;
+  font-size: 0.8rem;
+}
+
+/* ---- wider pages (the page's own width, so the editor's tablet and desktop previews match) ---- */
+@container pf (min-width: 600px) {
+  .pf-nav {
+    display: flex;
+  }
+  .pf-bar-in,
+  .pf-section,
+  .pf-hero:not(.pf-hero-photo),
+  .pf-hero-text {
+    padding-left: 2rem;
+    padding-right: 2rem;
+  }
+  .pf-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.75rem;
+  }
+  .pf-people,
+  .pf-services {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pf-quotes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pf-hero-photo {
+    min-height: 32rem;
+  }
+}
+@container pf (min-width: 960px) {
+  .pf-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .pf-services {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .pf-hero {
+    padding-top: 5rem;
+    padding-bottom: 3.5rem;
+  }
+  .pf-hero-photo {
+    min-height: 38rem;
+  }
+  .pf-section {
+    padding-top: 3.5rem;
+    padding-bottom: 3.5rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pf-tile img {
+    transition: none;
+  }
+  .pf-tile:hover img {
+    transform: none;
+  }
+}

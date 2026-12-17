@@ -1729,7 +1729,7 @@ CRM_CURRENCIES: dict[str, int] = {  # code -> decimals of the minor unit
     "NZD": 2, "ZAR": 2, "CHF": 2, "JPY": 0,
 }
 CONTACT_KINDS = ("person", "company", "vendor", "freelancer")
-LEAD_SOURCES = ("enquiry_form", "manual", "event_guest", "referral", "other")
+LEAD_SOURCES = ("enquiry_form", "manual", "event_guest", "referral", "other", "portfolio")
 LEAD_STAGES = ("new", "contacted", "quoted", "won", "lost")
 NOTE_KINDS = ("note", "call", "meeting", "follow_up")
 CRM_JOB_STATES = ("booked", "completed", "cancelled")
@@ -2300,4 +2300,51 @@ class DesktopDevice(Base):
         ),
         CheckConstraint("length(trim(label)) BETWEEN 1 AND 60", name="label_length"),
         Index("ix_desktop_device_org_id_user_id", "org_id", "user_id"),
+    )
+
+
+# ---- Phase 21: the photographer portfolio -----------------------------------------------------------
+class Portfolio(Base):
+    """A studio's public portfolio. One row per workspace. The page lives at /p/<slug>. Like an
+    invitation, the content goes draft -> publish: visitors read only `published`, and only while
+    `live`. Photos are referenced by asset id (never copied) and are re-checked on every request, so a
+    photo that is hidden, trashed or deleted drops off the page at once. `authorization_*` records what
+    the publisher confirmed about the right to show the photos. `custom_domain` is only a record: nothing
+    is served by host name."""
+
+    __tablename__ = "portfolio"
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("organization.id", ondelete="CASCADE"), primary_key=True
+    )
+    slug: Mapped[str] = mapped_column(sa.Text)
+    draft: Mapped[dict | None] = mapped_column(JSONB)
+    published: Mapped[dict | None] = mapped_column(JSONB)
+    live: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("false"))
+    version: Mapped[int] = mapped_column(sa.Integer, server_default=text("0"))
+    indexable: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("false"))
+    enquiry_enabled: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("true"))
+    custom_domain: Mapped[str | None] = mapped_column(sa.Text)
+    authorization_version: Mapped[str | None] = mapped_column(sa.Text)
+    authorized_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    authorized_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("app_user.id", ondelete="SET NULL")
+    )
+    authorized_photo_count: Mapped[int | None] = mapped_column(sa.Integer)
+    draft_updated_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    draft_updated_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("app_user.id", ondelete="SET NULL")
+    )
+    published_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    published_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("app_user.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = created()
+    __table_args__ = (
+        UniqueConstraint("slug", name="uq_portfolio_slug"),
+        UniqueConstraint("custom_domain", name="uq_portfolio_custom_domain"),
+        CheckConstraint("slug ~ '^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$'", name="slug_format"),
+        CheckConstraint("NOT live OR published IS NOT NULL", name="live_needs_published"),
+        CheckConstraint(
+            "custom_domain IS NULL OR custom_domain = lower(custom_domain)", name="domain_lower"
+        ),
     )

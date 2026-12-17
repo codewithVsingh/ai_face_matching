@@ -57,6 +57,8 @@ import Events from './pages/app/Events'
 import Activity from './pages/app/Activity'
 import { NotificationSettings, PrivacySettings, Profile, Security, SettingsLayout, WorkspacesTab } from './pages/app/Account'
 import Brand from './pages/app/Brand'
+import Portfolio from './pages/app/Portfolio'
+import PortfolioPage from './pages/PortfolioPage'
 import Help from './pages/app/Help'
 import Home from './pages/app/Home'
 import Notifications from './pages/app/Notifications'
@@ -124,6 +126,7 @@ export function AppRoutes() {
         <Route path="events/new" element={<NewEvent />} />
         <Route path="team" element={<Team />} />
         <Route path="brand" element={<Brand />} />
+        <Route path="portfolio" element={<Portfolio />} />
         <Route path="subscription" element={<Subscription />} />
         <Route path="help" element={<Help />} />
         <Route path="notifications" element={<Notifications />} />
@@ -189,6 +192,8 @@ export function AppRoutes() {
 
       {/* a studio's enquiry form and the private link to a quotation, contract or invoice (the link is the credential) */}
       <Route path="enquire/:token" element={<EnquiryPage />} />
+      {/* a studio's public portfolio: the address is the page, nothing else is needed to open it */}
+      <Route path="p/:slug" element={<PortfolioPage />} />
       <Route path="d/:token" element={<DocumentPage />} />
 
       {/* a host's read-only engagement report, and the links in lead-consent e-mails (buttons, never automatic) */}

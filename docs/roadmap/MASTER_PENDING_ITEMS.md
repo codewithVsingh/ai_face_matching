@@ -81,7 +81,7 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | P11-5 | Real-phone test of the guest portal, selfie camera and install is not done (D6) | Med | owner |
 | P11-6 | Highlights are limited to 60, managed by workspace writers only (not collaborators or organisers) | Low | - |
 | P11-7 | Face discovery was not exercised with real faces in the browser walkthrough (synthetic photos have none); backend discovery tests unchanged. **Still true in Phase 12** (see P12-1) | Low | 13 |
-| P11-8 | Collaborator uploads become visible to guests as soon as they are processed (existing policy); publishing a *hidden* photo is now writer-only, but there is no "needs approval" queue for new uploads. **Re-phased again in Phase 17 (your decision: no carry-overs); target 20, my proposal** | Low | 20 |
+| P11-8 | Collaborator uploads become visible to guests as soon as they are processed (existing policy); publishing a *hidden* photo is now writer-only, but there is no "needs approval" queue for new uploads. **Re-phased again in Phase 17 (your decision: no carry-overs); target 20, my proposal. Phase 20 did not build it and did not say so; re-phased to Phase 22 by your decision in Phase 21** | Low | 22 |
 | P11-9 | HEIC/RAW: **done in Phase 20 as scoped** (see P6-B03 and C-11). Groq stays optional and parked (P9-2) | - | - |
 
 ## B4. New in Phase 12 (known limits)
@@ -92,7 +92,7 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | P12-2 | **Labelled accuracy is a small, biased sample**: 21 people / 210 faces, labelled from automatic groups (so same-person misses are under-counted) and nothing from large-scale photos below 80 px (so the `min_face_px` comparison is empty); thresholds (`match_threshold` 0.363, `people_threshold` 0.45, quality gate) stay unchanged until you decide. Findings to review once labelled: head-turn and low-confidence rules drop more faces than the size rule; only 48% of faces were kept in the densest event | High | owner |
 | P12-3 | 371 HEIC files (87% of one event folder) and one video were not evaluated. **Phase 20:** the desktop app can read HEIC only with a locally installed decoder (D17b); none is installed here, so that folder is still not evaluated, and video is not handled | Med | D17 |
 | P12-4 | Thresholds are shown read-only in AI Delivery; there is no per-event tuning and none is planned until D1 is labelled | Low | after D1 |
-| P12-5 | No automatic re-scan when the model or quality gate changes (the photographer uses "Re-scan everything"); the cap is 2,000 photos per request | Low | 20 |
+| P12-5 | No automatic re-scan when the model or quality gate changes (the photographer uses "Re-scan everything"); the cap is 2,000 photos per request. **Targeted at Phase 20, which neither built nor mentioned it; re-phased to Phase 22 by your decision in Phase 21** | Low | 22 |
 | P12-6 | **Closed in Phase 18** (date range and per-link numbers are on the Analytics tab; staff previews no longer count). Still true: excluding from face matching is one photo at a time on the AI Delivery page (the Photo Drive remains the place for bulk work) | Low | done |
 | P12-7 | **Closed in Phase 18**: the hint now needs at least 20 real searches (`enough_data`), shows the measured share and links to Analytics. It is still advisory, not an accuracy measure (D1) | Low | done |
 | P12-8 | Evaluation scripts are run by hand; their outputs (`data/eval/`) contain embeddings and file paths of real people's photos and are gitignored: keep them on this PC | Med | owner |
@@ -102,7 +102,7 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | ID | Item | Sev | Phase |
 |---|---|---|---|
 | P13-1 | **A QR code cannot be made for an old link** (the secret is hashed and shown once, by design). The photographer uses *Replace & QR*, which ends the old link and signs its guests out. Revisit only if reprinting proves painful (an encrypted-secret option was considered and rejected for now) | Low | - |
-| P13-2 | Poster designs are provisional: three templates, system fonts, no uploaded backgrounds, no saved per-event design; the story size is PNG only. **Re-phased in Phase 15:** the gallery design work did not touch posters. **Re-phased again in Phase 17 (your decision: no carry-overs); target 21, my proposal** | Low | 21 |
+| P13-2 | Poster designs are provisional: three templates, system fonts, no uploaded backgrounds, no saved per-event design; the story size is PNG only. **Re-phased in Phase 15:** the gallery design work did not touch posters. **Re-phased again in Phase 17 (your decision: no carry-overs); target 21, my proposal; Phase 21 was the portfolio only, so re-phased to Phase 22 by your decision** | Low | 22 |
 | P13-3 | **Printed poster not scanned with a real phone**; print colour and size on paper unverified (QR decodes in software from every design and size) | Med | owner (D6) |
 | P13-4 | **Partly closed in Phase 18**: each link's visits, searches and downloads are now durable and a QR scan is told apart from a pasted link (`?s=qr` inside the QR). Still true: one link printed many times counts together; use a separate link (and QR) per place | Low | with P18-3 |
 | P13-5 | The QR holds the full-length link (dense at small sizes); a short-link redirect service would need a new public route and is not planned | Low | - |
@@ -234,6 +234,28 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | P20-9 | A folder that is stopped and added again shows "0 of 0 done" on its row although the queue already holds those files as done (counts belong to the folder record); nothing is uploaded twice | Low | - |
 | P20-10 | Several computers uploading the same event rely on the server's duplicate detection only; there is no conflict resolution beyond that | Low | - |
 | P20-11 | "Fewer to upload" on the cull summary counts every photo not kept (rejected and undecided); it is a computed number for the chosen settings, not a promise such as "70% fewer" | Low | - |
+
+## B14. New in Phase 21 (known limits)
+
+| # | Limit | Sev | Phase |
+|---|---|---|---|
+| P21-1 | **The portfolio is a client-rendered React page.** Crawlers and link previews (WhatsApp, Facebook) that do not run script see only the app's generic HTML, which carries a static `noindex`; the page's title, description, share picture, canonical and "listed" choice are written in the browser. The portal says so in the Address tab. Real search visibility needs the production host to serve proper HTML (server rendering or pre-rendering) | High | 23 |
+| P21-2 | **A custom domain is only recorded** ("Waiting for DNS"): no DNS record is shown (there is no hosting target), no lookup, no certificate, nothing is served by Host header | Med | 23 |
+| P21-3 | One portfolio per workspace; no portfolio per member; the team section is text-only cards | Low | - |
+| P21-4 | The publish statement and the testimonial permission tick are my draft wording (D18), not legal text; for testimonials the tick is the studio's own assertion and no proof is kept | Med | D18 |
+| P21-5 | Photos are shown as web-size copies with **no watermark** and no per-photo caption or alt text (screen readers hear "Title, photo 3 of 6") | Low | - |
+| P21-6 | There is deliberately **no visit counter or analytics** on the page (it would be tracking); the studio cannot see how many people looked | Low | - |
+| P21-7 | A new enquiry reaches the studio as a CRM lead and an in-app notification only; no e-mail is sent (D10) | Med | D10 |
+| P21-8 | The browser walkthrough used 11 photos; a 300-photo portfolio was tested for server cost (one query) but **not for browser load time** | Low | 22 |
+| P21-9 | The sitemap builds its addresses from the host the request came to; behind a proxy it needs the correct forwarded host | Low | 23 |
+| P21-10 | The server checks that a chosen photo belongs to the workspace and may be shown, **not that the member who chose it can open its event** (the picker only lists events the member can open). Only the owner and members the owner granted `portfolio.manage` can choose | Low | - |
+| P21-11 | Changing the address stops the old one at once (no redirect); a studio that already shared it must send the new one | Low | - |
+| P21-12 | The enquiry form is the CRM's plain form (no spam service beyond the hidden field and rate limits) | Low | - |
+
+## C-12. Closed in Phase 21
+
+- **Photographer portfolio**: studio profile, biography, themes, selected photographs and galleries (only photos chosen one by one, re-checked on every request), services, enquiry form into the CRM (source Portfolio), contact and social links (opt-in, snapshotted at publish), testimonials (permission tick), team cards, location, SEO settings, address with availability check, custom domain recorded (not live), draft and publish with a ticked versioned statement, responsive preview at 390 / 820 / 1280. Migration **0021** (additive) applied to `afm` on 2026-12-17 after a verified backup and a scratch rehearsal.
+- **Re-phased by your decision**: **P11-8**, **P12-5** and **P13-2** to Phase 22 (P11-8 and P12-5 had been targeted at Phase 20, which did not build or mention them).
 
 ## C-11. Closed in Phase 20
 

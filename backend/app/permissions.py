@@ -258,6 +258,17 @@ PERMISSION_GROUPS: list[dict] = [
         ],
     },
     {
+        "id": "portfolio",
+        "label": "Studio portfolio",
+        "items": [
+            {
+                "key": "portfolio.manage",
+                "label": "Build & publish the studio portfolio",
+                "description": "Edit the public portfolio page, choose which photos may be shown publicly, publish or unpublish it, and set its address and search-engine choice.",
+            },
+        ],
+    },
+    {
         "id": "admin",
         "label": "Workspace Administration",
         "items": [
@@ -335,13 +346,14 @@ WORKSPACE_CAPABILITIES: frozenset[str] = frozenset(
         "crm.manage",
         "finance.view",
         "finance.manage",
+        "portfolio.manage",
     }
 )
 
-# The studio CRM is business-wide (clients, money): event-scoped roles can never hold it, even if a
-# key were stored for them.
+# The studio CRM is business-wide (clients, money) and so is the public portfolio (which photos the
+# studio shows to the world): event-scoped roles can never hold them, even if a key were stored for them.
 CRM_PERMISSIONS: frozenset[str] = frozenset(
-    {"crm.view", "crm.manage", "finance.view", "finance.manage"}
+    {"crm.view", "crm.manage", "finance.view", "finance.manage", "portfolio.manage"}
 )
 
 # Role assignment matrix: only Studio Owner can invite/manage Admins or Owners or permissions;

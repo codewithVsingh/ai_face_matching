@@ -87,7 +87,11 @@ Decisions to confirm or change:
 
 **Not built** (so it is not mistaken for working): installer, auto-update, code signing, tray icon and background service; macOS and Linux; Lightroom or Capture One plug-ins; cloud-side culling; face recognition on the desktop; tus (D5 stays; multipart kept); a bundled HEIC decoder (D17b); full-resolution RAW decode and uploading RAW originals; video; conflict resolution between several computers beyond server duplicate detection; accuracy claims for blur, duplicate and closed-eye settings on real photos (D17a).
 
-## 8. Process notes
+## 8. Correction added in Phase 21 (2026-12-17)
+
+**P11-8** (upload approval queue) and **P12-5** (automatic re-scan when the model or quality gate changes) were targeted at Phase 20 in the backlog. **This phase neither built them nor mentioned them**, and the report above should have said so. They are now re-phased to **Phase 22** by the owner's decision (with **P13-2**, poster designs). Nothing else in this report changes.
+
+## 9. Process notes
 
 * Standing rules kept: focused tests only; no default-off flags; website hash unchanged (`44236a66...f1819`, 77 files); no secrets printed (pairing codes only shown on screen during the walkthrough, never logged); no real e-mail; no live cloud calls; no history rewrite; the owner's pictures untouched.
 * **Open owner decisions to remember**: D1, D3, D5, D6, D10, D11 (`.env.local` sets `AFM_MATCH_THRESHOLD=0.45`, overriding the chosen 0.40), D12, D13, D14, D15, D16, **D17 (new)**, backup retention, register custody, ClamAV in production, Groq plan, `D:\tmp_p9_final.txt`.

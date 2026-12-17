@@ -476,3 +476,22 @@ Full contract: `DESKTOP_UPLOADER_CONTRACT.md`. Summary:
 | `POST/GET /api/device/events/{event}/uploads`, `GET /api/device/uploads/{id}`, `.../urls`, `.../complete`, `.../cancel` | device key | wrappers over the existing upload handlers (quota, duplicates, scanning, image policy, audit) |
 
 The device key is accepted **only** on `/api/device/*`; cookies are never read there. Rate-limit keys `device.create` 20/h, `device.pair` 10/h, `device.call` 6000/min. Audit actions `device.pairing_created`, `device.linked`, `device.revoked` (ids only). The Photo Drive's HEIC/RAW refusal message now points to the desktop app; the server's accepted types are unchanged.
+
+## Phase 21 - photographer portfolio (migration 0021)
+
+Full contract: `PORTFOLIO_CONTRACT.md`. Summary:
+
+| Route | Auth | Notes |
+|---|---|---|
+| `GET /api/workspaces/{org}/portfolio` | cookie session, `portfolio.manage` | draft, published content, status, `missing_photos`, authorization wording, custom domain state |
+| `PUT .../portfolio/draft` | same | strict content; 422 for a hidden, trashed, unknown or foreign photo |
+| `PATCH .../portfolio/settings` | same | `slug`, `indexable`, `enquiry_enabled`, `custom_domain` (409 if taken) |
+| `GET .../portfolio/slug-check?slug=` | same | `{available, problem}` |
+| `POST .../portfolio/publish`, `.../unpublish` | same | publish needs `{confirm: true, version}` (409 if the wording changed), a headline and no missing photo |
+| `GET .../portfolio/photo/{asset_id}?size=thumb\|preview` | same | editor preview of a showable photo |
+| `GET /api/portfolio/{slug}` | public | published content with photos filtered by eligibility; `X-Robots-Tag: noindex, nofollow` unless indexable; 404 for unknown, draft and switched-off alike |
+| `GET /api/portfolio/{slug}/photo/{asset_id}?size=thumb\|preview` | public | only ids named in the published content and still showable; never an original |
+| `GET /api/portfolio/{slug}/logo`, `GET /api/portfolio/sitemap.xml` | public | the sitemap lists indexable live pages only |
+| `POST /api/portfolio/{slug}/enquiry` | public, rate-limited | same body, consent, notice version and honeypot as `/api/enquire/{token}`; creates a CRM lead with source `portfolio` |
+
+Rate-limit keys `portfolio.view` 240/min, `.file` 900/min, `.sitemap` 30/min, `.enquiry` 5/h per IP, `.enquiry_page` 60/h per portfolio, `.enquiry_address` 3/day per e-mail address, `.edit` 120/min. Audit actions `portfolio.draft_saved`, `portfolio.settings_changed`, `portfolio.published`, `portfolio.unpublished` (ids and counts only).

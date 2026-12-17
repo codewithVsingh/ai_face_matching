@@ -236,3 +236,10 @@ Privacy notes for the schema: no table here references `guest_session`, `face`, 
 * `desktop_device` (`id`, `org_id`, `user_id`, `label` 1-60 characters, `token_hash` unique, `client_version`, `created_at`, `last_seen_at`, `expires_at`, `revoked_at`): a linked computer, stored only as the SHA-256 of its key; same composite FK (removing a member removes their computers); index `(org_id, user_id)`. Sliding 90-day expiry, capped at 365 days from linking; expired or revoked rows are deleted after 30 days.
 
 Privacy: neither table holds a photo, face, embedding or search reference. The desktop app's own local database (`state.db` on the photographer's computer) is described in `DESKTOP_UPLOADER_CONTRACT.md`.
+
+## Phase 21 - portfolio (migration 0021, additive; applied to `afm` on 2026-12-17 after a verified backup restored into a scratch database first)
+
+* `portfolio` (`org_id` primary key -> `organization` cascade; `slug` unique, 3-40 characters `[a-z0-9-]`; `draft` and `published` JSONB; `live`; `version`; `indexable` default false; `enquiry_enabled` default true; `custom_domain` unique and lower-case, nullable; `authorization_version`, `authorized_at`, `authorized_by` -> `app_user` set null, `authorized_photo_count`; `draft_updated_at/by`, `published_at/by`; `created_at`). Checks: slug shape, `NOT live OR published IS NOT NULL`, lower-case domain. The content holds asset ids only: no photo is copied, and the published snapshot also holds the studio details the studio ticked (copied at publish).
+* `crm_lead.source` check gains `portfolio` (downgrade first rewrites those rows to `other`, keeping `source_detail`).
+
+Privacy: no face, embedding, selfie or visitor identifier is stored; enquiries are ordinary CRM leads under the CRM's retention and erase rules.
