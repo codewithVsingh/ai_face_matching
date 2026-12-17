@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, date, datetime, time, timedelta
+from typing import Annotated
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 
-from app.deps import WRITE_ROLES, ActiveWorkspace, CurrentUser, DbSession
+from app import permissions
+from app.deps import ActiveWorkspace, CurrentUser, DbSession
 from app.models import (
     UPLOAD_ACTIVE_STATES,
+    Album,
     DeletionTombstone,
     Event,
     ExportJob,
@@ -50,41 +54,105 @@ class UsageOut(BaseModel):
 
 
 @router.get("/usage", response_model=UsageOut)
-def usage(user: CurrentUser, db: DbSession, active: ActiveWorkspace) -> UsageOut:
+def usage(
+    user: CurrentUser,
+    db: DbSession,
+    active: ActiveWorkspace,
+    file_type: Annotated[str | None, Query()] = None,
+    event_id: Annotated[uuid.UUID | None, Query()] = None,
+    album_id: Annotated[uuid.UUID | None, Query()] = None,
+    from_date: Annotated[date | None, Query()] = None,
+    to_date: Annotated[date | None, Query()] = None,
+) -> UsageOut:
     q = (
-        select(Organization.id, Organization.name, Membership.role)
+        select(Organization.id, Organization.name, Membership.role, Membership.permissions)
         .join(Membership, Membership.org_id == Organization.id)
-        .where(Membership.user_id == user.id, Membership.role.in_(WRITE_ROLES))
+        .where(Membership.user_id == user.id)
         .order_by(Organization.name, Organization.id)
     )
     if active:
         q = q.where(Organization.id == active)
-    memberships = db.execute(q).all()
+    memberships = [
+        (oid, name, role)
+        for oid, name, role, perms in db.execute(q).all()
+        if permissions.has_perm(role, perms, "storage.view")
+    ]
     workspaces = {
         oid: WorkspaceUsage(org_id=oid, org_name=name, role=role) for oid, name, role in memberships
     }
     if not workspaces:
         return UsageOut(total_bytes=0, organizations=[])
     ids = list(workspaces)
+
+    kind_filter = file_type if file_type in {"original", "preview", "thumb"} else None
+    format_filter = file_type if file_type in {"jpeg", "png", "webp"} else None
+    zip_only = file_type == "zip"
+    start_dt = datetime.combine(from_date, time.min, tzinfo=UTC) if from_date else None
+    end_dt = (
+        datetime.combine(to_date + timedelta(days=1), time.min, tzinfo=UTC)
+        if to_date
+        else None
+    )
+
+    asset_conds = [MediaAsset.org_id.in_(ids)]
+    if event_id:
+        asset_conds.append(MediaAsset.event_id == event_id)
+    if album_id:
+        asset_conds.append(MediaAsset.album_id == album_id)
+    if start_dt:
+        asset_conds.append(MediaAsset.created_at >= start_dt)
+    if end_dt:
+        asset_conds.append(MediaAsset.created_at < end_dt)
+    if format_filter:
+        asset_conds.append(
+            or_(
+                func.lower(MediaAsset.image_format) == format_filter,
+                func.lower(MediaAsset.content_type) == f"image/{format_filter}",
+            )
+        )
+    needs_asset_join = bool(event_id or album_id or start_dt or end_dt or format_filter)
+
     kinds = {"original": "original_bytes", "preview": "preview_bytes", "thumb": "thumbnail_bytes"}
-    for oid, kind, size in db.execute(
-        select(StorageObject.org_id, StorageObject.kind, func.sum(StorageObject.byte_size))
-        .where(StorageObject.org_id.in_(ids))
-        .group_by(StorageObject.org_id, StorageObject.kind)
-    ):
-        if kind in kinds:
-            setattr(workspaces[oid], kinds[kind], int(size or 0))
-    for model, field in [(MediaAsset, "photo_count"), (Event, "event_count")]:
+    if not zip_only:
+        so_q = select(StorageObject.org_id, StorageObject.kind, func.sum(StorageObject.byte_size))
+        if needs_asset_join:
+            so_q = so_q.join(MediaAsset, MediaAsset.id == StorageObject.asset_id).where(*asset_conds)
+        else:
+            so_q = so_q.where(StorageObject.org_id.in_(ids))
+        if kind_filter:
+            so_q = so_q.where(StorageObject.kind == kind_filter)
+        for oid, kind, size in db.execute(so_q.group_by(StorageObject.org_id, StorageObject.kind)):
+            if kind in kinds:
+                setattr(workspaces[oid], kinds[kind], int(size or 0))
+
+    if not zip_only:
         for oid, count in db.execute(
-            select(model.org_id, func.count()).where(model.org_id.in_(ids)).group_by(model.org_id)
+            select(MediaAsset.org_id, func.count()).where(*asset_conds).group_by(MediaAsset.org_id)
         ):
-            setattr(workspaces[oid], field, int(count))
-    for oid, size in db.execute(
-        select(ExportJob.org_id, func.sum(ExportJob.byte_size))
-        .where(ExportJob.org_id.in_(ids), ExportJob.storage_key.is_not(None))
-        .group_by(ExportJob.org_id)
-    ):
-        workspaces[oid].export_bytes = int(size or 0)
+            workspaces[oid].photo_count = int(count)
+
+    ev_q = select(Event.org_id, func.count()).where(Event.org_id.in_(ids))
+    if event_id:
+        ev_q = ev_q.where(Event.id == event_id)
+    if album_id:
+        ev_q = ev_q.where(Event.id.in_(select(Album.event_id).where(Album.id == album_id)))
+    for oid, count in db.execute(ev_q.group_by(Event.org_id)):
+        workspaces[oid].event_count = int(count)
+
+    if not kind_filter and not format_filter and not album_id:
+        exp_conds = [ExportJob.org_id.in_(ids), ExportJob.storage_key.is_not(None)]
+        if event_id:
+            exp_conds.append(ExportJob.event_id == event_id)
+        if start_dt:
+            exp_conds.append(ExportJob.created_at >= start_dt)
+        if end_dt:
+            exp_conds.append(ExportJob.created_at < end_dt)
+        for oid, size in db.execute(
+            select(ExportJob.org_id, func.sum(ExportJob.byte_size))
+            .where(*exp_conds)
+            .group_by(ExportJob.org_id)
+        ):
+            workspaces[oid].export_bytes = int(size or 0)
     for oid, count in db.execute(
         select(DeletionTombstone.org_id, func.count())
         .where(DeletionTombstone.org_id.in_(ids), DeletionTombstone.completed_at.is_(None))
@@ -108,7 +176,7 @@ def usage(user: CurrentUser, db: DbSession, active: ActiveWorkspace) -> UsageOut
         workspaces[oid].pending_uploads = int(count)
     for oid, count in db.execute(
         select(MediaAsset.org_id, func.count())
-        .where(MediaAsset.org_id.in_(ids), MediaAsset.deleted_at.is_not(None))
+        .where(*asset_conds, MediaAsset.deleted_at.is_not(None))
         .group_by(MediaAsset.org_id)
     ):
         workspaces[oid].trashed_photo_count = int(count)

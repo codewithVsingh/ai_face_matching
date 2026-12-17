@@ -20,11 +20,11 @@ from app.api.assets import Storage
 from app.audit import audit
 from app.deps import (
     OWNER_ONLY,
-    WRITE_ROLES,
     CurrentUser,
     DbSession,
-    event_role,
+    event_has_perm,
     load_event,
+    require_event_perm,
 )
 from app.models import Album, Collection, CollectionItem, EventHighlight, Folder, MediaAsset
 
@@ -118,7 +118,7 @@ def drive_summary(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> Summ
             func.count().filter(MediaAsset.deleted_at.is_not(None)).label("trash"),
         ).where(MediaAsset.event_id == event.id)
     ).one()
-    writer = event_role(db, user, event) in WRITE_ROLES
+    writer = event_has_perm(db, user, event, "assets.trash")
     highlights = (
         db.scalar(select(func.count()).select_from(EventHighlight).where(EventHighlight.event_id == event.id))
         or 0
@@ -257,18 +257,19 @@ def bulk_assets(
             raise HTTPException(
                 status.HTTP_409_CONFLICT, "A tag collection fills itself: tag the photos instead"
             )
-        # a private collection decides who sees its photos: workspace writers only
-        event = load_event(db, user, event_id, need=None if coll.private else "albums.write")
+        # a private collection decides who sees its photos
+        event = load_event(
+            db, user, event_id, need="assets.visibility" if coll.private else "albums.write"
+        )
     elif body.action == "unhide":
-        # Showing a hidden photo to guests is a publication decision: workspace writers only. A
-        # scoped collaborator may still hide a photo (the safe direction) but cannot publish one.
-        event = load_event(db, user, event_id)  # no `need`: closed to scoped roles
+        # Showing a hidden photo to guests is a publication decision.
+        event = load_event(db, user, event_id, need="assets.visibility")
     elif body.action in _ORGANISE:
         event = load_event(db, user, event_id, need="assets.write")
     elif body.action == "purge":
         event = load_event(db, user, event_id, OWNER_ONLY)  # destroying originals: owners only
     else:
-        event = load_event(db, user, event_id)  # trash / restore: workspace writers
+        event = load_event(db, user, event_id, need="assets.trash")
     if body.action == "move" and body.destination is None:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "Choose where to move the photos"
@@ -281,16 +282,9 @@ def bulk_assets(
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(e)) from None
         if not tags:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Give at least one tag")
-        if (
-            body.action == "tag_remove"
-            and set(tags) & collections.private_tags(db, event.id)
-            and event_role(db, user, event) not in WRITE_ROLES
-        ):
+        if body.action == "tag_remove" and set(tags) & collections.private_tags(db, event.id):
             # that tag keeps photos in a private collection: removing it would publish them
-            raise HTTPException(
-                status.HTTP_403_FORBIDDEN,
-                "Your role does not allow taking photos out of a private collection.",
-            )
+            require_event_perm(db, user, event, "assets.visibility")
     ids = _targets(db, event, body)
     if body.action == "purge" and body.confirm_count != len(ids):
         raise HTTPException(

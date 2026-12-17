@@ -194,7 +194,16 @@ def _uid(owner, org, email) -> str:
 
 
 def test_permissions_writers_manage_assigned_collaborators_only_look(make_client, process):
-    owner, org, m = team_of(make_client, ("admin", "photographer", "collaborator", "organizer"))
+    owner, org, m = team_of(
+        make_client,
+        ("admin", "photographer", "collaborator", "organizer"),
+        permissions_by_role={
+            "admin": ["proofing.view", "proofing.manage"],
+            "photographer": ["proofing.view", "proofing.manage"],
+            "organizer": ["proofing.view", "proofing.manage"],
+            "collaborator": ["proofing.view"],
+        },
+    )
     h = {H: org}
     e = new_event(owner, "Roles")
     eid = e["id"]
@@ -233,7 +242,7 @@ def test_permissions_writers_manage_assigned_collaborators_only_look(make_client
         lambda: collab.post(f"/api/proofings/{pid}/clients/{cid}/approve", headers=h),
         lambda: collab.post(f"/api/proofings/{pid}/clients/{cid}/reopen", json={}, headers=h),
     ):
-        assert call().status_code == 404
+        assert call().status_code == 403
     # the organiser manages
     made = _proofing(org_c, eid, headers=h, title="By the organiser")
     assert org_c.post(f"/api/proofings/{made['id']}/clients", json={"name": "Z"}, headers=h).status_code == 201
@@ -694,7 +703,7 @@ def test_replacing_a_clients_link_keeps_their_selection(world):
     cid = created["id"]
     _select(g, world.ids[:3])
     _mark(g, world.ids[0], note="keep me")
-    r = world.client.post(f"/api/grants/{created['grant_id']}/replace")
+    r = world.client.post(f"/api/grants/{created['grant_id']}/replace", json={"confirm_text": "REPLACE"})
     assert r.status_code == 201
     new = r.json()
     assert new["proofing_title"] == "Wedding selection" and new["proof_client"] == "Asha"
@@ -714,7 +723,7 @@ def test_replacing_a_clients_link_keeps_their_selection(world):
 def test_revoking_a_link_ends_access_but_keeps_what_was_chosen(world):
     created, g = _client_and_guest(world)
     _select(g, world.ids[:3])
-    assert world.client.delete(f"/api/grants/{created['grant_id']}").status_code == 204
+    assert world.client.post(f"/api/grants/{created['grant_id']}/revoke", json={"confirm_text": "REVOKE"}).status_code == 204
     assert g.get("/api/guest/proofing").status_code in (401, 403, 404)
     c = _studio_client(world.client, world.pid, created["id"])
     assert c["link"] == "ended" and c["counts"]["selected"] == 3
@@ -722,7 +731,7 @@ def test_revoking_a_link_ends_access_but_keeps_what_was_chosen(world):
     rv = world.client.get(f"/api/proofings/{world.pid}/review", params={"client": created["id"]})
     assert rv.json()["total"] == 3
     # replacing the ended link gives the same client a new one, with the selection intact
-    r = world.client.post(f"/api/grants/{created['grant_id']}/replace")
+    r = world.client.post(f"/api/grants/{created['grant_id']}/replace", json={"confirm_text": "REPLACE"})
     assert r.status_code == 201 and r.json()["proof_client"] == "Asha"
     g2 = _enter(world.make_client, r.json())
     assert _state(g2)["counts"]["selected"] == 3

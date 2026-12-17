@@ -1,12 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { useNavigate, useOutletContext } from 'react-router'
+import { Link, useNavigate, useOutletContext } from 'react-router'
 import { assets, events } from '../../api/photographer'
 import type { EventItem } from '../../api/types'
 import { DescriptionAssist } from '../../features/ai/AiAssist'
+import { CoverPickerDialog } from '../../features/gallery/CoverPickerDialog'
 import { CUSTOM_TYPE, EVENT_TYPES, can } from '../../lib/events'
-import { Alert, Badge, Button, Card, ConfirmDialog, Dialog, SelectField, TextAreaField, TextField, useToast } from '../../components/ui'
+import { Alert, Badge, Button, Card, ConfirmDialog, Dialog, PhoneField, SelectField, Switch, TextAreaField, TextField, useToast } from '../../components/ui'
 import { useMe } from '../../lib/session'
+import { useActiveWorkspace } from '../../lib/workspace'
 import { pendingCount, useProcessing } from './queries'
 
 export default function EventSettings() {
@@ -16,6 +18,8 @@ export default function EventSettings() {
   const me = useMe()
   const writer = can(event, 'settings.manage')
   const isOwner = me.data?.memberships.some((m) => m.org_id === event.org_id && m.role === 'owner') ?? false
+  const canToggleFace = event.can_manage_face_search ?? isOwner
+  const ownerList = (event.owner_names ?? []).filter(Boolean)
   const [confirmFace, setConfirmFace] = useState<'on' | 'off' | null>(null)
   const [confirmArchive, setConfirmArchive] = useState(false)
 
@@ -52,9 +56,19 @@ export default function EventSettings() {
               this event.
             </p>
           </div>
-          <Badge tone={event.face_search_enabled ? 'accent' : 'neutral'}>
-            {event.face_search_enabled ? 'On' : 'Off'}
-          </Badge>
+          {canToggleFace ? (
+            <Switch
+              checked={event.face_search_enabled}
+              disabled={patch.isPending || event.state !== 'active'}
+              label="Toggle face matching"
+              statusText={event.face_search_enabled ? 'On' : 'Off'}
+              onChange={() => setConfirmFace(event.face_search_enabled ? 'off' : 'on')}
+            />
+          ) : (
+            <Badge tone={event.face_search_enabled ? 'accent' : 'neutral'}>
+              {event.face_search_enabled ? 'On' : 'Off'}
+            </Badge>
+          )}
         </div>
         <ul className="mt-4 list-disc space-y-1 pl-5 text-[15px] text-muted">
           <li>Guests must agree to a notice before their selfie is used, and can withdraw at any time.</li>
@@ -76,7 +90,7 @@ export default function EventSettings() {
           </p>
         )}
         <div className="mt-5">
-          {isOwner ? (
+          {canToggleFace ? (
             event.face_search_enabled ? (
               <Button variant="secondary" onClick={() => setConfirmFace('off')}>
                 Turn face matching off…
@@ -87,7 +101,11 @@ export default function EventSettings() {
               </Button>
             )
           ) : (
-            <Alert tone="neutral">Only an owner of this organisation can change face matching.</Alert>
+            <Alert tone="neutral">
+              {ownerList.length > 0
+                ? `Only a workspace owner (${ownerList.join(', ')}) or the event creator can change face matching.`
+                : 'Only a workspace owner or a team member granted face-matching permission can change face matching.'}
+            </Alert>
           )}
         </div>
       </Card>
@@ -186,16 +204,33 @@ export default function EventSettings() {
 function WatermarkCard({ event }: { event: EventItem }) {
   const qc = useQueryClient()
   const toast = useToast()
+  const { active } = useActiveWorkspace()
   const [text, setText] = useState(event.watermark_text ?? '')
+  const [lastText, setLastText] = useState(event.watermark_text ?? '')
   const save = useMutation({
     mutationFn: (value: string | null) => events.patch(event.id, { watermark_text: value }),
     onSuccess: (ev) => {
       qc.setQueryData(['event', event.id], ev)
       qc.invalidateQueries({ queryKey: ['events'] })
+      qc.invalidateQueries({ queryKey: ['overlay', event.id] })
       setText(ev.watermark_text ?? '')
-      toast.show(ev.watermark_text ? 'Watermark saved.' : 'Watermark removed.', 'success')
+      if (ev.watermark_text) setLastText(ev.watermark_text)
+      toast.show(ev.watermark_text ? 'Watermark saved.' : 'Watermark turned off.', 'success')
     },
   })
+  const on = Boolean(event.watermark_text)
+  const fallbackDefault = (active?.org_name ?? '').replace(/[^\x20-\xFF]/g, '').trim().slice(0, 60) || '© Studio'
+  const handleToggle = () => {
+    if (on) {
+      if (text.trim()) setLastText(text.trim())
+      else if (event.watermark_text) setLastText(event.watermark_text)
+      save.mutate(null)
+    } else {
+      const next = text.trim() || lastText.trim() || fallbackDefault
+      setText(next)
+      save.mutate(next)
+    }
+  }
   const dirty = text.trim() !== (event.watermark_text ?? '')
   return (
     <Card>
@@ -208,9 +243,13 @@ function WatermarkCard({ event }: { event: EventItem }) {
             those clean.
           </p>
         </div>
-        <Badge tone={event.watermark_text ? 'accent' : 'neutral'}>
-          {event.watermark_text ? 'On' : 'Off'}
-        </Badge>
+        <Switch
+          checked={on}
+          disabled={save.isPending}
+          label="Toggle watermark"
+          statusText={on ? 'On' : 'Off'}
+          onChange={handleToggle}
+        />
       </div>
       <form
         className="mt-4 flex flex-wrap items-end gap-3"
@@ -232,12 +271,14 @@ function WatermarkCard({ event }: { event: EventItem }) {
         <Button type="submit" loading={save.isPending} disabled={!dirty}>
           Save
         </Button>
-        {event.watermark_text && (
-          <Button variant="secondary" disabled={save.isPending} onClick={() => save.mutate(null)}>
-            Remove
-          </Button>
-        )}
       </form>
+      <p className="mt-3 text-xs text-muted">
+        Want to adjust text placement, opacity, or add a logo? Open{' '}
+        <Link to="../sponsors" relative="path" className="text-brand-700 underline">
+          Sponsors &amp; branding
+        </Link>
+        .
+      </p>
     </Card>
   )
 }
@@ -359,7 +400,7 @@ function DetailsCard({ event }: { event: EventItem }) {
       qc.setQueryData(['event', event.id], ev)
       qc.invalidateQueries({ queryKey: ['events'] })
       qc.invalidateQueries({ queryKey: ['dashboard'] })
-      toast.show('Saved.', 'success')
+      toast.show('Changes saved successfully.', 'success')
     },
   })
   return (
@@ -393,13 +434,33 @@ function DetailsCard({ event }: { event: EventItem }) {
           <TextField label="Date" type="date" value={f.date} onChange={set('date')} />
           <TextField label="End date (several days)" type="date" value={f.endDate} min={f.date || undefined} onChange={set('endDate')} error={dateError} />
           <div className="grid gap-3 sm:col-span-2">
-            <TextAreaField label="Description" value={f.description} onChange={set('description')} maxLength={1500} rows={3} />
-            {editable && <DescriptionAssist eventType={eventType} place={f.location} onUse={(t) => setF({ ...f, description: t })} />}
+            <TextAreaField
+              label="Description"
+              value={f.description}
+              onChange={set('description')}
+              maxLength={1500}
+              rows={3}
+              placeholder="Write short details (e.g. Outdoor 10K community run in Anchetty, 400 runners, morning awards) and click Refine / Rewrite below."
+            />
+            {editable && (
+              <DescriptionAssist
+                eventId={event.id}
+                eventType={eventType}
+                place={f.location}
+                currentText={f.description}
+                onUse={(t) => setF({ ...f, description: t })}
+              />
+            )}
           </div>
           <h3 className="sm:col-span-2 text-sm font-semibold">Client and notes (your team only, never shown to guests)</h3>
           <TextField label="Client or organiser name" value={f.clientName} onChange={set('clientName')} maxLength={120} />
           <TextField label="Contact email" type="email" value={f.clientEmail} onChange={set('clientEmail')} maxLength={254} />
-          <TextField label="Contact phone" type="tel" value={f.clientPhone} onChange={set('clientPhone')} maxLength={25} />
+          <PhoneField
+            label="Contact phone"
+            value={f.clientPhone}
+            disabled={!editable}
+            onChange={(v) => setF({ ...f, clientPhone: v })}
+          />
           <TextAreaField className="sm:col-span-2" label="Internal notes" value={f.notes} onChange={set('notes')} maxLength={2000} rows={3} />
         </fieldset>
         {save.error && <Alert className="sm:col-span-2">{save.error.message}</Alert>}
@@ -419,6 +480,7 @@ function DetailsCard({ event }: { event: EventItem }) {
 function CoverCard({ event }: { event: EventItem }) {
   const qc = useQueryClient()
   const toast = useToast()
+  const [pickerOpen, setPickerOpen] = useState(false)
   const photos = useQuery({
     queryKey: ['assets', event.id, 'cover-choices'],
     queryFn: () => assets.page(event.id, { status: 'ready' }, 0, 24),
@@ -439,11 +501,16 @@ function CoverCard({ event }: { event: EventItem }) {
           <h2 className="font-display text-xl font-semibold">Cover photograph</h2>
           <p className="mt-1 text-[15px] text-muted">Shown on event cards and the dashboard. Choose one of this event’s photos.</p>
         </div>
-        {event.cover_asset_id && (
-          <Button variant="secondary" size="sm" loading={set.isPending} onClick={() => set.mutate(null)}>
-            Remove cover
+        <div className="flex flex-wrap gap-2">
+          <Button variant="secondary" size="sm" onClick={() => setPickerOpen(true)}>
+            Choose from album…
           </Button>
-        )}
+          {event.cover_asset_id && (
+            <Button variant="secondary" size="sm" loading={set.isPending} onClick={() => set.mutate(null)}>
+              Remove cover
+            </Button>
+          )}
+        </div>
       </div>
       {photos.data?.items.length === 0 && <p className="mt-3 text-sm text-muted">Upload photos first, then choose one here.</p>}
       {set.error && <Alert className="mt-3">{set.error.message}</Alert>}
@@ -456,6 +523,13 @@ function CoverCard({ event }: { event: EventItem }) {
           </li>
         ))}
       </ul>
+      <CoverPickerDialog
+        open={pickerOpen}
+        eventId={event.id}
+        selectedId={event.cover_asset_id ?? null}
+        onClose={() => setPickerOpen(false)}
+        onSelect={(a) => set.mutate(a.id)}
+      />
     </Card>
   )
 }

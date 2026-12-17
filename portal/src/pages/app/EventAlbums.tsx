@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useOutletContext } from 'react-router'
 import { albums as albumsApi } from '../../api/photographer'
 import type { Album, EventItem, GrantCreated } from '../../api/types'
@@ -8,13 +8,17 @@ import {
   Button,
   Card,
   ConfirmDialog,
+  Dialog,
   EmptyState,
   Icon,
   PageSpinner,
   PromptDialog,
   useToast,
 } from '../../components/ui'
+import { CoverFramingBox } from '../../features/gallery/CoverFramingBox'
+import { CoverPickerDialog } from '../../features/gallery/CoverPickerDialog'
 import { LinkReadyDialog, NewLinkDialog } from '../../features/sharing/ShareLinkDialogs'
+import { can } from '../../lib/events'
 import { buildTree } from '../../lib/folders'
 import type { FolderNode } from '../../lib/folders'
 import { useAlbums, useFolders } from './queries'
@@ -22,6 +26,7 @@ import { useAlbums, useFolders } from './queries'
 type Dlg =
   | { kind: 'new-album' }
   | { kind: 'rename-album'; album: Album }
+  | { kind: 'cover-album'; album: Album }
   | { kind: 'delete-album'; album: Album }
   | { kind: 'new-folder'; album: Album; parent: FolderNode | null }
   | { kind: 'rename-folder'; album: Album; folder: FolderNode }
@@ -84,11 +89,15 @@ function AlbumCard({
   album,
   setDlg,
   disabled,
+  canWrite,
+  canShare,
   onShare,
 }: {
   album: Album
   setDlg: (d: Dlg) => void
   disabled: boolean
+  canWrite: boolean
+  canShare: boolean
   onShare: () => void
 }) {
   const folders = useFolders(album.id)
@@ -98,7 +107,12 @@ function AlbumCard({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           {album.cover_url ? (
-            <img src={album.cover_url} alt="" className="mb-2 size-14 rounded-xl object-cover" />
+            <img
+              src={album.cover_url}
+              alt=""
+              style={{ objectPosition: `${album.cover_x ?? 50}% ${album.cover_y ?? 50}%` }}
+              className="mb-2 size-14 rounded-xl object-cover"
+            />
           ) : (
             <span className="album-mark">
               <Icon name="folder" />
@@ -113,13 +127,25 @@ function AlbumCard({
           </p>
         </div>
         <div className="flex flex-wrap gap-1.5">
-          <Button size="sm" disabled={disabled} onClick={onShare} icon={<Icon name="qr" />}>
-            Share &amp; QR code
-          </Button>
+          {canShare && (
+            <Button size="sm" disabled={disabled} onClick={onShare} icon={<Icon name="qr" />}>
+              Share &amp; QR code
+            </Button>
+          )}
+          {canWrite && (
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={disabled || album.asset_count === 0}
+              onClick={() => setDlg({ kind: 'cover-album', album })}
+            >
+              Cover photo
+            </Button>
+          )}
           <Button
             size="sm"
             variant="secondary"
-            disabled={disabled}
+            disabled={disabled || !canWrite}
             onClick={() => setDlg({ kind: 'new-folder', album, parent: null })}
           >
             New folder
@@ -127,7 +153,7 @@ function AlbumCard({
           <Button
             size="sm"
             variant="secondary"
-            disabled={disabled}
+            disabled={disabled || !canWrite}
             onClick={() => setDlg({ kind: 'rename-album', album })}
           >
             Rename
@@ -135,7 +161,7 @@ function AlbumCard({
           <Button
             size="sm"
             variant="secondary"
-            disabled={disabled}
+            disabled={disabled || !canWrite}
             onClick={() => setDlg({ kind: 'delete-album', album })}
           >
             Delete
@@ -167,6 +193,8 @@ export default function EventAlbums() {
   const qc = useQueryClient()
   const toast = useToast()
   const albums = useAlbums(event.id)
+  const canWrite = can(event, 'albums.write')
+  const canShare = can(event, 'links.create')
   const [dlg, setDlg] = useState<Dlg | null>(null)
   const [sharingAlbum, setSharingAlbum] = useState<Album | null>(null)
   const [created, setCreated] = useState<GrantCreated | null>(null)
@@ -194,7 +222,7 @@ export default function EventAlbums() {
           Albums group photos (ceremony, party…). A share link can be limited to one album. Folders inside an
           album are optional.
         </p>
-        <Button disabled={event.state !== 'active'} onClick={() => setDlg({ kind: 'new-album' })}>
+        <Button disabled={event.state !== 'active' || !canWrite} onClick={() => setDlg({ kind: 'new-album' })}>
           New album
         </Button>
       </div>
@@ -212,6 +240,8 @@ export default function EventAlbums() {
             album={a}
             setDlg={setDlg}
             disabled={event.state !== 'active'}
+            canWrite={canWrite}
+            canShare={canShare}
             onShare={() => setSharingAlbum(a)}
           />
         ))}
@@ -323,6 +353,144 @@ export default function EventAlbums() {
           photos stay in the album, unfiled.
         </p>
       </ConfirmDialog>
+      <AlbumCoverDialog
+        eventId={event.id}
+        album={dlg?.kind === 'cover-album' ? dlg.album : null}
+        busy={run.isPending}
+        error={err}
+        onClose={close}
+        onSave={(albumId, assetId, pos) =>
+          exec(
+            () => albumsApi.setCover(albumId, assetId, assetId ? pos : undefined),
+            assetId ? 'Album cover updated.' : 'Album cover reset to automatic.',
+          )
+        }
+      />
     </div>
+  )
+}
+
+function AlbumCoverDialog({
+  eventId,
+  album,
+  busy,
+  error,
+  onClose,
+  onSave,
+}: {
+  eventId: string
+  album: Album | null
+  busy: boolean
+  error: string | null
+  onClose: () => void
+  onSave: (albumId: string, assetId: string | null, pos: { cover_x: number; cover_y: number }) => void
+}) {
+  const [assetId, setAssetId] = useState<string | null>(null)
+  const [isAutomatic, setIsAutomatic] = useState(true)
+  const [x, setX] = useState(50)
+  const [y, setY] = useState(50)
+  const [picking, setPicking] = useState(false)
+
+  useEffect(() => {
+    if (!album) return
+    setIsAutomatic(!album.cover_is_custom)
+    setAssetId(album.cover_asset_id ?? null)
+    setX(album.cover_x ?? 50)
+    setY(album.cover_y ?? 50)
+  }, [album])
+
+  const previewSrc = assetId ? `/api/assets/${assetId}/preview` : null
+
+  return (
+    <>
+      <Dialog
+        open={album !== null}
+        onClose={onClose}
+        title={album ? `Cover photo — ${album.title}` : 'Cover photo'}
+        size="md"
+        footer={
+          <>
+            <Button variant="ghost" onClick={onClose} disabled={busy}>
+              Cancel
+            </Button>
+            <Button
+              loading={busy}
+              disabled={!album}
+              onClick={() => album && onSave(album.id, isAutomatic ? null : assetId, { cover_x: x, cover_y: y })}
+            >
+              Save cover
+            </Button>
+          </>
+        }
+      >
+        {album && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm text-muted">
+                {isAutomatic
+                  ? 'Using automatic cover (first photo in this album).'
+                  : 'Custom cover selected from this album.'}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" variant="secondary" onClick={() => setPicking(true)}>
+                  Choose photo from album…
+                </Button>
+                {!isAutomatic && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      setIsAutomatic(true)
+                      setX(50)
+                      setY(50)
+                    }}
+                  >
+                    Use automatic
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            <CoverFramingBox
+              src={previewSrc}
+              layout="card"
+              x={x}
+              y={y}
+              onChange={(nx, ny) => {
+                setIsAutomatic(false)
+                setX(nx)
+                setY(ny)
+              }}
+              titlePreview={album.title}
+            />
+
+            {error && <Alert>{error}</Alert>}
+          </div>
+        )}
+      </Dialog>
+
+      {album && (
+        <CoverPickerDialog
+          open={picking}
+          eventId={eventId}
+          lockedAlbumId={album.id}
+          selectedId={isAutomatic ? null : assetId}
+          title={`Choose cover from “${album.title}”`}
+          onClose={() => setPicking(false)}
+          onSelect={(a) => {
+            setIsAutomatic(false)
+            setAssetId(a.id)
+            setX(50)
+            setY(50)
+          }}
+          onUseAutomatic={() => {
+            setIsAutomatic(true)
+            setAssetId(album.cover_is_custom ? null : (album.cover_asset_id ?? null))
+            setX(50)
+            setY(50)
+          }}
+        />
+      )}
+    </>
   )
 }

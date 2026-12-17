@@ -18,6 +18,7 @@ export type Me = {
   display_name: string
   memberships: Membership[]
   account_type?: AccountType | null
+  can_create_workspace?: boolean
   timezone?: string | null
 }
 
@@ -71,6 +72,8 @@ export type Member = {
   joined_at: string
   is_you: boolean
   you_can_manage: boolean
+  permissions?: string[]
+  effective_permissions?: string[]
 }
 export type Invitation = {
   id: string
@@ -81,6 +84,7 @@ export type Invitation = {
   expires_at: string
   expired: boolean
   invited_by: string | null
+  permissions?: string[]
 }
 /** `email_delivery`: what happened to the e-mail copy of the invitation; the link is always shown as well */
 export type InvitationEmail = 'queued' | 'not_configured' | 'limit_reached' | 'invalid_address' | 'duplicate'
@@ -93,10 +97,23 @@ export type InvitationPreview = {
   expires_at: string
   account_exists: boolean
 }
+export type PermissionItem = {
+  key: string
+  label: string
+  description: string
+}
+export type PermissionGroup = {
+  id: string
+  label: string
+  items: PermissionItem[]
+}
 export type PermissionMatrix = {
   you: Role
+  can_edit_permissions?: boolean
   roles: { role: Role; label: string; summary: string; capabilities: string[] }[]
   assignable_by_you: Role[]
+  groups?: PermissionGroup[]
+  strict_owner_only?: string[]
 }
 export type AppNotification = {
   id: string
@@ -196,6 +213,8 @@ export type EventItem = {
   last_activity_at?: string | null
   /** the caller's role for this event and what they may do here (the server enforces it) */
   my_role?: Role | null
+  can_manage_face_search?: boolean
+  owner_names?: string[]
   access?: string[]
   /** Phase 18: guest access is paused by the host (the note is what guests are told) */
   guest_paused?: boolean
@@ -258,9 +277,19 @@ export type AiStatus = {
   workspace_used_today: number
   workspace_limit_today: number
   message: string | null
+  event_desc_used_today?: number
+  event_desc_limit_today?: number
+  event_desc_remaining_today?: number
 }
 /** "ai" = written by the model; "template" = a ready-made local text (notice says why) */
-export type AiDescription = { description: string; source: 'ai' | 'template'; notice: string | null }
+export type AiDescription = {
+  description: string
+  source: 'ai' | 'template'
+  notice: string | null
+  used_today?: number | null
+  limit_today?: number | null
+  remaining_today?: number | null
+}
 export type AiAlbums = { albums: string[]; source: 'ai' | 'template'; notice: string | null }
 
 export type Album = {
@@ -273,6 +302,8 @@ export type Album = {
   cover_asset_id?: string | null
   cover_url?: string | null
   cover_is_custom?: boolean
+  cover_x?: number
+  cover_y?: number
 }
 export type Folder = {
   id: string
@@ -285,6 +316,8 @@ export type Folder = {
   cover_asset_id?: string | null
   cover_url?: string | null
   cover_is_custom?: boolean
+  cover_x?: number
+  cover_y?: number
 }
 export type DriveTree = { albums: Album[]; folders: Folder[] }
 
@@ -398,8 +431,14 @@ export type Grant = {
   collection_id?: string | null
   can_download: boolean
   download_quality: DownloadQuality
+  require_otp?: boolean
+  can_reopen?: boolean
   expires_at: string | null
   revoked_at: string | null
+  created_by_name?: string | null
+  revoked_by_name?: string | null
+  revoke_reason?: string | null
+  replaced_by_id?: string | null
   created_at: string
   active_sessions: number
   /** counts only: guest sessions started through this link, selfie searches, latest visit */
@@ -412,6 +451,20 @@ export type Grant = {
 }
 export type DownloadQuality = 'web' | 'original'
 export type GrantCreated = Grant & { token: string; path: string; url: string }
+export type StaffActionOtp = {
+  channel: 'email'
+  contact: string
+  challenge_token: string
+  expires_in: number
+  test_otp?: string | null
+}
+export type CriticalGrantActionPayload = {
+  confirm_text?: string
+  otp_code?: string
+  challenge_token?: string
+  reason?: string | null
+  expires_at?: string | null
+}
 export type GuestActivity = {
   guest_sessions: number
   active_guest_sessions: number
@@ -484,7 +537,7 @@ export type GuestAsset = {
 export type GuestAssetPage = { total: number; items: GuestAsset[] }
 export type GuestCollection = { id: string; title: string; description: string | null; photo_count: number; cover_url: string | null }
 export type GuestPulse = { photos: number; photos_pending: number }
-export type GuestAlbum = { id: string; title: string; photo_count: number; cover_url: string | null }
+export type GuestAlbum = { id: string; title: string; photo_count: number; cover_url: string | null; cover_x?: number; cover_y?: number }
 export type GuestFolder = {
   id: string
   album_id: string
@@ -509,6 +562,8 @@ export type BodyFontId = 'theme' | 'inter' | 'source_serif'
 export type GalleryLook = {
   theme: ThemeId
   cover_layout: CoverLayout
+  cover_x: number
+  cover_y: number
   headline: string | null
   description: string | null
   heading_font: HeadingFontId

@@ -73,3 +73,22 @@ def verify(purpose: str, token: str, extra: str = "") -> uuid.UUID | None:
     except (ValueError, TypeError):
         return None
     return obj_id if hmac.compare_digest(given, _mac(purpose, obj_id, extra)) else None
+
+
+def grant_token(grant_id: uuid.UUID) -> str:
+    """Derive a deterministic 256-bit secret link token from a grant's UUID and server key.
+
+    The database stores only `sha256(token)`, never this secret, while authorized server calls
+    can reconstruct the exact URL/QR code without breaking already-printed venue QR codes.
+    """
+    key = get_settings().secret_key.encode()
+    digest = hmac.new(key, f"grant:{grant_id}".encode(), hashlib.sha256).digest()
+    return _b64(digest)
+
+
+def recoverable_grant_token(grant_id: uuid.UUID, stored_hash: str) -> str | None:
+    """Return the derived link token iff its SHA-256 matches `stored_hash` (False for legacy random grants)."""
+    from app.security import token_hash
+
+    candidate = grant_token(grant_id)
+    return candidate if hmac.compare_digest(token_hash(candidate), stored_hash) else None

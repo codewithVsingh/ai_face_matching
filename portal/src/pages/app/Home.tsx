@@ -25,7 +25,9 @@ function QuickAction({ to, icon, title, hint }: { to: string; icon: IconName; ti
 export default function Home() {
   const { me, active, can } = useActiveWorkspace()
   const profile = useWorkspaceProfile()
-  const canWrite = can('events.write')
+  const canCreate = can('events.create')
+  const canUpload = can('assets.upload')
+  const canWrite = canCreate || can('events.write')
   const dash = useQuery({ queryKey: ['dashboard'], queryFn: dashboardApi.get })
   const usage = useAccountUsage()
   const d = dash.data
@@ -36,11 +38,83 @@ export default function Home() {
     enabled: can('activity.view'),
   })
   const first = me?.display_name.split(' ')[0]
+  const showStorage = d ? d.events_total > 0 || canWrite : can('storage.view')
+  const quotaBytes = used?.quota_bytes ?? null
+  const hasQuota = quotaBytes != null && quotaBytes > 0
+  const usedPct = used && hasQuota ? Math.min(100, (used.total_bytes / quotaBytes) * 100) : null
+  const freeBytes = used && hasQuota ? Math.max(0, quotaBytes - used.total_bytes) : null
+  const freePct = usedPct != null ? Math.max(0, 100 - usedPct) : null
+  const totalLabel = used ? (hasQuota ? formatBytes(quotaBytes) : 'No limit set') : usage.error ? 'Unavailable' : '—'
+  const usedLabel = used
+    ? `${formatBytes(used.total_bytes)}${usedPct != null ? ` (${usedPct.toFixed(1)}%)` : ''}`
+    : usage.error
+      ? 'Unavailable'
+      : '—'
+  const freeLabel = used
+    ? freeBytes != null && freePct != null
+      ? `${formatBytes(freeBytes)} (${freePct.toFixed(1)}%)`
+      : 'Unlimited'
+    : usage.error
+      ? 'Unavailable'
+      : '—'
+
+  const storageSummaryContent = (
+    <div className="flex flex-wrap items-center divide-x divide-line">
+      <div className="pr-3.5 sm:pr-4">
+        <span className="block text-[10px] font-semibold uppercase leading-none tracking-wider text-muted">
+          TOTAL STORAGE:
+        </span>
+        <strong className="mt-1 block whitespace-nowrap text-sm font-semibold leading-tight tracking-tight tabular-nums text-ink">
+          {totalLabel}
+        </strong>
+      </div>
+      <div className="px-3.5 sm:px-4">
+        <span className="block text-[10px] font-semibold uppercase leading-none tracking-wider text-muted">
+          MEDIA USED:
+        </span>
+        <strong className="mt-1 block whitespace-nowrap text-sm font-semibold leading-tight tracking-tight tabular-nums text-ink">
+          {usedLabel}
+        </strong>
+      </div>
+      <div className="pl-3.5 sm:pl-4">
+        <span className="block text-[10px] font-semibold uppercase leading-none tracking-wider text-muted">
+          FREE SPACE:
+        </span>
+        <strong className="mt-1 block whitespace-nowrap text-sm font-semibold leading-tight tracking-tight tabular-nums text-ink">
+          {freeLabel}
+        </strong>
+      </div>
+    </div>
+  )
+
+  const storagePill = showStorage
+    ? can('storage.view')
+      ? (
+          <Link
+            to="/app/storage"
+            aria-label="Storage summary"
+            title="Open storage breakdown"
+            className="inline-flex items-center rounded-xl border border-line bg-surface px-4 py-2.5 transition-colors hover:border-[#b9c6f0] hover:bg-[#fafbff]"
+          >
+            {storageSummaryContent}
+          </Link>
+        )
+      : (
+          <div
+            aria-label="Storage summary"
+            className="inline-flex items-center rounded-xl border border-line bg-surface px-4 py-2.5"
+          >
+            {storageSummaryContent}
+          </div>
+        )
+    : undefined
+
   return (
     <>
       <PageHeader
         title={first ? `Welcome back, ${first}` : 'Welcome back'}
         subtitle={active ? `You are working in ${active.org_name} as ${active.role_label ?? active.role}.` : undefined}
+        actions={storagePill}
       />
 
       {can('workspace.manage') && profile.data && profile.data.completeness < 100 && (
@@ -73,8 +147,8 @@ export default function Home() {
 
       <section aria-label="Quick actions" className="mb-8">
         <div className="quick-actions">
-          {canWrite && <QuickAction to="/app/events/new" icon="plus" title="Create event" hint="Start a new gallery" />}
-          {canWrite && (
+          {canCreate && <QuickAction to="/app/events/new" icon="plus" title="Create event" hint="Start a new gallery" />}
+          {canUpload && (
             <QuickAction
               to={d?.recent_events.find((e) => e.state === 'active') ? `/app/events/${d.recent_events.find((e) => e.state === 'active')!.id}/photos` : '/app/events'}
               icon="upload"
@@ -94,38 +168,44 @@ export default function Home() {
 
       {dash.error && <Alert className="mb-6">{dash.error.message}</Alert>}
 
-      {d && !canWrite && d.events_total === 0 && active && (
-        <PermissionDenied title="No events are assigned to you yet">
-          As a {active.role_label ?? active.role} in {active.org_name} you see the events an owner or admin assigns to you.
-          When that happens the event appears here and you get a notification.
+      {d && !canCreate && d.events_total === 0 && active && (
+        <PermissionDenied
+          title={
+            active.role === 'collaborator' || active.role === 'organizer'
+              ? 'No events are assigned to you yet'
+              : 'No events are available yet'
+          }
+        >
+          As a {active.role_label ?? active.role} in {active.org_name}, you see events once they are created or assigned to you.
         </PermissionDenied>
       )}
 
       {d && (d.events_total > 0 || canWrite) && (
         <section aria-label="Overview" className="mb-8">
-          <div className="workspace-metrics">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             {(
               [
                 ['Events', d.events_total, `${d.events_active} active · ${d.events_archived} archived${d.galleries_total ? ` · ${d.galleries_total} galler${d.galleries_total === 1 ? 'y' : 'ies'} apart` : ''}`, 'grid'],
                 ['Published', d.events_published, `${d.events_unpublished} not published yet`, 'share'],
                 ['Photographs', d.photos_total, `${d.photos_ready} ready`, 'photo'],
-                [
-                  'Storage used',
-                  used ? formatBytes(used.total_bytes) : usage.error ? 'Unavailable' : '—',
-                  used?.quota_bytes ? `of ${formatBytes(used.quota_bytes)}` : 'No limit set',
-                  'storage',
-                ],
               ] as const
             ).map(([label, value, note, icon]) => (
-              <div className="metric" key={label}>
-                <span className="metric-icon">
-                  <Icon name={icon} />
-                </span>
-                <span>
-                  <small>{label}</small>
-                  <strong>{value}</strong>
-                  <small>{note}</small>
-                </span>
+              <div
+                className="flex flex-col justify-between rounded-xl border border-line bg-surface px-4 py-3.5"
+                key={label}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[13px] font-medium text-muted">{label}</span>
+                  <span className="inline-grid size-8 shrink-0 place-items-center rounded-lg bg-[#eef2ff] text-[#3146c2]">
+                    <Icon name={icon} className="size-4" />
+                  </span>
+                </div>
+                <div className="mt-2 flex items-baseline justify-between gap-3">
+                  <strong className="text-[28px] font-semibold leading-none tracking-tight tabular-nums text-ink">
+                    {value}
+                  </strong>
+                  <span className="text-right text-[12.5px] font-medium text-muted">{note}</span>
+                </div>
               </div>
             ))}
           </div>

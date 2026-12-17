@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { assets, events, workspacesApi } from '../../api/photographer'
-import { Alert, Button, Card, CheckField, Icon, PageHeader, PermissionDenied, SelectField, TextAreaField, TextField, useToast } from '../../components/ui'
+import { Alert, Button, Card, CheckField, Icon, PageHeader, PermissionDenied, PhoneField, SelectField, TextAreaField, TextField, useToast } from '../../components/ui'
 import { DescriptionAssist } from '../../features/ai/AiAssist'
 import { CUSTOM_TYPE, EVENT_TYPES } from '../../lib/events'
 import { useActiveWorkspace } from '../../lib/workspace'
@@ -77,14 +77,15 @@ export default function NewEvent() {
       qc.invalidateQueries({ queryKey: ['events'] })
       qc.invalidateQueries({ queryKey: ['dashboard'] })
       if (coverFailed) toast.show('The event was created, but the cover photograph could not be added. You can add it in Settings.', 'info')
+      else toast.show('Event created successfully.', 'success')
       navigate(`/app/events/${ev.id}`)
     },
   })
 
-  if (active && !can('events.write'))
+  if (active && !can('events.create'))
     return (
-      <PermissionDenied title="Creating events is not part of your role">
-        Owners, admins and photographers create events. Ask one of them to create the event and assign you to it.
+      <PermissionDenied title="Creating events is not enabled for you">
+        Only the Studio owner (or members granted “Create events”) can create new events.
       </PermissionDenied>
     )
 
@@ -129,8 +130,16 @@ export default function NewEvent() {
             <TextField label="Date (optional)" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
             <TextField label="End date, for several days (optional)" type="date" value={endDate} min={date || undefined} onChange={(e) => setEndDate(e.target.value)} error={dateError} />
             <div className="grid gap-3 sm:col-span-2">
-              <TextAreaField label="Description (optional)" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={1500} rows={3} hint="Shown to your team. Keep names and contact details out of it if you plan to use the writing helper." />
-              <DescriptionAssist eventType={eventType} place={location} onUse={setDescription} />
+              <TextAreaField
+                label="Description (optional)"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                maxLength={1500}
+                rows={3}
+                placeholder="Write short details (e.g. Outdoor 10K community run, 400 participants, live music) and refine it below."
+                hint="Shown to your team. Keep names and contact details out of it if you plan to use the writing helper."
+              />
+              <DescriptionAssist eventType={eventType} place={location} currentText={description} onUse={setDescription} />
             </div>
             <div className="sm:col-span-2">
               <span className="mb-1.5 block text-sm font-medium">Cover photograph (optional)</span>
@@ -161,7 +170,7 @@ export default function NewEvent() {
             </p>
             <TextField label="Client or organiser name" value={clientName} onChange={(e) => setClientName(e.target.value)} maxLength={120} />
             <TextField label="Contact email" type="email" value={clientEmail} onChange={(e) => setClientEmail(e.target.value)} maxLength={254} />
-            <TextField label="Contact phone" type="tel" value={clientPhone} onChange={(e) => setClientPhone(e.target.value)} maxLength={25} />
+            <PhoneField label="Contact phone" value={clientPhone} onChange={setClientPhone} />
             <TextAreaField className="sm:col-span-2" label="Internal notes" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={2000} rows={3} />
             {can('team.view') && (
               <fieldset className="sm:col-span-2">

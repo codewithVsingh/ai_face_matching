@@ -25,8 +25,10 @@ from app.deps import (
     ActiveWorkspace,
     CurrentUser,
     DbSession,
-    event_role,
+    event_membership,
     load_event,
+    load_membership,
+    require_event_perm,
 )
 from app.models import (
     UPLOAD_ACTIVE_STATES,
@@ -43,6 +45,7 @@ from app.models import (
     ProcessingJob,
     StorageObject,
     UploadSession,
+    User,
     WorkerHeartbeat,
 )
 from app.storage import get_storage
@@ -155,52 +158,26 @@ class EventOut(BaseModel):
     published: bool = False
     last_activity_at: datetime | None = None
     my_role: str | None = None
+    can_manage_face_search: bool = False
+    owner_names: list[str] = Field(default_factory=list)
     access: list[str] = Field(
         default_factory=list
     )  # what the caller may do here (the server enforces it)
 
 
-_FULL_ACCESS = (
-    "event.view",
-    "event.edit",
-    "assets.read",
-    "assets.write",
-    "albums.write",
-    "sharing.manage",
-    "people.manage",
-    "exports",
-    "settings.manage",
-    "proofing.view",
-    "proofing.manage",
-    "invitation.view",
-    "invitation.manage",
-    "analytics.view",
-    "analytics.manage",  # report link, operations panel, pause guest access
-    "sponsors.manage",  # sponsors and the photo overlay
-    "leads.manage",
-)
-
-
-def access_for(role: str | None) -> list[str]:
-    """Capabilities shown to the portal. Writers keep the workspace-wide policy; others get their scoped set."""
-    if role in WRITE_ROLES:
-        extra = []
-        if permissions.can(role, "team.manage"):
-            extra.append("team.manage")
-        if permissions.can(role, "activity.view"):
-            extra.append("activity.view")
-        if role in OWNER_ONLY:
-            extra.append("event.delete")
-        return [*_FULL_ACCESS, *extra]
-    return sorted(permissions.EVENT_CAPABILITIES.get(role or "", ()))
+def access_for(role: str | None, granted: list[str] | None = None) -> list[str]:
+    """Capabilities shown to the portal for this event."""
+    if not role:
+        return []
+    return sorted(permissions.resolve_member_permissions(role, granted))
 
 
 def visible_events(user, active: uuid.UUID | None = None):
-    """Events the caller may see: every event of workspaces where they write, plus the events they are
-    assigned to as a collaborator or organiser."""
+    """Events the caller may see: every event of workspaces where they hold a workspace-wide role,
+    plus the events they are assigned to as a collaborator or organiser."""
     assigned = select(EventAssignment.event_id).where(EventAssignment.user_id == user.id)
     q = (
-        select(Event, Membership.role)
+        select(Event, Membership)
         .join(Membership, Membership.org_id == Event.org_id)
         .where(
             Membership.user_id == user.id,
@@ -233,7 +210,9 @@ def _live_grant_clause():
     )
 
 
-def _enrich(db, rows: list[tuple[Event, str]]) -> list[EventOut]:
+def _enrich(
+    db, rows: list[tuple[Event, Membership | str]], actor_user_id: uuid.UUID | None = None
+) -> list[EventOut]:
     """Event rows -> API objects, with counts, publication state and cover resolved in a few queries."""
     ids = [e.id for e, _ in rows]
     if not ids:
@@ -265,6 +244,17 @@ def _enrich(db, rows: list[tuple[Event, str]]) -> list[EventOut]:
         ).all()
     )
     covers = {e.cover_asset_id for e, _ in rows if e.cover_asset_id}
+    org_ids = {e.org_id for e, _ in rows}
+    owners_by_org: dict[uuid.UUID, list[str]] = {}
+    if org_ids:
+        for oid, display_name in db.execute(
+            select(Membership.org_id, User.display_name)
+            .join(User, User.id == Membership.user_id)
+            .where(Membership.org_id.in_(org_ids), Membership.role == "owner")
+            .order_by(Membership.created_at)
+        ).all():
+            if display_name:
+                owners_by_org.setdefault(oid, []).append(display_name)
     cover_ok = (
         set(
             db.scalars(
@@ -279,8 +269,11 @@ def _enrich(db, rows: list[tuple[Event, str]]) -> list[EventOut]:
         else set()
     )
     out = []
-    for e, role in rows:
+    for e, m_or_role in rows:
+        role = m_or_role if isinstance(m_or_role, str) else m_or_role.role
+        granted = None if isinstance(m_or_role, str) else m_or_role.permissions
         sees_client = role in WRITE_ROLES or role == "organizer"
+        can_face = permissions.has_perm(role, granted, "ai.face_toggle")
         out.append(
             EventOut(
                 id=e.id,
@@ -311,7 +304,9 @@ def _enrich(db, rows: list[tuple[Event, str]]) -> list[EventOut]:
                 published=e.state == "active" and e.id in live,
                 last_activity_at=active_at.get(e.id) or e.created_at,
                 my_role=role,
-                access=access_for(role),
+                can_manage_face_search=can_face,
+                owner_names=owners_by_org.get(e.org_id, []) if role in WRITE_ROLES else [],
+                access=access_for(role, granted),
             )
         )
     return out
@@ -334,8 +329,8 @@ def _out(event: Event, asset_count: int = 0) -> EventOut:
 
 
 def _one(db, user, event: Event) -> EventOut:
-    role = event_role(db, user, event)
-    return _enrich(db, [(event, role)])[0]
+    m = event_membership(db, user, event)
+    return _enrich(db, [(event, m)], user.id)[0]
 
 
 def _apply_details(event: Event, changes: dict) -> None:
@@ -375,14 +370,27 @@ def _check_assignee(db, org_id: uuid.UUID, user_id: uuid.UUID) -> Membership:
 def create_event(
     body: EventIn, user: CurrentUser, db: DbSession, active: ActiveWorkspace
 ) -> EventOut:
-    q = select(Membership.org_id).where(
-        Membership.user_id == user.id, Membership.role.in_(WRITE_ROLES)
-    )
-    if body.org_id or active:  # an explicit org wins; else the workspace the portal is showing
-        q = q.where(Membership.org_id == (body.org_id or active))
-    org_id = db.scalar(q.order_by(Membership.created_at).limit(1))
-    if org_id is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Organization not found")
+    required = "galleries.create" if body.kind == "gallery" else "events.create"
+    if body.org_id or active:
+        org_id = body.org_id or active
+        load_membership(db, user, org_id, perm=required)
+    else:
+        rows = db.execute(
+            select(Membership)
+            .where(Membership.user_id == user.id)
+            .order_by(Membership.created_at)
+        ).scalars().all()
+        if not rows:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Organization not found")
+        allowed = next(
+            (m for m in rows if permissions.has_perm(m.role, m.permissions, required)), None
+        )
+        if allowed is None:
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN,
+                "You do not have permission to create events or galleries here.",
+            )
+        org_id = allowed.org_id
     assignees = list(dict.fromkeys(body.assign_user_ids))
     for uid in assignees:  # validate first: nothing is created when an assignee is not allowed
         _check_assignee(db, org_id, uid)
@@ -428,7 +436,7 @@ def list_events(
     if kind is not None:
         q = q.where(Event.kind == kind)
     rows = db.execute(q.order_by(Event.created_at.desc())).all()
-    out = _enrich(db, [(e, r) for e, r in rows])
+    out = _enrich(db, [(e, m) for e, m in rows], user.id)
     return out
 
 
@@ -446,17 +454,22 @@ def update_event(
     event_id: uuid.UUID, body: EventPatch, user: CurrentUser, db: DbSession, storage: Storage
 ) -> EventOut:
     changes = body.model_dump(exclude_unset=True)
-    # Biometric switch is an owner decision; archive/watermark need a workspace writer; plain details
-    # can also be edited by an assigned organiser (event.edit).
-    needs_owner = "face_search_enabled" in changes
-    restricted = bool(_RESTRICTED & changes.keys())
+    only_face = set(changes.keys()) == {"face_search_enabled"}
     event = load_event(
         db,
         user,
         event_id,
-        OWNER_ONLY if needs_owner else WRITE_ROLES,
-        need=None if restricted else "event.edit",
+        WRITE_ROLES,
+        need="ai.face_toggle" if only_face else "event.edit",
     )
+    if "face_search_enabled" in changes:
+        require_event_perm(db, user, event, "ai.face_toggle")
+    if set(changes.keys()) - {"face_search_enabled"}:
+        require_event_perm(db, user, event, "event.edit")
+    if "state" in changes or "watermark_text" in changes:
+        caller_m = event_membership(db, user, event)
+        if caller_m is not None and caller_m.role in permissions.EVENT_SCOPED_ROLES:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Your role does not allow this.")
     if "name" in changes and changes["name"] is None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "The name cannot be empty")
     if changes.get("face_search_enabled") and event.kind == "gallery":

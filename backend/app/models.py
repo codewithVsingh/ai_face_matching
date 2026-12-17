@@ -138,6 +138,7 @@ class Membership(Base):
         sa.ForeignKey("app_user.id", ondelete="CASCADE"), primary_key=True
     )
     role: Mapped[str] = mapped_column(sa.Text)
+    permissions: Mapped[list[str]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
     created_at: Mapped[datetime] = created()
     __table_args__ = (CheckConstraint(_in("role", ROLES), name="role_valid"),)
 
@@ -151,6 +152,7 @@ class WorkspaceInvitation(Base):
     org_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("organization.id", ondelete="CASCADE"))
     email: Mapped[str] = mapped_column(sa.Text)  # lower-cased
     role: Mapped[str] = mapped_column(sa.Text)
+    permissions: Mapped[list[str]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
     token_hash: Mapped[str] = mapped_column(sa.Text)
     invited_by: Mapped[uuid.UUID | None] = mapped_column(
         sa.ForeignKey("app_user.id", ondelete="SET NULL")
@@ -327,6 +329,8 @@ class Album(Base):
             "media_asset.id", ondelete="SET NULL", use_alter=True, name="fk_album_cover_asset"
         )
     )
+    cover_x: Mapped[int] = mapped_column(sa.SmallInteger, server_default=text("50"))
+    cover_y: Mapped[int] = mapped_column(sa.SmallInteger, server_default=text("50"))
     created_at: Mapped[datetime] = created()
     __table_args__ = (
         ForeignKeyConstraint(
@@ -334,6 +338,8 @@ class Album(Base):
         ),
         UniqueConstraint("id", "event_id", name="uq_album_id_event_id"),
         CheckConstraint("length(trim(title)) > 0", name="title_not_blank"),
+        CheckConstraint("cover_x BETWEEN 0 AND 100", name="cover_x_range"),
+        CheckConstraint("cover_y BETWEEN 0 AND 100", name="cover_y_range"),
         Index("ix_album_event_id", "event_id"),
     )
 
@@ -534,6 +540,13 @@ class AccessGrant(Base):
     download_quality: Mapped[str] = mapped_column(sa.Text, server_default="web")
     expires_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    revoked_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("app_user.id", ondelete="SET NULL")
+    )
+    revoke_reason: Mapped[str | None] = mapped_column(sa.Text)
+    replaced_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("access_grant.id", ondelete="SET NULL")
+    )
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         sa.ForeignKey("app_user.id", ondelete="SET NULL")
     )
@@ -547,6 +560,7 @@ class AccessGrant(Base):
     # with preview_draft shows the unpublished gallery design instead of the published one.
     collection_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid)
     preview_draft: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("false"))
+    require_otp: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("false"))
     __table_args__ = (
         ForeignKeyConstraint(
             ["event_id", "org_id"], ["event.id", "event.org_id"], ondelete="CASCADE"
@@ -645,6 +659,9 @@ class GuestSession(Base):
     expires_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     search_count: Mapped[int] = mapped_column(sa.Integer, server_default=text("0"))
+    contact_channel: Mapped[str | None] = mapped_column(sa.Text)
+    contact_value: Mapped[str | None] = mapped_column(sa.Text)
+    otp_verified_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     created_at: Mapped[datetime] = created()
     __table_args__ = (
         ForeignKeyConstraint(

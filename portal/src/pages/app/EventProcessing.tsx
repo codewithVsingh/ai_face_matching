@@ -45,7 +45,7 @@ export default function EventProcessing() {
       toast.show(`Queued ${ok} photo${ok === 1 ? '' : 's'} for processing again.`, 'success')
     },
   })
-  const canRetry = can(event, 'assets.write')
+  const canRetry = can(event, 'assets.upload')
   const workerDown = !!p && p.worker !== undefined && !p.worker.alive
   const waiting = p ? pendingCount(p) : 0
   return (

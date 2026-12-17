@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { proofings } from '../../api/photographer'
 import type { DownloadQuality, EventItem, Proofing } from '../../api/types'
-import { Alert, Button, CheckField, Dialog, SelectField, TextAreaField, TextField } from '../../components/ui'
+import { Alert, Button, CheckField, Dialog, SelectField, TextAreaField, TextField, useToast } from '../../components/ui'
 import { useAlbums, useCollections } from '../../pages/app/queries'
 import { fromLocalInput, toLocalInput } from './proofModel'
 
@@ -31,6 +31,7 @@ const asCount = (v: string): number | null => {
 // Mounted only while the dialog is open, so every new proofing starts from the safe defaults.
 function ProofingForm({ event, editing, onClose, onSaved }: Omit<Props, 'open'>) {
   const qc = useQueryClient()
+  const toast = useToast()
   const albums = useAlbums(event.id)
   const collections = useCollections(event.id)
   const [title, setTitle] = useState(editing?.title ?? '')
@@ -72,6 +73,7 @@ function ProofingForm({ event, editing, onClose, onSaved }: Omit<Props, 'open'>)
       qc.invalidateQueries({ queryKey: ['proofings', event.id] })
       qc.invalidateQueries({ queryKey: ['proofing', p.id] })
       qc.invalidateQueries({ queryKey: ['grants', event.id] })
+      toast.show(editing ? 'Changes saved.' : 'Proofing created.', 'success')
       onSaved(p)
     },
   })

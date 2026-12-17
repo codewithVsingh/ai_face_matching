@@ -89,12 +89,26 @@ def _mail_invitation(
 
 
 def invite(
-    db: Session, org_id: uuid.UUID, actor: User, actor_role: str, email: str, role: str
+    db: Session,
+    org_id: uuid.UUID,
+    actor: User,
+    actor_role: str,
+    email: str,
+    role: str,
+    granted_permissions: list[str] | None = None,
 ) -> Created:
     if role not in permissions.ROLES:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown role")
     if not permissions.may_assign(actor_role, role):
         raise _forbidden("Your role cannot invite people with that role.")
+    clean_perms: list[str] = []
+    if granted_permissions:
+        if actor_role != "owner":
+            raise _forbidden("Only a studio owner can grant feature permissions.")
+        try:
+            clean_perms = permissions.validate_grants(granted_permissions)
+        except ValueError as exc:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from None
     email = email.strip().lower()
     already = db.scalar(
         select(Membership.user_id)
@@ -119,6 +133,7 @@ def invite(
         org_id=org_id,
         email=email,
         role=role,
+        permissions=clean_perms if role != "owner" else [],
         token_hash=hash_token(token),
         invited_by=actor.id,
         expires_at=datetime.now(UTC) + timedelta(days=get_settings().invitation_ttl_days),
@@ -195,7 +210,14 @@ def accept(db: Session, inv: WorkspaceInvitation, user: User) -> Organization:
         inv.accepted_at = datetime.now(UTC)
         inv.accepted_by = user.id
         return org
-    db.add(Membership(org_id=inv.org_id, user_id=user.id, role=inv.role))
+    db.add(
+        Membership(
+            org_id=inv.org_id,
+            user_id=user.id,
+            role=inv.role,
+            permissions=permissions.normalize_grants(inv.permissions) if inv.role != "owner" else [],
+        )
+    )
     inv.accepted_at = datetime.now(UTC)
     inv.accepted_by = user.id
     audit(
@@ -255,6 +277,7 @@ def change_role(
         )
     old = target.role
     target.role = role
+    target.permissions = []  # grants were made for the old role: a new role starts view-only
     audit(
         db,
         "team.role_changed",
@@ -274,6 +297,41 @@ def change_role(
         body=f"You are now: {permissions.ROLE_LABELS[role]}",
         link="/app/team",
         skip=actor.id,
+    )
+    return target
+
+
+def set_member_permissions(
+    db: Session,
+    org_id: uuid.UUID,
+    actor: User,
+    actor_role: str,
+    target_id: uuid.UUID,
+    raw_permissions: list[str],
+) -> Membership:
+    if actor_role != "owner":
+        raise _forbidden("Only a studio owner can edit member permissions.")
+    members = _members_locked(db, org_id)
+    target = next((m for m in members if m.user_id == target_id), None)
+    if target is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Member not found")
+    if target.role == "owner":
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Studio owners always have full permissions."
+        )
+    try:
+        clean = permissions.validate_grants(raw_permissions)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from None
+    target.permissions = clean
+    audit(
+        db,
+        "team.permissions_updated",
+        org_id=org_id,
+        actor=actor.id,
+        object_type="user",
+        object_id=target_id,
+        permissions=clean,
     )
     return target
 

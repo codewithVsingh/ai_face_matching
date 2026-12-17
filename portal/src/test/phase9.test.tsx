@@ -7,7 +7,7 @@ import { forgetWorkspace } from '../lib/workspace'
 import { mockFetch, renderApp } from './utils'
 
 const CAPS = {
-  owner: ['workspace.view', 'workspace.manage', 'team.view', 'team.manage', 'activity.view', 'events.write', 'storage.view', 'workspace.delete_data'],
+  owner: ['workspace.view', 'workspace.manage', 'team.view', 'team.manage', 'team.permissions', 'activity.view', 'events.create', 'galleries.create', 'events.write', 'assets.upload', 'storage.view', 'workspace.delete_data'],
   collaborator: ['workspace.view'],
   organizer: ['workspace.view'],
 } as const
@@ -18,7 +18,7 @@ const me = (role: R) => ({
   display_name: 'Asha Rao',
   memberships: [{ org_id: 'o1', org_name: 'Rao Studio', role, role_label: role, onboarding_status: 'completed', logo_url: null, capabilities: [...CAPS[role]] }],
 })
-const FULL = ['event.view', 'event.edit', 'assets.read', 'assets.write', 'albums.write', 'sharing.manage', 'people.manage', 'exports', 'settings.manage', 'team.manage', 'activity.view', 'event.delete']
+const FULL = ['event.view', 'event.edit', 'assets.read', 'assets.upload', 'assets.write', 'assets.visibility', 'assets.trash', 'albums.write', 'design.manage', 'sharing.manage', 'links.create', 'links.qr', 'people.manage', 'ai.rescan', 'ai.face_toggle', 'exports', 'settings.manage', 'team.manage', 'activity.view', 'event.delete']
 const COLLAB = ['event.view', 'assets.read', 'assets.write', 'albums.write']
 const ev = (id: string, name: string, extra: Record<string, unknown> = {}) => ({
   id, org_id: 'o1', name, event_date: '2027-02-10', state: 'active', face_search_enabled: false, watermark_text: null,
@@ -60,6 +60,29 @@ describe('dashboard', () => {
     expect(screen.getByText(/2 uploads in progress/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'broken.jpg' })).toHaveAttribute('href', '/app/events/e1/processing')
     expect(screen.queryByText(/revenue|views|downloads/i)).not.toBeInTheDocument() // nothing from later phases
+    const storage = screen.getByRole('link', { name: 'Storage summary' })
+    expect(storage).toHaveAttribute('href', '/app/storage')
+    expect(within(storage).getByText('TOTAL STORAGE:')).toBeInTheDocument()
+    expect(within(storage).getByText('No limit set')).toBeInTheDocument()
+    expect(within(storage).getByText('MEDIA USED:')).toBeInTheDocument()
+    expect(within(storage).getByText('2 KB')).toBeInTheDocument()
+    expect(within(storage).getByText('FREE SPACE:')).toBeInTheDocument()
+    expect(within(storage).getByText('Unlimited')).toBeInTheDocument()
+  })
+
+  it('shows total storage, media used percentage, and free space percentage when a quota is set', async () => {
+    mockFetch({
+      ...base(),
+      'GET /api/dashboard': { body: DASH },
+      'GET /api/account/usage': {
+        body: { total_bytes: 641, organizations: [{ org_id: 'o1', total_bytes: 641, quota_bytes: 1000 }] },
+      },
+    })
+    renderApp(<AppRoutes />, '/app')
+    const storage = await screen.findByRole('link', { name: 'Storage summary' })
+    expect(await within(storage).findByText('1000 B')).toBeInTheDocument()
+    expect(within(storage).getByText('641 B (64.1%)')).toBeInTheDocument()
+    expect(within(storage).getByText('359 B (35.9%)')).toBeInTheDocument()
   })
 })
 
@@ -278,5 +301,37 @@ describe('event control center', () => {
     await waitFor(() => expect(calls.filter((c) => c.key === 'POST /api/events/e1/albums').length).toBe(2))
     const titles = calls.filter((c) => c.key === 'POST /api/events/e1/albums').map((c) => JSON.parse(c.body as string).title)
     expect(titles).toEqual(['Haldi', 'Sangeet'])
+  })
+
+  it('defaults contact phone to India (+91), strips alphabets, refines descriptions within 3/day event limit, and shows success popup', async () => {
+    const user = userEvent.setup()
+    const baseEv = ev('e1', 'Anchetty BRM', { event_type: 'sports', location: 'Anchetty' })
+    const { calls } = mockFetch(eventRoutes(baseEv, 'owner', {
+      'GET /api/ai/status': { body: { configured: false, model: null, workspace_used_today: 0, workspace_limit_today: 10, message: null, event_desc_used_today: 1, event_desc_limit_today: 3, event_desc_remaining_today: 2 } },
+      'POST /api/ai/event-description': { body: { description: 'Refined outdoor 10K community run in Anchetty.', source: 'template', notice: null, used_today: 2, limit_today: 3, remaining_today: 1 } },
+      'PATCH /api/events/e1': { body: { ...baseEv, client_phone: '+91 9876543210', description: 'Refined outdoor 10K community run in Anchetty.' } },
+    }))
+    renderApp(<AppRoutes />, '/app/events/e1/settings')
+
+    expect(await screen.findByText('2 of 3 free uses left today')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Country code' })).toHaveTextContent('+91')
+
+    const phoneInput = screen.getByLabelText('Contact phone')
+    await user.type(phoneInput, '98abc76543210xyz')
+    expect(phoneInput).toHaveValue('9876543210')
+
+    const desc = screen.getByLabelText('Description')
+    await user.type(desc, '10k morning run, 400 runners')
+    await user.click(screen.getByRole('button', { name: 'Refine / Rewrite' }))
+    expect(await screen.findByText('1 of 3 free uses left today')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Use this text' }))
+    expect(desc).toHaveValue('Refined outdoor 10K community run in Anchetty.')
+
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    expect(await screen.findByText('Changes saved successfully.')).toBeInTheDocument()
+    expect(JSON.parse(calls.find((c) => c.key === 'PATCH /api/events/e1')!.body as string)).toMatchObject({
+      client_phone: '+91 9876543210',
+      description: 'Refined outdoor 10K community run in Anchetty.',
+    })
   })
 })

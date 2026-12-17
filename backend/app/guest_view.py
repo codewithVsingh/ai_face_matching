@@ -49,6 +49,8 @@ class GuestCollectionOut(BaseModel):
     title: str
     photo_count: int
     cover_url: str | None
+    cover_x: int = 50
+    cover_y: int = 50
 
 
 class GuestCollectionItemOut(BaseModel):
@@ -65,6 +67,8 @@ class GuestDesignOut(BaseModel):
 
     theme: str
     cover_layout: str
+    cover_x: int = 50
+    cover_y: int = 50
     headline: str | None
     description: str | None
     heading_font: str
@@ -334,9 +338,17 @@ def tree(db, ctx: GuestContext) -> GuestTreeOut:
         n = album_totals.get(a.id, 0)
         if n == 0:
             continue
-        pick = a.cover_asset_id if a.cover_asset_id in ok_covers else album_first[a.id].id
+        is_custom = a.cover_asset_id in ok_covers
+        pick = a.cover_asset_id if is_custom else album_first[a.id].id
         album_out.append(
-            GuestCollectionOut(id=a.id, title=a.title, photo_count=n, cover_url=thumb(pick))
+            GuestCollectionOut(
+                id=a.id,
+                title=a.title,
+                photo_count=n,
+                cover_url=thumb(pick),
+                cover_x=a.cover_x if is_custom else 50,
+                cover_y=a.cover_y if is_custom else 50,
+            )
         )
     unfiled = direct.get((None, None), 0) if ctx.grant.album_id is None else 0
     return GuestTreeOut(albums=album_out, folders=folder_out, unfiled_count=unfiled)

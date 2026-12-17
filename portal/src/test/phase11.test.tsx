@@ -10,6 +10,7 @@ import EventHighlights from '../pages/app/EventHighlights'
 import GuestAccess from '../pages/guest/GuestAccess'
 import GuestAlbums from '../pages/guest/GuestAlbums'
 import GuestDownloadsPage from '../pages/guest/GuestDownloadsPage'
+import GuestEnter from '../pages/guest/GuestEnter'
 import GuestFind from '../pages/guest/GuestFind'
 import GuestHelp from '../pages/guest/GuestHelp'
 import GuestHighlights from '../pages/guest/GuestHighlights'
@@ -41,7 +42,7 @@ const session = (over: Partial<GuestSession> = {}): GuestSession => ({
 const photo = (id: string, over: object = {}) => ({ id, album_id: 'al1', width: 400, height: 300, captured_at: null, thumb_url: `/api/guest/assets/${id}/thumb`, preview_url: `/api/guest/assets/${id}/preview`, download_url: null, favorite: false, ...over })
 const TREE = {
   albums: [
-    { id: 'al1', title: 'Haldi', photo_count: 3, cover_url: '/api/guest/assets/p1/thumb' },
+    { id: 'al1', title: 'Haldi', photo_count: 3, cover_url: '/api/guest/assets/p1/thumb', cover_x: 30, cover_y: 15 },
     { id: 'al2', title: 'Mehendi', photo_count: 1, cover_url: null },
   ],
   folders: [
@@ -106,6 +107,13 @@ describe('guest navigation', () => {
       '/guest',
     )
     expect(await screen.findByText('HOME')).toBeInTheDocument()
+    const brandBar = document.querySelector('.guest-brand-bar')!
+    expect(brandBar).not.toBeNull()
+    expect(brandBar).toHaveTextContent('EventLens')
+    expect(within(brandBar as HTMLElement).queryAllByRole('link')).toHaveLength(0)
+    expect(within(brandBar as HTMLElement).queryAllByRole('button')).toHaveLength(0)
+    expect(screen.queryByText(/private to people with the link/i)).toBeNull()
+    expect(screen.queryByText(/powered by eventlens/i)).toBeNull()
     const bar = screen.getByText(/this is how guests see the event/i).closest('[role=status]')
     expect(bar).toHaveTextContent(/nothing you do here counts as guest activity/i)
     expect(document.head.querySelector('link[rel=manifest]')).not.toBeNull()
@@ -131,7 +139,9 @@ describe('guest albums', () => {
     mockFetch(guestApi(session()))
     renderApp(ui, '/guest/albums')
     expect(await screen.findByRole('link', { name: /all photos/i })).toHaveAttribute('href', '/guest/albums/all')
-    expect(screen.getByRole('link', { name: /haldi/i })).toHaveTextContent('3 photos')
+    const haldi = screen.getByRole('link', { name: /haldi/i })
+    expect(haldi).toHaveTextContent('3 photos')
+    expect(haldi.querySelector('img')).toHaveStyle({ objectPosition: '30% 15%' })
     expect(screen.getByRole('link', { name: /mehendi/i })).toHaveTextContent('1 photo')
   })
 
@@ -327,5 +337,70 @@ describe('installable guest app', () => {
     expect(manifest.scope).toBe('/guest')
     expect(manifest.start_url).toBe('/guest')
     expect(manifest.icons.some((i: { purpose: string }) => i.purpose === 'maskable')).toBe(true)
+  })
+})
+
+describe('guest e-mail code (test mode) & EventLens branding', () => {
+  it('shows EventLens branding inside the guest shell', async () => {
+    mockFetch(guestApi(session()))
+    renderApp(
+      <Routes>
+        <Route path="/guest/*" element={<GuestLayout />}>
+          <Route index element={<GuestHome />} />
+        </Route>
+      </Routes>,
+      '/guest',
+    )
+    expect((await screen.findAllByText(/EventLens/i)).length).toBeGreaterThanOrEqual(1)
+  })
+
+  it('asks for an e-mail address only, shows the test code, and enters the gallery', async () => {
+    let enteredWithOtp: unknown = null
+    mockFetch({
+      'POST /api/guest/enter': ({ body }: { body: unknown }) => {
+        const parsed = JSON.parse(String(body))
+        if (!parsed.otp_code) {
+          return {
+            status: 401,
+            body: { detail: { code: 'otp_required', message: 'Enter your e-mail address to open this gallery.' } },
+          }
+        }
+        enteredWithOtp = parsed
+        return { body: session() }
+      },
+      'POST /api/guest/otp/request': {
+        body: {
+          channel: 'email',
+          contact: 'asha@example.com',
+          challenge_token: 'signed-chal',
+          test_otp: '654321',
+          expires_in: 600,
+        },
+      },
+    } as never)
+
+    renderApp(
+      <Routes>
+        <Route path="/g/:token" element={<GuestEnter />} />
+        <Route path="/guest" element={<p>Gallery opened</p>} />
+      </Routes>,
+      '/g/tok123',
+    )
+
+    expect(await screen.findByRole('heading', { name: /verify to view this gallery/i })).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText(/e-mail address/i), 'asha@example.com')
+    await userEvent.click(screen.getByRole('button', { name: 'Get code' }))
+
+    expect(await screen.findByText('654321')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Use code' }))
+    await userEvent.click(screen.getByRole('button', { name: /open gallery/i }))
+
+    expect(await screen.findByText('Gallery opened')).toBeInTheDocument()
+    expect(enteredWithOtp).toMatchObject({
+      token: 'tok123',
+      contact: 'asha@example.com',
+      otp_code: '654321',
+      challenge_token: 'signed-chal',
+    })
   })
 })

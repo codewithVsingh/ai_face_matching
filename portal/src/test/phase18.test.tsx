@@ -26,6 +26,7 @@ import { queryClient } from '../lib/session'
 import { forgetWorkspace } from '../lib/workspace'
 import EventAnalytics from '../pages/app/EventAnalytics'
 import EventLayout from '../pages/app/EventLayout'
+import EventSponsors from '../pages/app/EventSponsors'
 import GuestEnter from '../pages/guest/GuestEnter'
 import { PausedNotice } from '../pages/guest/PausedNotice'
 import { sessionSections } from '../pages/guest/GuestPhotos'
@@ -103,6 +104,62 @@ describe('the sponsor logo upload', () => {
     await sponsorsApi.setLogo('e1', 's1', new File([new Uint8Array([137, 80, 78, 71])], 'logo.png', { type: 'image/png' }))
     expect(sent).toBeInstanceOf(FormData)
     expect((sent as FormData).get('file')).toBeInstanceOf(File)
+  })
+
+  it('allows toggling watermark text, editing text, and uploading a studio logo directly on Sponsors & branding', async () => {
+    const user = userEvent.setup()
+    let wmBody: unknown = null
+    const overlayState = {
+      watermark_text: 'Studio Mark',
+      text_position: 'tiled',
+      text_opacity: 59,
+      logo_source: 'none',
+      sponsor_id: null,
+      logo_position: 'bottom_right',
+      logo_opacity: 80,
+      logo_scale: 15,
+      workspace_logo: false,
+      sponsors_with_logo: [],
+    }
+    const evObj = { ...EV, watermark_text: 'Studio Mark', access: ['event.view', 'settings.manage'] }
+    mockFetch({
+      'GET /api/auth/me': { body: { id: 'u1', email: 'a@b.c', display_name: 'Owner', memberships: [{ org_id: 'o1', org_name: 'Studio', role: 'owner', role_label: 'Owner', onboarding_status: 'completed', logo_url: null, capabilities: ['workspace.view', 'workspace.manage', 'events.write'] }] } },
+      'GET /api/events/e1/sponsors': { body: [{ id: 's1', name: 'Tutors Parliament', url: 'https://www.tutorsparliament.com/', has_logo: false, logo_url: null, show_in_gallery: true, use_in_overlay: false, sort_order: 0 }] },
+      'GET /api/events/e1/overlay': { body: overlayState },
+      'POST /api/events/e1/overlay/preview': { status: 200, body: new Blob(['x'], { type: 'image/png' }) },
+      'POST /api/events/e1/sponsors/s1/logo/fetch': { body: { id: 's1', name: 'Tutors Parliament', url: 'https://www.tutorsparliament.com/', has_logo: true, logo_url: '/api/events/e1/sponsors/s1/logo', show_in_gallery: true, use_in_overlay: false, sort_order: 0 } },
+      'PUT /api/workspaces/o1/logo': { body: { id: 'o1', name: 'Studio', logo_url: '/api/workspaces/o1/logo' } },
+      'PUT /api/events/e1/overlay': ({ body }: { body: unknown }) => ({ body: { ...overlayState, ...(JSON.parse(String(body)) as Record<string, unknown>), workspace_logo: true } }),
+      'PATCH /api/events/e1': ({ body }: { body: unknown }) => {
+        const patch = JSON.parse(String(body)) as Record<string, unknown>
+        wmBody = patch
+        return { body: { ...evObj, ...patch } }
+      },
+    })
+    renderApp(
+      <Routes>
+        <Route element={<Outlet context={{ event: evObj }} />}>
+          <Route path="/sponsors" element={<EventSponsors />} />
+        </Route>
+      </Routes>,
+      '/sponsors',
+    )
+    expect(await screen.findByRole('heading', { name: 'Watermark & photo overlay' })).toBeInTheDocument()
+    const wmSwitch = screen.getByRole('switch', { name: 'Toggle watermark text' })
+    expect(wmSwitch).toHaveAttribute('aria-checked', 'true')
+    await user.click(wmSwitch)
+    await waitFor(() => expect(wmBody).toEqual({ watermark_text: null }))
+
+    // Fetch sponsor logo directly from website URL
+    await user.click(screen.getByRole('button', { name: 'Fetch logo' }))
+    expect(await screen.findByText('Logo fetched from website.')).toBeInTheDocument()
+
+    // Upload studio logo -> auto-selects workspace logo & shows success popup
+    const input = document.querySelector('input[aria-label="Upload studio logo"]') as HTMLInputElement
+    const file = new File([new Uint8Array([137, 80, 78, 71])], 'studio.png', { type: 'image/png' })
+    await user.upload(input, file)
+    expect(await screen.findByText('Studio logo uploaded and applied to overlay.')).toBeInTheDocument()
+    expect(screen.getByText('Studio logo ready')).toBeInTheDocument()
   })
 })
 

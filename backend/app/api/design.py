@@ -76,7 +76,7 @@ def _audit(db, event, user, action: str, **meta) -> None:
 
 @router.get("", response_model=DesignState)
 def get_design(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> DesignState:
-    event = load_event(db, user, event_id, need="settings.manage")
+    event = load_event(db, user, event_id, need="design.manage")
     return _state(gd.row_for(db, event.id))
 
 
@@ -85,7 +85,7 @@ def save_draft(
     event_id: uuid.UUID, body: gd.DesignConfig, user: CurrentUser, db: DbSession
 ) -> DesignState:
     """Save the editor's choices as the draft. Nothing a guest sees changes."""
-    event = load_event(db, user, event_id, need="settings.manage")
+    event = load_event(db, user, event_id, need="design.manage")
     problem = gd.check_references(db, event.id, body)
     if problem:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, problem)
@@ -101,7 +101,7 @@ def save_draft(
 @router.post("/publish", response_model=DesignState)
 def publish(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> DesignState:
     """Make the draft what guests see. The version it replaces is kept so one step can be undone."""
-    event = load_event(db, user, event_id, need="settings.manage")
+    event = load_event(db, user, event_id, need="design.manage")
     row = gd.row_for(db, event.id)
     if row is None or not row.draft:
         raise HTTPException(status.HTTP_409_CONFLICT, "There are no unpublished changes")
@@ -124,7 +124,7 @@ def publish(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> DesignStat
 @router.post("/discard", response_model=DesignState)
 def discard(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> DesignState:
     """Throw the draft away: the editor goes back to what is published."""
-    event = load_event(db, user, event_id, need="settings.manage")
+    event = load_event(db, user, event_id, need="design.manage")
     row = gd.row_for(db, event.id)
     if row is not None and row.draft:
         row.draft = None
@@ -138,7 +138,7 @@ def discard(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> DesignStat
 def restore_previous(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> DesignState:
     """Publish the version that was live before the last publish (and keep the current one as the
     new 'previous', so this can be undone too). A draft in progress is left alone."""
-    event = load_event(db, user, event_id, need="settings.manage")
+    event = load_event(db, user, event_id, need="design.manage")
     row = gd.row_for(db, event.id)
     if row is None or not row.previous:
         raise HTTPException(status.HTTP_409_CONFLICT, "There is no earlier version to restore")

@@ -12,7 +12,9 @@ from tests.test_phase8_workspace import team_of
 
 
 def _replace(client, grant, **body):
-    return client.post(f"/api/grants/{grant['id']}/replace", json=body or None)
+    return client.post(
+        f"/api/grants/{grant['id']}/replace", json={"confirm_text": "REPLACE", **body}
+    )
 
 
 def _listed(client, event_id):
@@ -118,7 +120,7 @@ def test_an_archived_event_and_a_preview_cannot_be_replaced(client, owner, db):
     assert pv.status_code == 201
     old = create_grant(client, ev["id"])
     pid = db.execute(text("SELECT id FROM access_grant WHERE preview")).scalar()
-    assert client.post(f"/api/grants/{pid}/replace").status_code == 404  # not a shareable link
+    assert client.post(f"/api/grants/{pid}/replace", json={"confirm_text": "REPLACE"}).status_code == 404  # not a shareable link
     assert client.patch(f"/api/events/{ev['id']}", json={"state": "archived"}).status_code == 200
     assert _replace(client, old).status_code == 409
 

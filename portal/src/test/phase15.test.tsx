@@ -110,7 +110,7 @@ const coll = (over: Partial<Collection> = {}): Collection =>
     ...over,
   }) as Collection
 
-const OWNER_CAPS = ['workspace.view', 'workspace.manage', 'team.view', 'team.manage', 'activity.view', 'events.write', 'storage.view']
+const OWNER_CAPS = ['workspace.view', 'workspace.manage', 'team.view', 'team.manage', 'activity.view', 'events.create', 'galleries.create', 'events.write', 'storage.view']
 const owner = {
   id: 'u1',
   email: 'asha@example.com',
@@ -193,8 +193,8 @@ describe('theme library', () => {
 // ---------------------------------------------------------------------------------------------
 
 describe('gallery hero and featured collections', () => {
-  const hero = (layout: 'full' | 'split' | 'centered' | 'minimal') =>
-    renderApp(<GalleryHero layout={layout} studio="Lumen" title="Priya & Arjun" when="5 Dec 2026" where="Udaipur" cover="/cover.jpg" actions={<a href="/x">Go</a>} />)
+  const hero = (layout: 'full' | 'split' | 'centered' | 'minimal', pos?: { coverX?: number; coverY?: number }) =>
+    renderApp(<GalleryHero layout={layout} studio="Lumen" title="Priya & Arjun" when="5 Dec 2026" where="Udaipur" cover="/cover.jpg" coverX={pos?.coverX} coverY={pos?.coverY} actions={<a href="/x">Go</a>} />)
 
   it.each([
     ['full', '.guest-hero', true],
@@ -202,12 +202,14 @@ describe('gallery hero and featured collections', () => {
     ['centered', '.gal-hero--centered', true],
     ['minimal', '.gal-hero--minimal', false],
   ] as const)('%s cover layout', (layout, selector, hasPhoto) => {
-    const { container } = hero(layout)
+    const { container } = hero(layout, { coverX: 25, coverY: 10 })
     expect(container.querySelector(selector)).not.toBeNull()
     expect(screen.getByRole('heading', { level: 1, name: 'Priya & Arjun' })).toBeInTheDocument()
     expect(screen.getByText('Udaipur')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Go' })).toBeInTheDocument()
-    expect(container.querySelector('img') !== null).toBe(hasPhoto) // minimal never draws the cover
+    const img = container.querySelector('img')
+    expect(img !== null).toBe(hasPhoto) // minimal never draws the cover
+    if (hasPhoto) expect(img).toHaveStyle({ objectPosition: '25% 10%' })
   })
 
   it('features collections in the order given and renders nothing when there are none', () => {
@@ -445,6 +447,7 @@ describe('gallery design editor', () => {
     ({
       ...shell,
       'GET /api/events/e1/design': { body: dstate() },
+      'GET /api/events/e1/albums': { body: [{ id: 'al1', event_id: 'e1', title: 'Ceremony', position: 1, asset_count: 2 }] },
       'GET /api/events/e1/collections': { body: [coll({ id: 'c1', title: 'Ceremony' }), coll({ id: 'c2', title: 'Portraits' })] },
       'GET /api/events/e1/assets': { body: { total: 0, items: [] } },
       ...over,
@@ -592,6 +595,54 @@ describe('gallery design editor', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save draft' }))
     expect(await screen.findByText(/that accent colour is not valid/i)).toBeInTheDocument()
     expect(screen.getByText('Unsaved changes')).toBeInTheDocument()
+  })
+
+  it('lets the photographer pick a cover photo from any album and adjust its visible focal point', async () => {
+    const albumAsset = {
+      id: 'p-album-99',
+      event_id: 'e1',
+      album_id: 'al1',
+      folder_id: null,
+      original_filename: 'cyclist-portrait.jpg',
+      content_type: 'image/jpeg',
+      byte_size: 1024,
+      status: 'ready',
+      failure_reason: null,
+      width: 800,
+      height: 1200,
+      captured_at: null,
+      faces_detected: null,
+      faces_indexed: null,
+      hidden: false,
+      faces_excluded: false,
+      created_at: '2026-12-01T00:00:00Z',
+      thumb_url: '/api/assets/p-album-99/thumb',
+      preview_url: '/api/assets/p-album-99/preview',
+      duplicate: false,
+    }
+    const saved = dstate({ status: 'draft', has_draft: true, working: cfg({ cover_asset_id: 'p-album-99', cover_x: 50, cover_y: 45 }) })
+    const m = mockFetch(
+      baseRoutes({
+        'GET /api/events/e1/assets': ({ url }: { url: string }) =>
+          url.includes('album_id=al1') ? { body: { total: 1, items: [albumAsset] } } : { body: { total: 0, items: [] } },
+        'PUT /api/events/e1/design': { body: saved },
+      }),
+    )
+    renderApp(host(<EventDesign />), '/')
+    await userEvent.click(await screen.findByRole('button', { name: 'Choose from album…' }))
+    const dlg = await screen.findByRole('dialog', { name: 'Choose a cover photo' })
+    await userEvent.selectOptions(within(dlg).getByRole('combobox', { name: 'Filter by album' }), 'al1')
+    await userEvent.click(await within(dlg).findByRole('button', { name: /Select cyclist-portrait\.jpg as cover/i }))
+    const frame = await screen.findByRole('group', { name: /Cover framing for Full photo banner/i })
+    frame.focus()
+    await userEvent.keyboard('{ArrowUp}')
+    await userEvent.click(screen.getByRole('button', { name: 'Save draft' }))
+    await waitFor(() => expect(callsOf(m, 'PUT /api/events/e1/design')).toBe(1))
+    expect(bodyOf(m, 'PUT /api/events/e1/design')).toMatchObject({
+      cover_asset_id: 'p-album-99',
+      cover_x: 50,
+      cover_y: 45,
+    })
   })
 })
 
@@ -819,7 +870,7 @@ describe('standalone galleries', () => {
   })
 
   it('a gallery control centre has no AI Delivery tab but has Collections and Gallery design; an event keeps AI Delivery', async () => {
-    const caps = ['people.manage', 'assets.read', 'settings.manage', 'sharing.manage', 'event.view', 'event.edit']
+    const caps = ['people.manage', 'ai.rescan', 'assets.read', 'settings.manage', 'design.manage', 'assets.visibility', 'sharing.manage', 'event.view', 'event.edit']
     const open = async (kind: 'gallery' | 'event') => {
       mockFetch({ ...shell, 'GET /api/events/x1': { body: evItem({ id: 'x1', name: 'Thing', kind, access: caps }) }, 'GET /api/events/x1/assets': { body: { total: 0, items: [] } } } as never)
       return renderApp(<AppRoutes />, '/app/events/x1')

@@ -244,7 +244,16 @@ def test_csv_is_safe_for_spreadsheets_audited_and_never_stored(world, db, build_
 
 # ---- who may look ------------------------------------------------------------------------------------------------
 def test_who_may_see_the_numbers_and_who_may_change_things(make_client, process):
-    owner, org, m = team_of(make_client, ("admin", "photographer", "collaborator", "organizer"))
+    owner, org, m = team_of(
+        make_client,
+        ("admin", "photographer", "collaborator", "organizer"),
+        permissions_by_role={
+            "admin": ["analytics.view", "analytics.manage"],
+            "photographer": ["analytics.view", "analytics.manage"],
+            "collaborator": ["analytics.view"],
+            "organizer": ["analytics.view", "leads.manage"],
+        },
+    )
     h = {H: org}
     eid = new_event(owner, "Roles")["id"]
     add_photo(owner, eid, [0])
@@ -276,7 +285,7 @@ def test_who_may_see_the_numbers_and_who_may_change_things(make_client, process)
             lambda c=c: c.delete(f"{base}/report-link", headers=h),
             lambda c=c: c.get(f"/api/workspaces/{org}/analytics", headers=h),
         ):
-            assert call().status_code == 404
+            assert call().status_code == 403
     access = {x["id"]: x for x in m["organizer"][0].get("/api/events", headers=h).json()}[eid]["access"]
     assert "analytics.view" in access and "analytics.manage" not in access
     assert "leads.manage" in access and "sponsors.manage" not in access

@@ -58,7 +58,7 @@ def list_requests(
     db: DbSession,
     state: Literal["open", "resolved"] = "open",
 ) -> RemovalPage:
-    event = load_event(db, user, event_id)
+    event = load_event(db, user, event_id, need="assets.read")
     open_n = db.scalar(
         select(func.count(func.distinct(PhotoRemovalRequest.asset_id))).where(
             PhotoRemovalRequest.event_id == event.id, PhotoRemovalRequest.state == "open"
@@ -108,7 +108,7 @@ def list_requests(
 def resolve(
     event_id: uuid.UUID, asset_id: uuid.UUID, body: ResolveIn, user: CurrentUser, db: DbSession
 ) -> RemovalPage:
-    event = load_event(db, user, event_id)
+    event = load_event(db, user, event_id, need="assets.visibility")
     asset = db.execute(
         select(MediaAsset)
         .where(MediaAsset.id == asset_id, MediaAsset.event_id == event.id)

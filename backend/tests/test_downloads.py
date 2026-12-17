@@ -384,7 +384,7 @@ def test_revoking_the_link_removes_the_zips_at_once(world, build_exports):
     g = world.make_client()
     enter(g, grant)
     _, key = _ready(world, g, build_exports)
-    assert world.client.delete(f"/api/grants/{grant['id']}").status_code == 204
+    assert world.client.post(f"/api/grants/{grant['id']}/revoke", json={"confirm_text": "REVOKE"}).status_code == 204
     assert not world.storage.exists(key)
     assert g.get("/api/guest/exports").status_code == 401
 

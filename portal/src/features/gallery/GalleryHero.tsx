@@ -11,6 +11,9 @@ type Props = {
   where: string | null
   /** the cover photo URL (a guest URL on the real page, a photographer thumb in the editor preview) */
   cover: string | null
+  /** focal point percentages (0..100, default 50) */
+  coverX?: number
+  coverY?: number
   /** buttons or links: they are styled for the layout they sit in */
   actions?: ReactNode
   titleId?: string
@@ -34,11 +37,12 @@ function Meta({ when, where }: { when: string | null; where: string | null }) {
  * The top of a gallery home. One component for the real guest page AND the editor's preview, so what
  * the photographer sees while designing is what guests get. "full" keeps the original markup.
  */
-export function GalleryHero({ layout, studio, title, when, where, cover, actions, titleId = 'event-title' }: Props) {
+export function GalleryHero({ layout, studio, title, when, where, cover, coverX = 50, coverY = 50, actions, titleId = 'event-title' }: Props) {
+  const pos = { objectPosition: `${coverX}% ${coverY}%` }
   if (layout === 'full') {
     return (
       <section className="guest-hero" aria-labelledby={titleId}>
-        {cover && <img src={cover} alt="" className="guest-hero-img" fetchPriority="high" />}
+        {cover && <img src={cover} alt="" className="guest-hero-img" style={pos} fetchPriority="high" />}
         {cover && <div className="guest-hero-scrim" />}
         <div className="guest-hero-body">
           <p className="text-sm uppercase tracking-widest opacity-90">{studio}</p>
@@ -55,7 +59,7 @@ export function GalleryHero({ layout, studio, title, when, where, cover, actions
     <section className={`gal-hero gal-hero--${layout}`} aria-labelledby={titleId}>
       {layout !== 'minimal' && cover && (
         <div className="gal-hero-photo">
-          <img src={cover} alt="" fetchPriority="high" />
+          <img src={cover} alt="" style={pos} fetchPriority="high" />
         </div>
       )}
       <div className="gal-hero-copy">

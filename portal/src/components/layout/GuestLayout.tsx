@@ -8,7 +8,8 @@ import { NewPhotosBanner } from '../../features/guest/NewPhotosBanner'
 import { SponsorBand } from '../../features/guest/SponsorBand'
 import { registerGuestShell, useGuestManifest } from '../../features/guest/pwa'
 import { useGuestSession } from '../../lib/session'
-import { Icon, type IconName } from '../ui'
+import { Icon, Logo, type IconName } from '../ui'
+import { APP_NAME } from '../../lib/brand'
 
 type Item = { to: string; label: string; icon: IconName; end?: boolean }
 
@@ -93,6 +94,13 @@ export function GuestLayout() {
 
   return (
     <div className="guest-root" style={look?.style} {...look?.attrs}>
+      <a href="#main" className="sr-only-focusable guest-on-ink fixed left-3 top-3 z-50 rounded px-3 py-2">
+        Skip to content
+      </a>
+      <header className="guest-brand-bar" aria-label={APP_NAME}>
+        <Logo className="size-6 shrink-0" />
+        <span className="font-display text-base font-semibold tracking-tight">{APP_NAME}</span>
+      </header>
       {s.access.preview && (
         <div className="guest-preview-bar" role="status">
           <span>
@@ -106,9 +114,6 @@ export function GuestLayout() {
           </button>
         </div>
       )}
-      <a href="#main" className="sr-only-focusable guest-on-ink fixed left-3 top-3 z-50 rounded px-3 py-2">
-        Skip to content
-      </a>
       <div className="guest-shell">
         <aside className="guest-side" aria-label="Event navigation">
           <div>
@@ -122,9 +127,11 @@ export function GuestLayout() {
               </NavLink>
             ))}
           </nav>
-          <button type="button" className="guest-nav-link mt-auto" onClick={() => leave.mutate()} disabled={leave.isPending}>
-            <Icon name="logout" className="size-5" /> Leave this event
-          </button>
+          <div className="mt-auto pt-4">
+            <button type="button" className="guest-nav-link w-full" onClick={() => leave.mutate()} disabled={leave.isPending}>
+              <Icon name="logout" className="size-5" /> Leave this event
+            </button>
+          </div>
         </aside>
 
         <div className="min-w-0">
@@ -136,11 +143,6 @@ export function GuestLayout() {
             <NewPhotosBanner />
             <Outlet />
             <SponsorBand />
-            <footer className="border-t border-line py-5 text-center text-xs text-muted">
-              <p className="mx-auto max-w-xl px-4">
-                Private to people with the link. Face matching, if used, only searches this event and your selfie is never stored.
-              </p>
-            </footer>
           </main>
         </div>
       </div>

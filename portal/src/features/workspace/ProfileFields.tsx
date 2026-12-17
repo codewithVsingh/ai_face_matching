@@ -1,5 +1,5 @@
 import type { Workspace } from '../../api/types'
-import { SelectField, TextAreaField, TextField } from '../../components/ui'
+import { PhoneField, SelectField, TextAreaField, TextField } from '../../components/ui'
 import { BUSINESS_TYPES, INTERESTS, MODULES, SOCIALS } from '../../lib/profile'
 
 /** The editable studio profile. Shared by the Brand page and the onboarding steps. */
@@ -59,7 +59,7 @@ export function ContactFields({ draft, onChange, disabled }: Props) {
     <div className="space-y-4">
       <div className="grid gap-4 sm:grid-cols-2">
         <TextField label="Contact e-mail" type="email" value={draft.contact_email} disabled={disabled} onChange={(e) => onChange({ contact_email: e.target.value })} />
-        <TextField label="Contact phone" type="tel" value={draft.contact_phone} maxLength={25} disabled={disabled} onChange={(e) => onChange({ contact_phone: e.target.value })} />
+        <PhoneField label="Contact phone" value={draft.contact_phone} disabled={disabled} onChange={(contact_phone) => onChange({ contact_phone })} />
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <TextField label="Website" value={draft.website} placeholder="www.example.com" disabled={disabled} onChange={(e) => onChange({ website: e.target.value })} />

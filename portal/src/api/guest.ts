@@ -1,11 +1,29 @@
 import { api } from './http'
 import type { ConsentNotice, ExportItem, GuestCorporate, LeadInput, GuestAlbum, GuestAssetPage, GuestCollection, GuestExportScope, GuestProofMark, GuestProofMarkInput, GuestProofMarkResult, GuestProofState, GuestPulse, GuestSession, GuestTree, SearchResult } from './types'
 
+export type GuestOtpChallenge = {
+  channel: 'email'
+  contact: string
+  challenge_token: string
+  expires_in_seconds: number
+  test_otp: string | null
+}
+
 export const guest = {
   notice: () => api<ConsentNotice>('/api/guest/consent-notice'),
+  requestOtp: (token: string, contact: string) =>
+    api<GuestOtpChallenge>('/api/guest/otp/request', { method: 'POST', json: { token, contact } }),
   /** `src: 'qr'` only when the address came from a QR code made in QR Studio (see the `?s=qr` mark) */
-  enter: (token: string, password?: string, src?: 'qr') =>
-    api<GuestSession>('/api/guest/enter', { method: 'POST', json: { token, password, ...(src ? { src } : {}) } }),
+  enter: (
+    token: string,
+    password?: string,
+    src?: 'qr',
+    otp?: { contact: string; otp_code: string; challenge_token: string },
+  ) =>
+    api<GuestSession>('/api/guest/enter', {
+      method: 'POST',
+      json: { token, password, ...(src ? { src } : {}), ...(otp ?? {}) },
+    }),
   session: () => api<GuestSession>('/api/guest/session'),
   exit: () => api('/api/guest/exit', { method: 'POST' }),
   albums: () => api<GuestAlbum[]>('/api/guest/albums'),

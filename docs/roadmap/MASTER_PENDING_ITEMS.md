@@ -189,6 +189,15 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | P17-11 | Checked in a desktop Chromium at 390 and 1280 px and a touch-emulated phone, **not on a real phone, not with a screen reader, and the calendar file was not imported into a real calendar app** (D6) | Med | owner (D6) |
 | P17-12 | The confirmation dialog on "Send a reminder now" was added after the browser walkthrough and was checked by tests, `tsc` and a build only, not in the browser | Low | next walkthrough |
 
+## B11. Post-Phase 18 changes (known limits)
+
+| ID | Item | Sev | Phase |
+|---|---|---|---|
+| X-1 | **E-mail codes are not sent (your decision: later).** The guest code and the revoke / replace code work in test mode only, on screen. Before sending: queue through the outbox (needs D10), limit requests per address and per link, make a code single-use, and word the notice for D3. No SMS provider and no phone option (your decision) | High for commercial | owner, later |
+| X-2 | Workspace creation is limited by the account type **the person picked at sign-up**; there is no billing behind the "upgrade your subscription" wording | Med | with subscriptions |
+| X-3 | Share link secrets are derived from the server key, so authorised staff can show a link again; whoever holds that key and the link ids could rebuild them | Med | 23 |
+| X-4 | Activity rows written before the review fix still hold staff names, e-mail addresses and reasons (the audit log is not rewritten; development data only) | Low | - |
+
 ## C-9. Closed in Phase 18
 
 - **Event analytics** (visits, unique-visitor estimate, QR / link / alert-e-mail sources, funnel, hourly / daily / monthly series, registrations kept apart, found / found nothing, downloads and shares, per-link numbers, processing, storage, e-mail delivery, uploads per photographer), CSV, printable report and a read-only report link; **large-event operations** (live numbers, pause and resume guests); **sponsors and branded overlays**; **consent-based lead capture** with double opt-in; **conference theme and sessions layout**. Migration **0014** (additive).

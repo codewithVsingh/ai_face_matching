@@ -29,7 +29,17 @@ from sqlalchemy.dialects.postgresql import insert
 
 from app import collections as collection_sets
 from app import consent as consent_notice
-from app import exports, guest_view, jobs, mailer, overlay, register, tombstones, watermark
+from app import (
+    exports,
+    guest_otp,
+    guest_view,
+    jobs,
+    mailer,
+    overlay,
+    register,
+    tombstones,
+    watermark,
+)
 from app.api.assets import bytes_response, file_response
 from app.audit import audit
 from app.config import get_settings
@@ -89,9 +99,25 @@ SELFIE_TYPES = {"image/jpeg", "image/png", "image/webp"}
 class EnterIn(BaseModel):
     token: str = Field(min_length=8, max_length=256)
     password: str | None = Field(default=None, max_length=128)
+    contact: str | None = Field(default=None, max_length=254)
+    otp_code: str | None = Field(default=None, max_length=16)
+    challenge_token: str | None = Field(default=None, max_length=1024)
     # Phase 18: where this visit came from, for the host's aggregate numbers. Only "qr" (the link was
     # opened from a QR code made by QR Studio) is ever sent; anything else is refused, not stored.
     src: Literal["qr"] | None = None
+
+
+class OtpRequestIn(BaseModel):
+    token: str = Field(min_length=8, max_length=256)
+    contact: str = Field(min_length=3, max_length=254)
+
+
+class OtpRequestOut(BaseModel):
+    channel: Literal["email"] = "email"
+    contact: str
+    challenge_token: str
+    expires_in_seconds: int
+    test_otp: str | None = None
 
 
 class GuestEventOut(BaseModel):
@@ -359,6 +385,46 @@ def get_consent_notice() -> dict[str, str]:
     return consent_notice.notice()
 
 
+@router.post("/otp/request", response_model=OtpRequestOut)
+def request_otp(body: OtpRequestIn, request: Request, db: DbSession) -> OtpRequestOut:
+    ensure_gate_open(db)
+    ip_key = f"ip:{_client_ip(request)}"
+    if guest_entry_limiter.blocked(db, ip_key):
+        raise RateLimited(guest_entry_limiter.retry_after(), "Too many attempts. Try again later.")
+    enforce(db, "guest.enter", ip_key)
+    row = db.execute(
+        select(AccessGrant, Event)
+        .join(Event, (Event.id == AccessGrant.event_id) & (Event.org_id == AccessGrant.org_id))
+        .where(AccessGrant.token_hash == token_hash(body.token))
+    ).first()
+    grant, event = (row[0], row[1]) if row else (None, None)
+    now = datetime.now(UTC)
+    if (
+        grant is None
+        or grant.revoked_at is not None
+        or (grant.expires_at is not None and grant.expires_at <= now)
+        or event is None
+        or event.state != "active"
+    ):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "This link is not valid any more")
+    ensure_not_paused(event, grant)
+    if not guest_otp.available():
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            {"code": "otp_unavailable", "message": guest_otp.UNAVAILABLE},
+        )
+    try:
+        email, code, challenge = guest_otp.issue_challenge(grant.id, body.contact)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from None
+    return OtpRequestOut(
+        contact=email,
+        challenge_token=challenge,
+        expires_in_seconds=guest_otp.OTP_TTL_SECONDS,
+        test_otp=code,
+    )
+
+
 @router.post("/enter", response_model=GuestSessionOut)
 def enter(
     body: EnterIn, request: Request, response: Response, db: DbSession, storage: Storage
@@ -375,7 +441,20 @@ def enter(
         .where(AccessGrant.token_hash == token_hash(body.token))
     ).first()
     grant, event = (row[0], row[1]) if row else (None, None)
-    return admit(db, request, response, storage, grant, event, body.password, ip_key, src=body.src)
+    return admit(
+        db,
+        request,
+        response,
+        storage,
+        grant,
+        event,
+        body.password,
+        ip_key,
+        src=body.src,
+        contact=body.contact,
+        otp_code=body.otp_code,
+        challenge_token=body.challenge_token,
+    )
 
 
 def admit(
@@ -390,6 +469,9 @@ def admit(
     *,
     via: str | None = None,
     src: str | None = None,
+    contact: str | None = None,
+    otp_code: str | None = None,
+    challenge_token: str | None = None,
 ) -> GuestSessionOut:
     """The one way into a gallery: checks the link (unknown / revoked / expired / event archived all
     answer alike), the password for password links, ends this browser's previous guest session and
@@ -450,6 +532,36 @@ def admit(
             )
         grant_password_limiter.clear(db, gkey)
 
+    code_checked = False
+    # A link from an alert e-mail already proves the address: it was sent there, after a double opt-in.
+    if grant.require_otp and not grant.preview and via != "alert_email":
+        if not contact or not otp_code or not challenge_token:
+            raise HTTPException(
+                status.HTTP_401_UNAUTHORIZED,
+                {
+                    "code": "otp_required",
+                    "message": "Enter your e-mail address to open this gallery.",
+                },
+            )
+        code_checked = guest_otp.verify_challenge(grant.id, contact, otp_code, challenge_token)
+        if not code_checked:
+            guest_entry_limiter.record_failure(db, ip_key)
+            audit(
+                db,
+                "guest.enter",
+                org_id=grant.org_id,
+                event_id=grant.event_id,
+                object_type="grant",
+                object_id=grant.id,
+                decision="deny",
+                reason="wrong_otp",
+            )
+            db.commit()
+            raise HTTPException(
+                status.HTTP_401_UNAUTHORIZED,
+                {"code": "wrong_otp", "message": "That code is wrong or has expired. Please try again."},
+            )
+
     # one guest session per browser: a previous one (maybe for another event) ends here
     leftovers: list[uuid.UUID] = []
     old = request.cookies.get(GUEST_COOKIE)
@@ -479,6 +591,9 @@ def admit(
         grant_id=grant.id,
         token_hash=token_hash(token),
         expires_at=expires,
+        # the address itself is not kept: nothing uses it
+        contact_channel="email" if code_checked else None,
+        otp_verified_at=now if code_checked else None,
     )
     db.add(session)
     db.flush()

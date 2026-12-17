@@ -9,7 +9,7 @@ import { REMIND_WORDS, answerLabel, reminderMessage } from '../../features/invit
 import { whatsappLink } from '../../features/qr/share'
 import { formatDateTime } from '../../lib/format'
 
-const selectCls = 'h-11 rounded-lg border border-line-strong bg-surface px-2 text-[15px]'
+const selectCls = 'select-control h-11 rounded-lg border border-line-strong bg-surface pl-3 pr-9 text-[15px]'
 const MAIL: Record<RsvpReply['email_state'], string> = { none: '', pending: 'Not confirmed yet', active: 'Confirmed' }
 const TONE: Record<RsvpAnswer, 'good' | 'warn' | 'neutral'> = { yes: 'good', maybe: 'warn', no: 'neutral' }
 

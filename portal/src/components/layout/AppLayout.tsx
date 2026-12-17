@@ -146,7 +146,9 @@ export function AppLayout() {
 
   const name = me?.display_name ?? 'Your account'
   const crumbs = breadcrumbs(location.pathname, galleryOpen)
-  const quota = usage.data?.organizations[0]?.quota_bytes
+  const activeUsage = usage.data?.organizations.find((o) => o.org_id === active?.org_id) ?? usage.data?.organizations[0]
+  const quota = activeUsage?.quota_bytes ?? usage.data?.organizations[0]?.quota_bytes
+  const sideBarTotal = quota ?? (activeUsage ? activeUsage.original_bytes + activeUsage.preview_bytes + activeUsage.thumbnail_bytes + activeUsage.export_bytes : 0)
   const renderNav = () =>
     NAV.map((section) => {
       const items = section.items.filter((i) => !i.needs || can(i.needs))
@@ -200,124 +202,152 @@ export function AppLayout() {
       <a href="#main" className="sr-only-focusable fixed left-3 top-3 z-50 rounded bg-ink px-3 py-2 text-white">
         Skip to content
       </a>
-      <aside className="shell-sidebar" aria-label="Workspace sidebar" id="shell-sidebar">
-        <div className="shell-brand-row">
-          <Link to="/app" className="workspace-brand" aria-label={`${APP_NAME} home`}>
-            <Logo />
-            <span className="shell-nav-label">{APP_NAME}</span>
-          </Link>
-          <button type="button" className="icon-button shell-close" aria-label="Close navigation" onClick={() => setOpen(false)}>
-            <Icon name="close" />
+      <header className="shell-header">
+        <div className="shell-header-left">
+          <button
+            type="button"
+            className="icon-button shell-menu-button"
+            aria-label="Open navigation"
+            aria-expanded={open}
+            aria-controls="shell-sidebar"
+            onClick={() => setOpen(true)}
+          >
+            <Icon name="menu" />
           </button>
+          <Link to="/app" className="workspace-brand shell-header-brand" aria-label={`${APP_NAME} home`}>
+            <Logo />
+            <span>{APP_NAME}</span>
+          </Link>
+          <span className="shell-header-divider" aria-hidden="true" />
+          <nav aria-label="Breadcrumb" className="shell-crumbs">
+            <ol>
+              {crumbs.map((c, i) => (
+                <li key={c.label + i}>
+                  {c.to ? <Link to={c.to}>{c.label}</Link> : <span aria-current="page">{c.label}</span>}
+                </li>
+              ))}
+            </ol>
+          </nav>
         </div>
-        <WorkspaceSwitcher memberships={memberships} active={active} collapsed={collapsed && !open} />
-        <nav aria-label="Main" className="shell-nav">
-          {renderNav()}
-        </nav>
-        <div className="sidebar-bottom">
-          {can('storage.view') && (
-            <Link to="/app/storage" className="sidebar-storage" title={collapsed ? 'Storage' : undefined}>
-              <Icon name="storage" />
-              <span className="shell-nav-label">
-                <small>Storage used{quota ? ` of ${formatBytes(quota)}` : ''}</small>
-                <strong>
-                  {usage.data ? formatBytes(usage.data.total_bytes) : usage.error ? 'Unavailable' : 'Loading…'}
-                </strong>
-              </span>
-            </Link>
-          )}
-          <a href={SITE_URL} className="sidebar-site">
-            <span className="shell-nav-label">Visit website ↗</span>
-          </a>
+        <div className="shell-header-right">
+          <NotificationBell />
+          <Menu
+            label={`Account menu for ${name}`}
+            align="end"
+            className="account-menu"
+            triggerClassName="account-trigger"
+            panelClassName="account-popover"
+            trigger={
+              <>
+                <span className="profile-avatar">{initials(name)}</span>
+                <span className="profile-label">
+                  <strong>{name}</strong>
+                  <small>{active?.role_label ?? 'My account'}</small>
+                </span>
+                <Icon name="chevron" />
+              </>
+            }
+          >
+            {({ close }) => (
+              <>
+                <div className="account-popover-heading">
+                  <strong>{name}</strong>
+                  <span>{me?.email}</span>
+                </div>
+                <Link to="/app/settings" className="menu-item" onClick={close}>
+                  <Icon name="user" />
+                  Profile & settings
+                </Link>
+                <Link to="/app/help" className="menu-item" onClick={close}>
+                  <Icon name="help" />
+                  Help & Support
+                </Link>
+                <Button variant="ghost" onClick={() => logout.mutate()} loading={logout.isPending}>
+                  <Icon name="logout" />
+                  Sign out
+                </Button>
+                {logout.error && (
+                  <p role="alert" className="px-3 text-sm text-rose-700">
+                    {logout.error.message}
+                  </p>
+                )}
+              </>
+            )}
+          </Menu>
         </div>
-      </aside>
-      {open && <div className="shell-scrim" onClick={() => setOpen(false)} aria-hidden="true" />}
-      <div className="shell-body">
-        <header className="shell-header">
-          <div className="shell-header-left">
-            <button
-              type="button"
-              className="icon-button shell-menu-button"
-              aria-label="Open navigation"
-              aria-expanded={open}
-              aria-controls="shell-sidebar"
-              onClick={() => setOpen(true)}
-            >
-              <Icon name="menu" />
-            </button>
-            <button
-              type="button"
-              className="icon-button shell-collapse-button"
-              aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-              aria-pressed={collapsed}
-              onClick={toggleCollapsed}
-            >
-              <Icon name="panel" />
-            </button>
-            <nav aria-label="Breadcrumb" className="shell-crumbs">
-              <ol>
-                {crumbs.map((c, i) => (
-                  <li key={c.label + i}>
-                    {c.to ? <Link to={c.to}>{c.label}</Link> : <span aria-current="page">{c.label}</span>}
-                  </li>
-                ))}
-              </ol>
+      </header>
+      <div className="shell-frame">
+        <aside className="shell-sidebar" aria-label="Workspace sidebar" id="shell-sidebar">
+          <button
+            type="button"
+            className="shell-edge-toggle"
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-pressed={collapsed}
+            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            onClick={toggleCollapsed}
+          >
+            <Icon name="chevronLeft" className={cn('transition-transform duration-150', collapsed && 'rotate-180')} />
+          </button>
+          <div className="shell-sidebar-inner">
+            <div className="shell-brand-row">
+              <Link to="/app" className="workspace-brand" aria-label={`${APP_NAME} home`}>
+                <Logo />
+                <span>{APP_NAME}</span>
+              </Link>
+              <button type="button" className="icon-button shell-close" aria-label="Close navigation" onClick={() => setOpen(false)}>
+                <Icon name="close" />
+              </button>
+            </div>
+            <WorkspaceSwitcher memberships={memberships} active={active} collapsed={collapsed && !open} />
+            <nav aria-label="Main" className="shell-nav">
+              {renderNav()}
             </nav>
-          </div>
-          <div className="shell-header-right">
-            <NotificationBell />
-            <Menu
-              label={`Account menu for ${name}`}
-              align="end"
-              className="account-menu"
-              triggerClassName="account-trigger"
-              panelClassName="account-popover"
-              trigger={
-                <>
-                  <span className="profile-avatar">{initials(name)}</span>
-                  <span className="profile-label">
-                    <strong>{name}</strong>
-                    <small>{active?.role_label ?? 'My account'}</small>
+            <div className="sidebar-bottom">
+              {can('storage.view') && (
+                <Link to="/app/storage" className="sidebar-storage" title={collapsed ? 'Storage' : undefined}>
+                  <Icon name="storage" />
+                  <span className="shell-nav-label">
+                    <small>Storage used{quota ? ` of ${formatBytes(quota)}` : ''}</small>
+                    <strong>
+                      {usage.data ? formatBytes(usage.data.total_bytes) : usage.error ? 'Unavailable' : 'Loading…'}
+                    </strong>
+                    {activeUsage && sideBarTotal > 0 && (
+                      <span className="mt-2 flex h-1.5 w-full overflow-hidden rounded-full bg-[#e4e9f2]" aria-hidden="true">
+                        {[
+                          [activeUsage.original_bytes, '#263ee8'],
+                          [activeUsage.preview_bytes, '#06b6d4'],
+                          [activeUsage.thumbnail_bytes, '#f59e0b'],
+                          [activeUsage.export_bytes, '#8b5cf6'],
+                        ].map(([bytes, color], idx) =>
+                          Number(bytes) > 0 ? (
+                            <span
+                              key={idx}
+                              style={{ width: `${Math.min(100, (Number(bytes) / sideBarTotal) * 100)}%`, backgroundColor: String(color) }}
+                              className="h-full min-w-[2px]"
+                            />
+                          ) : null,
+                        )}
+                      </span>
+                    )}
                   </span>
-                  <Icon name="chevron" />
-                </>
-              }
-            >
-              {({ close }) => (
-                <>
-                  <div className="account-popover-heading">
-                    <strong>{name}</strong>
-                    <span>{me?.email}</span>
-                  </div>
-                  <Link to="/app/settings" className="menu-item" onClick={close}>
-                    <Icon name="user" />
-                    Profile & settings
-                  </Link>
-                  <Link to="/app/help" className="menu-item" onClick={close}>
-                    <Icon name="help" />
-                    Help & Support
-                  </Link>
-                  <Button variant="ghost" onClick={() => logout.mutate()} loading={logout.isPending}>
-                    <Icon name="logout" />
-                    Sign out
-                  </Button>
-                  {logout.error && (
-                    <p role="alert" className="px-3 text-sm text-rose-700">
-                      {logout.error.message}
-                    </p>
-                  )}
-                </>
+                </Link>
               )}
-            </Menu>
+              <a href={SITE_URL} className="sidebar-site">
+                <span className="shell-nav-label">Visit website ↗</span>
+              </a>
+            </div>
           </div>
-        </header>
-        <main id="main" className="workspace-main">
-          <Outlet />
-        </main>
-        <footer className="workspace-footer">
-          <span>{APP_NAME} workspace</span>
-          <span>Made for the moments you capture.</span>
-        </footer>
+        </aside>
+        {open && <div className="shell-scrim" onClick={() => setOpen(false)} aria-hidden="true" />}
+        <div className="shell-body">
+          <main id="main" className="workspace-main">
+            <Outlet />
+          </main>
+          <footer className="workspace-footer">
+            <span>{APP_NAME} workspace</span>
+            <span>Made for the moments you capture.</span>
+          </footer>
+        </div>
       </div>
     </div>
   )

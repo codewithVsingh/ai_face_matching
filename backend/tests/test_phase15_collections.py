@@ -311,7 +311,9 @@ def test_the_links_list_and_a_replacement_keep_the_collection(client, make_clien
     listed = {g["id"]: g for g in client.get(f"/api/events/{world.eid}/grants").json()}
     assert listed[world.links["priv"]["id"]]["collection_id"] == world.priv["id"]
     assert listed[world.links["wide"]["id"]]["collection_id"] is None
-    r = client.post(f"/api/grants/{world.links['priv']['id']}/replace")
+    r = client.post(
+        f"/api/grants/{world.links['priv']['id']}/replace", json={"confirm_text": "REPLACE"}
+    )
     assert r.status_code == 201 and r.json()["collection_id"] == world.priv["id"]
     new = _guest(make_client, r.json())
     assert _seen(new) == world.expected["priv"]
@@ -502,7 +504,14 @@ def test_photo_drive_adds_removes_and_filters_by_collection(client, owner, proce
 def test_collaborators_build_public_collections_but_never_decide_who_sees_a_photo(
     make_client, process
 ):
-    owner, org, m = team_of(make_client, ("collaborator", "photographer"))
+    owner, org, m = team_of(
+        make_client,
+        ("collaborator", "photographer"),
+        permissions_by_role={
+            "collaborator": ["albums.write", "assets.write"],
+            "photographer": ["albums.write", "assets.visibility"],
+        },
+    )
     collab, info = m["collaborator"]
     photog, _ = m["photographer"]
     e = new_event(owner, "Assigned")
@@ -560,7 +569,11 @@ def test_collaborators_build_public_collections_but_never_decide_who_sees_a_phot
 
 
 def test_taking_a_tag_off_that_keeps_a_photo_private_is_for_writers_only(make_client, process):
-    owner, org, m = team_of(make_client, ("collaborator",))
+    owner, org, m = team_of(
+        make_client,
+        ("collaborator",),
+        permissions_by_role={"collaborator": ["assets.write"]},
+    )
     collab, info = m["collaborator"]
     eid = new_event(owner, "Tags")["id"]
     ids = [add_photo(owner, eid, [i]) for i in range(2)]

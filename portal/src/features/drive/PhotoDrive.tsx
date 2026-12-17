@@ -2,10 +2,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import type { DragEvent } from 'react'
 import { useOutletContext, useSearchParams } from 'react-router'
-import { albums as albumsApi, assets as assetsApi, drive as driveApi, highlights as highlightsApi } from '../../api/photographer'
+import { albums as albumsApi, assets as assetsApi, drive as driveApi, events as eventsApi, highlights as highlightsApi } from '../../api/photographer'
 import type { AssetFilter } from '../../api/photographer'
-import type { Asset, BulkAction, BulkResult, EventItem } from '../../api/types'
-import { Alert, Button, ConfirmDialog, EmptyState, ErrorState, Icon, PageSpinner, PromptDialog, useToast } from '../../components/ui'
+import type { Asset, BulkAction, BulkResult, DriveSummary, EventItem } from '../../api/types'
+import { Alert, Button, ConfirmDialog, EmptyState, ErrorState, Icon, Menu, PageSpinner, PromptDialog, useToast } from '../../components/ui'
 import { can } from '../../lib/events'
 import { cn } from '../../lib/format'
 import { MoveDialog } from '../../pages/app/MoveDialog'
@@ -81,9 +81,12 @@ function DriveInner({ event }: { event: EventItem }) {
   const sort = useMemo(() => stateToSort(state), [state])
   const viewKey = filterKey({ ...filter, ...sort })
 
+  const canUpload = can(event, 'assets.upload')
   const canEdit = can(event, 'assets.write')
   const canAlbums = can(event, 'albums.write')
-  const writer = can(event, 'settings.manage') // the trash belongs to workspace writers
+  const canVisibility = can(event, 'assets.visibility')
+  const canTrash = can(event, 'assets.trash')
+  const canRescan = can(event, 'ai.rescan')
   const archived = event.state !== 'active'
 
   // ---- data ----
@@ -167,6 +170,45 @@ function DriveInner({ event }: { event: EventItem }) {
   })
   const run = (action: BulkAction, ids?: string[]) => bulk.mutate({ action, ids })
 
+  const toggleFavorite = useMutation({
+    mutationFn: (a: Asset) => driveApi.bulk(event.id, { action: a.favorite ? 'unfavorite' : 'favorite', ids: [a.id] }),
+    onMutate: async (a) => {
+      await qc.cancelQueries({ queryKey: ['assets', event.id] })
+      await qc.cancelQueries({ queryKey: ['drive-summary', event.id] })
+      const prevAssets = qc.getQueriesData<{ pages: { items: Asset[]; total: number }[]; pageParams: unknown[] }>({ queryKey: ['assets', event.id] })
+      const prevSummary = qc.getQueryData<DriveSummary>(['drive-summary', event.id])
+      const nextFav = !a.favorite
+      for (const [key, data] of prevAssets) {
+        if (!data?.pages) continue
+        qc.setQueryData(key, {
+          ...data,
+          pages: data.pages.map((p) => ({
+            ...p,
+            items: p.items.map((it) => (it.id === a.id ? { ...it, favorite: nextFav } : it)),
+          })),
+        })
+      }
+      if (prevSummary) {
+        qc.setQueryData<DriveSummary>(['drive-summary', event.id], {
+          ...prevSummary,
+          favorites: Math.max(0, prevSummary.favorites + (nextFav ? 1 : -1)),
+        })
+      }
+      return { prevAssets, prevSummary }
+    },
+    onError: (e, _a, ctx) => {
+      if (ctx) {
+        for (const [key, data] of ctx.prevAssets) qc.setQueryData(key, data)
+        if (ctx.prevSummary) qc.setQueryData(['drive-summary', event.id], ctx.prevSummary)
+      }
+      toast.show(e.message, 'error')
+    },
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ['assets', event.id] })
+      void qc.invalidateQueries({ queryKey: ['drive-summary', event.id] })
+    },
+  })
+
   // face matching is a biometric setting: never applied to "everything matching", only to photos picked by hand
   const perPhoto = useMutation({
     mutationFn: async ({ ids, body, verb }: { ids: string[]; body: Parameters<typeof assetsApi.patch>[1]; verb: string }) => {
@@ -244,6 +286,7 @@ function DriveInner({ event }: { event: EventItem }) {
   }
   const clearCover = (c: Collection) => collection.mutate(() => (c.kind === 'album' ? albumsApi.setCover(c.album.id, null) : albumsApi.patchFolder(c.folder.id, { cover_asset_id: null })))
   const canCover = canAlbums && !!(state.album || state.folder)
+  const canEventCover = canEdit && can(event, 'event.edit')
   const coverLabel = state.folder ? 'Set as folder cover' : 'Set as album cover'
   const setCover = (a: Asset) => {
     collection.mutate(async () => {
@@ -252,6 +295,17 @@ function DriveInner({ event }: { event: EventItem }) {
     })
     toast.show('Cover updated.', 'success')
   }
+  const eventCover = useMutation({
+    mutationFn: (a: Asset) => eventsApi.patch(event.id, { cover_asset_id: a.id }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['event', event.id] })
+      qc.invalidateQueries({ queryKey: ['events'] })
+      qc.invalidateQueries({ queryKey: ['dashboard'] })
+      qc.invalidateQueries({ queryKey: ['design', event.id] })
+      toast.show('Event cover updated.', 'success')
+    },
+    onError: (e) => toast.show(e.message, 'error'),
+  })
 
   // ---- uploading ----
   const [destOverride, setDestOverride] = useState<Dest | null>(null)
@@ -276,14 +330,14 @@ function DriveInner({ event }: { event: EventItem }) {
   }
   const addFiles = (list: FileList | File[]) => {
     const files = Array.from(list)
-    if (files.length && !archived && canEdit) noteFor(uploads.addFiles(files, { albumId: dest.albumId, folderId: dest.folderId }, dest.label))
+    if (files.length && !archived && canUpload) noteFor(uploads.addFiles(files, { albumId: dest.albumId, folderId: dest.folderId }, dest.label))
   }
   const addFolder = async (list: FileList) => {
-    if (archived || !canEdit) return
+    if (archived || !canUpload) return
     noteFor(await uploads.addFolder(Array.from(list), { albumId: dest.albumId, folderId: dest.folderId }, dest.label, tree.data))
   }
   const onDragOver = (e: DragEvent) => {
-    if (e.dataTransfer.types.includes('Files') && canEdit && !archived) {
+    if (e.dataTransfer.types.includes('Files') && canUpload && !archived) {
       e.preventDefault()
       setDragging(true)
     }
@@ -301,7 +355,7 @@ function DriveInner({ event }: { event: EventItem }) {
   const actOn = (a: Asset) => (picked.has(a.id) && !allMatching ? [...picked] : [a.id])
   const known = summary.data?.tags.map((t) => t.name) ?? []
   const suggestions = useQuery({ queryKey: ['tag-suggestions', event.id], queryFn: () => driveApi.tagSuggestions(event.id), enabled: pending?.kind === 'tags' })
-  const originalHref = can(event, 'exports') && canEdit ? (a: Asset) => `/api/assets/${a.id}/original` : undefined
+  const originalHref = can(event, 'exports') ? (a: Asset) => `/api/assets/${a.id}/original` : undefined
   const singleTags = pending?.kind === 'tags' && pending.ids?.length === 1 ? (byId.get(pending.ids[0])?.tags ?? []) : []
   const pendingCount = pending?.ids ? pending.ids.length : n
 
@@ -309,18 +363,29 @@ function DriveInner({ event }: { event: EventItem }) {
     const ids = actOn(a)
     const many = ids.length > 1
     const base: MenuEntry[] = [{ label: 'Open', onSelect: () => setViewer(viewable.findIndex((v) => v.id === a.id)), disabled: a.status !== 'ready' }]
-    if (!canEdit) return base
+    if (!canEdit && !canVisibility && !canTrash) return base
     return [
       ...base,
-      { label: a.favorite ? 'Remove from favorites' : 'Add to favorites', onSelect: () => run(a.favorite ? 'unfavorite' : 'favorite', ids) },
-      ...(a.hidden && !writer ? [] : [{ label: a.hidden ? 'Show to guests' : 'Hide from guests', onSelect: () => run(a.hidden ? 'unhide' : 'hide', ids) }]),
-      ...(writer && a.status === 'ready' ? [{ label: a.highlighted ? 'Remove from highlights' : many ? `Add ${ids.length} photos to highlights` : 'Add to highlights', onSelect: () => (a.highlighted ? removeHighlight.mutate(ids) : addHighlights.mutate(ids)) }] : []),
-      { label: many ? `Move ${ids.length} photos…` : 'Move…', onSelect: () => setPending({ kind: 'move', ids }) },
-      { label: 'Tags…', onSelect: () => setPending({ kind: 'tags', ids }) },
-      { label: 'Collection…', onSelect: () => setPending({ kind: 'collect', ids }) },
+      ...(canEdit
+        ? [
+            { label: a.favorite ? 'Remove from favorites' : 'Add to favorites', onSelect: () => run(a.favorite ? 'unfavorite' : 'favorite', ids) },
+            ...(a.hidden && !canVisibility ? [] : [{ label: a.hidden ? 'Show to guests' : 'Hide from guests', onSelect: () => run(a.hidden ? 'unhide' : 'hide', ids) }]),
+          ]
+        : canVisibility && a.hidden
+          ? [{ label: 'Show to guests', onSelect: () => run('unhide', ids) }]
+          : []),
+      ...(canVisibility && a.status === 'ready' ? [{ label: a.highlighted ? 'Remove from highlights' : many ? `Add ${ids.length} photos to highlights` : 'Add to highlights', onSelect: () => (a.highlighted ? removeHighlight.mutate(ids) : addHighlights.mutate(ids)) }] : []),
+      ...(canEdit
+        ? [
+            { label: many ? `Move ${ids.length} photos…` : 'Move…', onSelect: () => setPending({ kind: 'move', ids }) },
+            { label: 'Tags…', onSelect: () => setPending({ kind: 'tags', ids }) },
+            { label: 'Collection…', onSelect: () => setPending({ kind: 'collect', ids }) },
+          ]
+        : []),
       ...(canCover && a.status === 'ready' ? [{ label: coverLabel, onSelect: () => setCover(a) }] : []),
+      ...(canEventCover && a.status === 'ready' ? [{ label: 'Set as event cover', onSelect: () => eventCover.mutate(a) }] : []),
       { label: 'Select', onSelect: () => toggle(a.id, items.indexOf(a), false) },
-      ...(writer ? [{ label: many ? `Move ${ids.length} photos to trash…` : 'Move to trash…', onSelect: () => setPending({ kind: 'trash', ids }), danger: true, separatorBefore: true }] : []),
+      ...(canTrash ? [{ label: many ? `Move ${ids.length} photos to trash…` : 'Move to trash…', onSelect: () => setPending({ kind: 'trash', ids }), danger: true, separatorBefore: true }] : []),
     ]
   }
 
@@ -336,9 +401,11 @@ function DriveInner({ event }: { event: EventItem }) {
     selected: isSelected(a.id),
     selecting,
     showFaces: event.face_search_enabled,
+    canFavorite: canEdit,
     dragIds: () => (picked.has(a.id) ? [...picked] : [a.id]),
     onOpen: () => setViewer(viewable.findIndex((v) => v.id === a.id)),
     onToggle: (shift: boolean) => toggle(a.id, i, shift),
+    onFavorite: () => toggleFavorite.mutate(a),
     onContext: (e: { clientX: number; clientY: number; preventDefault: () => void }) => {
       e.preventDefault()
       setMenu({ x: e.clientX, y: e.clientY, asset: a })
@@ -359,7 +426,7 @@ function DriveInner({ event }: { event: EventItem }) {
           if (e.target.files) addFiles(e.target.files)
           e.target.value = ''
         }}
-        disabled={archived || !canEdit}
+        disabled={archived || !canUpload}
       />
       <input
         ref={(el) => {
@@ -375,11 +442,18 @@ function DriveInner({ event }: { event: EventItem }) {
           if (e.target.files) void addFolder(e.target.files)
           e.target.value = ''
         }}
-        disabled={archived || !canEdit}
+        disabled={archived || !canUpload}
       />
 
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <Breadcrumbs crumbs={crumbs} onGo={(c) => (c.album || c.folder ? goTo(c.album ?? '', c.folder ?? '') : goLibrary(c.library ?? 'all'))} />
+      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+          <Breadcrumbs crumbs={crumbs} onGo={(c) => (c.album || c.folder ? goTo(c.album ?? '', c.folder ?? '') : goLibrary(c.library ?? 'all'))} />
+          <span className="rounded-full bg-ink/5 px-2.5 py-0.5 text-xs font-medium tabular-nums text-muted" role="status" aria-live="polite">
+            {total} photo{total === 1 ? '' : 's'}
+            {proc && proc.processing > 0 && ` · ${proc.processing} preparing`}
+            {proc && proc.failed + proc.quarantined > 0 && ` · ${proc.failed + proc.quarantined} issues`}
+          </span>
+        </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="secondary" size="sm" className="xl:hidden" onClick={() => setSidebarOpen((v) => !v)} aria-expanded={sidebarOpen}>
             Library
@@ -389,7 +463,7 @@ function DriveInner({ event }: { event: EventItem }) {
               Download…
             </Button>
           )}
-          {canEdit && (
+          {canUpload && (
             <>
               <Button variant="secondary" size="sm" onClick={() => folderInput.current?.click()} disabled={archived}>
                 Upload folder
@@ -401,24 +475,26 @@ function DriveInner({ event }: { event: EventItem }) {
           )}
         </div>
       </div>
-      {canEdit && !archived && (
-        <p className="mb-3 text-xs text-muted" role="status">
-          Photos go to <strong className="text-ink">{dest.label}</strong>
-          {destOverride ? ' (chosen)' : ' (where you are)'} ·{' '}
-          <button type="button" className="text-brand-700 underline" onClick={() => setPicking(true)}>
-            Change
-          </button>
-          {destOverride && (
-            <>
-              {' · '}
-              <button type="button" className="text-brand-700 underline" onClick={() => setDestOverride(null)}>
-                Follow where I am
-              </button>
-            </>
-          )}
-          {note && <span> · {note}</span>}
-          {' · '}JPEG, PNG or WebP up to 100 MB. HEIC and camera RAW are not supported yet; export them as JPEG.
-        </p>
+      {canUpload && !archived && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface px-3 py-1.5 text-xs text-muted" role="status">
+          <span>
+            Upload to <strong className="text-ink">{dest.label}</strong>
+            {destOverride ? ' (chosen)' : ''} ·{' '}
+            <button type="button" className="font-medium text-brand-700 underline underline-offset-2 hover:text-brand-600" onClick={() => setPicking(true)}>
+              Change
+            </button>
+            {destOverride && (
+              <>
+                {' · '}
+                <button type="button" className="font-medium text-brand-700 underline underline-offset-2 hover:text-brand-600" onClick={() => setDestOverride(null)}>
+                  Follow where I am
+                </button>
+              </>
+            )}
+            {note && <span> · {note}</span>}
+          </span>
+          <span className="text-[11px] text-muted/85">JPEG, PNG, WebP · max 100 MB</span>
+        </div>
       )}
       {archived && <p className="mb-3 text-sm text-muted">This event is archived. Restore it in Settings to add photos.</p>}
 
@@ -429,7 +505,7 @@ function DriveInner({ event }: { event: EventItem }) {
             summary={summary.data}
             state={state}
             canEdit={canAlbums}
-            trashHref={writer ? '../trash' : undefined}
+            trashHref={canTrash ? '../trash' : undefined}
             trashCount={summary.data?.trash}
             actions={{
               onLibrary: (l) => (goLibrary(l), setSidebarOpen(false)),
@@ -445,69 +521,130 @@ function DriveInner({ event }: { event: EventItem }) {
           />
         </div>
 
-        <div className="min-w-0">
+        <div className="min-w-0 space-y-3">
           <DriveToolbar state={state} summary={summary.data} collections={collections.data} onChange={update} onClearFilters={clearFilters} />
 
-          <p className="my-3 text-sm text-muted" role="status" aria-live="polite">
-            {total} photo{total === 1 ? '' : 's'}
-            {proc && proc.processing > 0 && ` · ${proc.processing} being prepared`}
-            {proc && proc.failed + proc.quarantined > 0 && ` · ${proc.failed + proc.quarantined} with problems`}
-          </p>
-
           {selecting && (
-            <div role="region" aria-label="Selected photos" className="sticky top-16 z-20 mb-4 rounded-xl border border-line-strong bg-surface px-4 py-3 shadow-md">
-              <div className="flex flex-wrap items-center gap-2">
-                <p className="mr-auto text-sm font-medium">
-                  {n} selected
-                  <span className="ml-2 font-normal text-muted">Applies to {scopeText}.</span>
+            <div role="region" aria-label="Selected photos" className="drive-bulk-bar sticky top-[calc(var(--header-h,60px)+8px)] z-20 rounded-xl border border-line-strong bg-surface/95 px-3 py-2 shadow-md backdrop-blur-md">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <p className="mr-auto flex items-center gap-2 pr-2 text-sm font-medium">
+                  <span className="rounded-full bg-brand-50 px-2.5 py-0.5 text-xs font-semibold text-brand-700">{n} selected</span>
+                  {allMatching && <span className="text-xs font-normal text-muted">Applies to {scopeText}.</span>}
                 </p>
                 {canEdit && (
                   <>
-                    <Button size="sm" variant="secondary" onClick={() => run('favorite')}>
+                    <Button size="sm" variant="secondary" icon={<Icon name="heart" className="size-3.5" />} onClick={() => run('favorite')}>
                       Favorite
                     </Button>
-                    <Button size="sm" variant="secondary" onClick={() => run('hide')}>
-                      Hide from guests
-                    </Button>
-                    {writer && (
-                      <>
-                        <Button size="sm" variant="secondary" onClick={() => run('unhide')}>
-                          Show to guests
-                        </Button>
-                        <Button size="sm" variant="secondary" loading={addHighlights.isPending} onClick={() => addHighlights.mutate(allMatching ? [] : [...picked])} disabled={allMatching}>
-                          Add to highlights
-                        </Button>
-                      </>
-                    )}
-                    <Button size="sm" variant="secondary" onClick={() => setPending({ kind: 'move' })}>
+                    <Button size="sm" variant="secondary" icon={<Icon name="folder" className="size-3.5" />} onClick={() => setPending({ kind: 'move' })}>
                       Move…
                     </Button>
-                    <Button size="sm" variant="secondary" onClick={() => setPending({ kind: 'tags' })}>
+                    <Button size="sm" variant="secondary" icon={<Icon name="tag" className="size-3.5" />} onClick={() => setPending({ kind: 'tags' })}>
                       Tags…
                     </Button>
-                    <Button size="sm" variant="secondary" onClick={() => setPending({ kind: 'collect' })}>
+                    <Button size="sm" variant="secondary" icon={<Icon name="panel" className="size-3.5" />} onClick={() => setPending({ kind: 'collect' })}>
                       Collection…
                     </Button>
-                    {state.library === 'failed' && !allMatching && (
-                      <Button size="sm" variant="secondary" loading={retryAll.isPending} onClick={() => retryAll.mutate([...picked])}>
-                        Retry processing
-                      </Button>
-                    )}
-                    {event.face_search_enabled && !allMatching && (
-                      <>
-                        <Button size="sm" variant="secondary" onClick={() => perPhoto.mutate({ ids: [...picked], body: { faces_excluded: true }, verb: 'Stopped face matching for' })}>
-                          Don’t match faces
-                        </Button>
-                        <Button size="sm" variant="secondary" onClick={() => perPhoto.mutate({ ids: [...picked], body: { faces_excluded: false }, verb: 'Re-enabled face matching for' })}>
-                          Match faces again
-                        </Button>
-                      </>
-                    )}
+                    <Menu
+                      label="More photo actions"
+                      align="end"
+                      triggerClassName="drive-bulk-trigger inline-flex items-center border border-line-strong bg-surface font-medium text-ink hover:bg-paper"
+                      panelClassName="w-56 p-1.5"
+                      trigger={
+                        <>
+                          <Icon name="more" className="size-3.5" />
+                          <span>More</span>
+                        </>
+                      }
+                    >
+                      {({ close }) => (
+                        <>
+                          {canVisibility && (
+                            <button
+                              type="button"
+                              className="menu-item"
+                              disabled={allMatching || addHighlights.isPending}
+                              onClick={() => {
+                                close()
+                                addHighlights.mutate(allMatching ? [] : [...picked])
+                              }}
+                            >
+                              <Icon name="star" />
+                              Add to highlights
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="menu-item"
+                            onClick={() => {
+                              close()
+                              run('hide')
+                            }}
+                          >
+                            <Icon name="eyeoff" />
+                            Hide from guests
+                          </button>
+                          {canVisibility && (
+                            <button
+                              type="button"
+                              className="menu-item"
+                              onClick={() => {
+                                close()
+                                run('unhide')
+                              }}
+                            >
+                              <Icon name="eye" />
+                              Show to guests
+                            </button>
+                          )}
+                          {canUpload && state.library === 'failed' && !allMatching && (
+                            <button
+                              type="button"
+                              className="menu-item"
+                              disabled={retryAll.isPending}
+                              onClick={() => {
+                                close()
+                                retryAll.mutate([...picked])
+                              }}
+                            >
+                              <Icon name="restore" />
+                              Retry processing
+                            </button>
+                          )}
+                          {canRescan && event.face_search_enabled && !allMatching && (
+                            <>
+                              <button
+                                type="button"
+                                className="menu-item"
+                                onClick={() => {
+                                  close()
+                                  perPhoto.mutate({ ids: [...picked], body: { faces_excluded: true }, verb: 'Stopped face matching for' })
+                                }}
+                              >
+                                <Icon name="eyeoff" />
+                                Don’t match faces
+                              </button>
+                              <button
+                                type="button"
+                                className="menu-item"
+                                onClick={() => {
+                                  close()
+                                  perPhoto.mutate({ ids: [...picked], body: { faces_excluded: false }, verb: 'Re-enabled face matching for' })
+                                }}
+                              >
+                                <Icon name="user" />
+                                Match faces again
+                              </button>
+                            </>
+                          )}
+                        </>
+                      )}
+                    </Menu>
                   </>
                 )}
-                {writer && (
-                  <Button size="sm" variant="danger" onClick={() => setPending({ kind: 'trash' })}>
-                    Move to trash…
+                {canTrash && (
+                  <Button size="sm" variant="danger" aria-label="Move to trash…" title="Move to trash…" icon={<Icon name="trash" className="size-3.5" />} onClick={() => setPending({ kind: 'trash' })}>
+                    Trash
                   </Button>
                 )}
                 <Button size="sm" variant="ghost" onClick={clearSel}>
@@ -561,7 +698,7 @@ function DriveInner({ event }: { event: EventItem }) {
                   </button>
                 </>
               ) : (
-                emptyText(state.library, !!(state.album || state.folder), canEdit)
+                emptyText(state.library, !!(state.album || state.folder), canUpload)
               )}
             </EmptyState>
           )}
@@ -595,11 +732,12 @@ function DriveInner({ event }: { event: EventItem }) {
         canEdit={canEdit}
         actions={{
           onFavorite: (a) => run(a.favorite ? 'unfavorite' : 'favorite', [a.id]),
-          onHide: (a) => (a.hidden && !writer ? toast.show('Only the photographer can show a hidden photo to guests.', 'error') : run(a.hidden ? 'unhide' : 'hide', [a.id])),
+          onHide: (a) => (a.hidden && !canVisibility ? toast.show('You need photo visibility permission to show hidden photos to guests.', 'error') : run(a.hidden ? 'unhide' : 'hide', [a.id])),
           onMove: (a) => setPending({ kind: 'move', ids: [a.id] }),
           onTags: (a) => setPending({ kind: 'tags', ids: [a.id] }),
-          onTrash: writer ? (a) => setPending({ kind: 'trash', ids: [a.id] }) : undefined,
+          onTrash: canTrash ? (a) => setPending({ kind: 'trash', ids: [a.id] }) : undefined,
           onSetCover: canCover ? setCover : undefined,
+          onSetEventCover: canEventCover ? (a) => eventCover.mutate(a) : undefined,
           coverLabel,
           originalHref,
         }}
@@ -633,7 +771,7 @@ function DriveInner({ event }: { event: EventItem }) {
         open={pending?.kind === 'collect'}
         count={pendingCount}
         // a private collection decides who sees a photo: only workspace writers may change it (the server enforces this too)
-        collections={(collections.data ?? []).filter((c) => writer || !c.private)}
+        collections={(collections.data ?? []).filter((c) => canVisibility || !c.private)}
         busy={bulk.isPending}
         error={bulk.error?.message}
         onClose={() => setPending(null)}
@@ -714,7 +852,7 @@ function emptyText(lib: Library, inCollection: boolean, canEdit: boolean) {
     case 'all':
       return canEdit ? 'Drop your event photos anywhere on this page, or use Upload photos. Guests only see them once you share a link.' : 'No photos have been added to this event yet.'
     case 'favorites':
-      return 'Star a photo in the viewer, or select photos and choose Favorite.'
+      return 'Click the heart icon on any photo, or select photos and choose Favorite.'
     case 'failed':
       return 'Photos that cannot be prepared appear here with the reason, so you can retry them.'
     case 'hidden':

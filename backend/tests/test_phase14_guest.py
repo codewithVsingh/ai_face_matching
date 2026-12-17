@@ -446,14 +446,17 @@ def test_revoking_or_replacing_the_link_deletes_the_sign_ups(
     client, owner, make_client, process, mailbox, db
 ):
     ev, ids, g, guest, sub_id = _confirmed(client, make_client, process, mailbox, db)
-    assert client.delete(f"/api/grants/{g['id']}").status_code == 204
+    assert client.post(f"/api/grants/{g['id']}/revoke", json={"confirm_text": "REVOKE"}).status_code == 204
     assert _count(db, "guest_subscription") == 0
     g2 = create_grant(client, ev["id"])
     gg = make_client()
     enter(gg, g2)
     _subscribe(gg, "other@example.com")
     assert _count(db, "guest_subscription") == 1
-    assert client.post(f"/api/grants/{g2['id']}/replace", json=None).status_code == 201
+    assert (
+        client.post(f"/api/grants/{g2['id']}/replace", json={"confirm_text": "REPLACE"}).status_code
+        == 201
+    )
     assert _count(db, "guest_subscription") == 0
 
 
@@ -539,7 +542,7 @@ def test_a_pending_or_unsubscribed_address_has_no_return_link(
 
 def test_a_revoked_link_stops_the_return_link_too(client, owner, make_client, process, mailbox, db):
     ev, ids, g, guest, sub_id = _confirmed(client, make_client, process, mailbox, db)
-    client.delete(f"/api/grants/{g['id']}")
+    client.post(f"/api/grants/{g['id']}/revoke", json={"confirm_text": "REVOKE"})
     assert _return(make_client(), sub_id).status_code == 404
 
 
@@ -564,3 +567,10 @@ def test_the_mail_link_pages_are_rate_limited_per_address_of_the_caller(
     c = make_client()
     codes = [c.post(path, json={"token": "x" * 40}).status_code for _ in range(5)]
     assert codes[-1] == 429
+
+
+def test_a_return_link_does_not_ask_for_a_code_again(client, owner, make_client, process, mailbox, db):
+    ev, ids, g, guest, sub_id = _confirmed(client, make_client, process, mailbox, db)
+    assert client.patch(f"/api/grants/{g['id']}", json={"require_otp": True}).status_code == 200
+    assert enter(make_client(), g).status_code == 401  # the ordinary link now asks
+    assert _return(make_client(), sub_id).status_code == 200  # the address was proven by this mail

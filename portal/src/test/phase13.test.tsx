@@ -164,7 +164,10 @@ describe('QR Studio', () => {
       </Routes>,
     )
     await userEvent.click(await screen.findByRole('button', { name: 'Replace Family and make a QR code' }))
-    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Replace link' }))
+    const d = await screen.findByRole('dialog')
+    await userEvent.click(within(d).getByRole('checkbox', { name: /previously printed qr codes/i }))
+    await userEvent.type(within(d).getByRole('textbox', { name: /type replace to confirm/i }), 'REPLACE')
+    await userEvent.click(within(d).getByRole('button', { name: 'Replace link' }))
     await userEvent.click(await screen.findByRole('button', { name: /Design poster/ }))
     return m
   }
@@ -192,7 +195,7 @@ describe('QR Studio', () => {
     expect(screen.getByLabelText('Poster preview')).toBeInTheDocument()
   })
 
-  it('warns before replacing: the old link stops and its guests are signed out', async () => {
+  it('warns before replacing: printed QR warning, live guest impact, and verification lock', async () => {
     mockFetch({
       'GET /api/events/e1/grants': { body: [grant({ kind: 'password' })] },
       'GET /api/events/e1/albums': { body: [] },
@@ -207,9 +210,9 @@ describe('QR Studio', () => {
     )
     await userEvent.click(await screen.findByRole('button', { name: 'Replace Family and make a QR code' }))
     const d = await screen.findByRole('dialog')
-    expect(within(d).getByText(/shown only once/)).toBeInTheDocument()
-    expect(within(d).getByText(/same password/)).toBeInTheDocument()
-    expect(within(d).getByText(/stops working now/)).toBeInTheDocument()
+    expect(within(d).getByText(/printed this qr code/i)).toBeInTheDocument()
+    expect(within(d).getByText(/same password/i)).toBeInTheDocument()
+    expect(within(d).getByRole('button', { name: 'Replace link' })).toBeDisabled()
   })
 
   it('downloads the poster as PNG and as a print-size PDF, and keeps the story size PNG-only', async () => {
@@ -239,7 +242,10 @@ describe('QR Studio', () => {
       </Routes>,
     )
     await userEvent.click(await screen.findByRole('button', { name: 'Replace Family and make a QR code' }))
-    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Replace link' }))
+    const d = await screen.findByRole('dialog')
+    await userEvent.click(within(d).getByRole('checkbox', { name: /previously printed qr codes/i }))
+    await userEvent.type(within(d).getByRole('textbox', { name: /type replace to confirm/i }), 'REPLACE')
+    await userEvent.click(within(d).getByRole('button', { name: 'Replace link' }))
     await userEvent.click(await screen.findByRole('button', { name: /Design poster/ }))
     expect(screen.getByRole('textbox', { name: 'Headline' })).toHaveValue('Scan to find your photos')
     expect(screen.getByRole('textbox', { name: 'Line under it' })).toHaveValue('Open the gallery on your phone.') // no selfie promise when face search is off

@@ -40,7 +40,7 @@ export function RangeControls({ value, onChange, workspaceZone }: { value: Range
       )}
       <label className="text-sm">
         <span className="mb-1 block text-muted">Group by</span>
-        <select className="rounded-lg border border-line bg-surface px-2 py-1.5" value={value.grain ?? 'auto'} onChange={(e) => set({ grain: e.target.value === 'auto' ? null : (e.target.value as AnalyticsGrain) })}>
+        <select className="select-control rounded-lg border border-line-strong bg-surface py-1.5 pl-3 pr-9" value={value.grain ?? 'auto'} onChange={(e) => set({ grain: e.target.value === 'auto' ? null : (e.target.value as AnalyticsGrain) })}>
           <option value="auto">Automatic</option>
           {GRAINS.map((g) => (
             <option key={g.id} value={g.id} disabled={g.id === 'hour' && days > 31}>
@@ -52,7 +52,7 @@ export function RangeControls({ value, onChange, workspaceZone }: { value: Range
       </label>
       <label className="text-sm">
         <span className="mb-1 block text-muted">Time zone</span>
-        <select className="rounded-lg border border-line bg-surface px-2 py-1.5" value={value.tz ?? ''} onChange={(e) => set({ tz: e.target.value || null })}>
+        <select className="select-control rounded-lg border border-line-strong bg-surface py-1.5 pl-3 pr-9" value={value.tz ?? ''} onChange={(e) => set({ tz: e.target.value || null })}>
           <option value="">Workspace default{workspaceZone ? ` (${workspaceZone})` : ''}</option>
           <option value={deviceZone()}>This device ({deviceZone()})</option>
           <option value="UTC">UTC</option>

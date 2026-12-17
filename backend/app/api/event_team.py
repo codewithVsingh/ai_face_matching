@@ -12,12 +12,10 @@ from sqlalchemy import select
 
 from app import permissions, team
 from app.api.events import _check_assignee
-from app.deps import CurrentUser, DbSession, event_role, load_event
+from app.deps import CurrentUser, DbSession, event_has_perm, load_event
 from app.models import EventAssignment, Membership, User
 
 router = APIRouter(prefix="/api/events/{event_id}/team", tags=["event-team"])
-
-_MANAGE = permissions.CAPABILITIES["team.manage"]
 
 
 class TeamMember(BaseModel):
@@ -57,7 +55,7 @@ def _member(m: Membership, u: User, assigned: bool, you: uuid.UUID, show_email: 
 @router.get("", response_model=EventTeam)
 def get_team(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> EventTeam:
     event = load_event(db, user, event_id, need="event.view")
-    can_manage = event_role(db, user, event) in _MANAGE
+    can_manage = event_has_perm(db, user, event, "events.team")
     rows = db.execute(
         select(Membership, User)
         .join(User, User.id == Membership.user_id)
@@ -86,7 +84,7 @@ def get_team(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> EventTeam
 
 @router.post("", status_code=status.HTTP_201_CREATED)
 def assign(event_id: uuid.UUID, body: AssignIn, user: CurrentUser, db: DbSession) -> dict:
-    event = load_event(db, user, event_id, _MANAGE)
+    event = load_event(db, user, event_id, need="events.team")
     _check_assignee(db, event.org_id, body.user_id)
     created = team.event_assign(db, event, body.user_id, user.id)
     db.commit()
@@ -95,7 +93,7 @@ def assign(event_id: uuid.UUID, body: AssignIn, user: CurrentUser, db: DbSession
 
 @router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
 def unassign(event_id: uuid.UUID, user_id: uuid.UUID, user: CurrentUser, db: DbSession) -> None:
-    event = load_event(db, user, event_id, _MANAGE)
+    event = load_event(db, user, event_id, need="events.team")
     if not team.event_unassign(db, event, user_id, user.id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "That person is not assigned to this event.")
     db.commit()

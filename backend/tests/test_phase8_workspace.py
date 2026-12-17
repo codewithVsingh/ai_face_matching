@@ -11,6 +11,7 @@ import pytest
 from PIL import Image
 from sqlalchemy import text
 
+from app import permissions
 from app.config import get_settings
 from tests.conftest import PASSWORD, jpeg_bytes, new_event, register, upload
 
@@ -33,22 +34,32 @@ def org_of(c) -> str:
     return me(c)["memberships"][0]["org_id"]
 
 
-def team_of(make_client, roles=("admin", "photographer", "collaborator")):
+def team_of(
+    make_client,
+    roles=("admin", "photographer", "collaborator"),
+    *,
+    account_type="studio",
+    permissions_by_role: dict[str, list[str]] | None = None,
+):
     """An owner plus one member of each given role, all in the owner's workspace."""
     owner = make_client()
-    register(owner)
+    register(owner, account_type=account_type)
     org = org_of(owner)
     members = {}
     for role in roles:
         c = make_client()
         info = register(c)
-        inv = owner.post(
-            f"/api/workspaces/{org}/invitations", json={"email": info["email"], "role": role}
-        )
+        payload: dict = {"email": info["email"], "role": role}
+        if permissions_by_role and role in permissions_by_role:
+            payload["permissions"] = permissions_by_role[role]
+        inv = owner.post(f"/api/workspaces/{org}/invitations", json=payload)
         assert inv.status_code == 201, inv.text
         assert c.post(f"/api/invitations/{inv.json()['token']}/accept").status_code == 200
         members[role] = (c, info)
     return owner, org, members
+
+
+ALL_GRANTABLE_PERMS = sorted(permissions.GRANTABLE_PERMISSIONS)
 
 
 # ---- registration and onboarding ---------------------------------------------------------------
@@ -183,7 +194,7 @@ def test_an_oversized_logo_is_refused(client, monkeypatch):
 
 # ---- workspaces: switching, isolation ----------------------------------------------------------
 def test_second_workspace_has_its_own_events_usage_and_nothing_leaks(client, make_client):
-    register(client)
+    register(client, account_type="studio")
     a = org_of(client)
     b = client.post("/api/workspaces", json={"name": "Second Studio"})
     assert (
@@ -209,6 +220,38 @@ def test_second_workspace_has_its_own_events_usage_and_nothing_leaks(client, mak
     assert stranger.get(f"/api/workspaces/{a}").status_code == 404
     assert client.get("/api/events", headers={H: "not-a-uuid"}).status_code == 404
     assert [w["id"] for w in stranger.get("/api/workspaces").json()] != [a, b]
+
+
+def test_workspace_creation_allowed_only_for_studio_and_organizer(make_client):
+    indiv = make_client()
+    indiv_me = register(indiv, account_type="photographer")
+    assert indiv_me["can_create_workspace"] is False
+    assert indiv.post("/api/workspaces", json={"name": "Solo Extra"}).status_code == 403
+
+    org_user = make_client()
+    org_me = register(org_user, account_type="organizer")
+    assert org_me["can_create_workspace"] is True
+    assert org_user.post("/api/workspaces", json={"name": "Second Org"}).status_code == 201
+
+    owner = make_client()
+    register(owner, account_type="studio")
+    org = org_of(owner)
+    inv = owner.post(
+        f"/api/workspaces/{org}/invitations",
+        json={"email": "invited-only@example.com", "role": "photographer"},
+    ).json()
+    invited = make_client()
+    invited_me = invited.post(
+        "/api/auth/register",
+        json={
+            "email": "invited-only@example.com",
+            "password": PASSWORD,
+            "display_name": "Invited",
+            "invite_token": inv["token"],
+        },
+    ).json()
+    assert invited_me["can_create_workspace"] is False
+    assert invited.post("/api/workspaces", json={"name": "Blocked Workspace"}).status_code == 403
 
 
 # ---- invitations ----------------------------------------------------------------------------------
@@ -310,14 +353,28 @@ def test_a_new_person_can_register_through_an_invitation_without_getting_their_o
 def test_permission_matrix_is_enforced_by_the_server(make_client):
     owner, org, m = team_of(make_client)
     admin, photographer, collaborator = m["admin"][0], m["photographer"][0], m["collaborator"][0]
-    # who can see the team / profile
+    # Owner-first default: non-owners start view-only (major features off)
+    assert admin.get(f"/api/workspaces/{org}/members").status_code == 403
+    assert photographer.get(f"/api/workspaces/{org}/members").status_code == 403
+    assert photographer.post("/api/events", json={"name": "No"}, headers={H: org}).status_code == 403
+    assert admin.patch(f"/api/workspaces/{org}", json={"location": "No"}).status_code == 403
+    assert admin.get("/api/activity", headers={H: org}).status_code == 404  # no activity.view yet
+
+    # Owner selectively grants permissions
+    owner.patch(
+        f"/api/workspaces/{org}/members/{m['admin'][1]['id']}/permissions",
+        json={"permissions": ["team.view", "team.manage", "workspace.manage", "activity.view"]},
+    )
+    owner.patch(
+        f"/api/workspaces/{org}/members/{m['photographer'][1]['id']}/permissions",
+        json={"permissions": ["events.create"]},
+    )
     assert owner.get(f"/api/workspaces/{org}/members").status_code == 200
     assert admin.get(f"/api/workspaces/{org}/members").status_code == 200
     assert photographer.get(f"/api/workspaces/{org}/members").status_code == 403
     assert collaborator.get(f"/api/workspaces/{org}/members").status_code == 403
     assert photographer.patch(f"/api/workspaces/{org}", json={"location": "x"}).status_code == 403
     assert admin.patch(f"/api/workspaces/{org}", json={"location": "Pune"}).status_code == 200
-    # photographers may work with events, collaborators/organizers see none yet
     assert (
         photographer.post("/api/events", json={"name": "Shoot"}, headers={H: org}).status_code
         == 201
@@ -330,15 +387,82 @@ def test_permission_matrix_is_enforced_by_the_server(make_client):
     assert collaborator.get("/api/events", headers={H: org}).json() == []
     assert collaborator.get(f"/api/events/{ev['id']}").status_code == 404
     assert (
-        collaborator.post("/api/events", json={"name": "Nope"}, headers={H: org}).status_code == 404
+        collaborator.post("/api/events", json={"name": "Nope"}, headers={H: org}).status_code == 403
     )
     assert collaborator.get("/api/account/usage", headers={H: org}).json()["organizations"] == []
     assert collaborator.get("/api/activity", headers={H: org}).status_code == 404
     assert admin.get("/api/activity", headers={H: org}).status_code == 200
 
 
+def test_owner_granular_permissions_and_strict_owner_only_guards(make_client):
+    owner, org, m = team_of(
+        make_client,
+        roles=("admin", "photographer"),
+        permissions_by_role={"photographer": ["assets.upload", "links.create"]},
+    )
+    admin, adm_info = m["admin"]
+    photog, pho_info = m["photographer"]
+    ev = new_event(owner, "Perms Event")
+    h = {H: org}
+
+    # Permissions catalog exposes grouped choices & strictly owner-only flag
+    mat = owner.get(f"/api/workspaces/{org}/permissions").json()
+    assert mat["can_edit_permissions"] is True
+    assert set(mat["strict_owner_only"]) == {"workspace.delete_data", "event.delete", "team.permissions"}
+
+    # Non-owners cannot edit permissions or touch strictly owner-only capabilities
+    assert (
+        admin.patch(
+            f"/api/workspaces/{org}/members/{pho_info['id']}/permissions",
+            json={"permissions": ["assets.upload"]},
+        ).status_code
+        == 403
+    )
+    for strict in ("workspace.delete_data", "event.delete", "team.permissions"):
+        assert (
+            owner.patch(
+                f"/api/workspaces/{org}/members/{pho_info['id']}/permissions",
+                json={"permissions": [strict]},
+            ).status_code
+            == 422
+        )
+
+    # Photographer invited with assets.upload + links.create: uploads work, albums/trash/OTP/download toggles blocked
+    up = photog.post(
+        f"/api/events/{ev['id']}/assets",
+        files={"file": ("p.jpg", jpeg_bytes(1), "image/jpeg")},
+        headers=h,
+    )
+    assert up.status_code == 201
+    assert photog.post(f"/api/events/{ev['id']}/albums", json={"title": "A"}, headers=h).status_code == 403
+    assert photog.post(f"/api/assets/{up.json()['id']}/trash", headers=h).status_code == 403
+
+    # Creating a link works, but toggling download/OTP without links.download_toggle / links.otp_toggle fails
+    assert photog.post(f"/api/events/{ev['id']}/grants", json={"kind": "invite", "can_download": True}, headers=h).status_code == 403
+    assert photog.post(f"/api/events/{ev['id']}/grants", json={"kind": "invite", "require_otp": True}, headers=h).status_code == 403
+    g = photog.post(f"/api/events/{ev['id']}/grants", json={"kind": "invite"}, headers=h)
+    assert g.status_code == 201
+    gid = g.json()["id"]
+    assert photog.get(f"/api/grants/{gid}/share", headers=h).status_code == 403  # needs links.qr
+    assert photog.post(f"/api/grants/{gid}/revoke", json={"confirm_text": "REVOKE"}, headers=h).status_code == 403  # needs links.revoke
+
+    # Owner grants links.qr and links.revoke -> immediately enabled
+    assert (
+        owner.patch(
+            f"/api/workspaces/{org}/members/{pho_info['id']}/permissions",
+            json={"permissions": ["assets.upload", "links.create", "links.qr", "links.revoke"]},
+        ).status_code
+        == 200
+    )
+    assert photog.get(f"/api/grants/{gid}/share", headers=h).status_code == 200
+    assert photog.post(f"/api/grants/{gid}/revoke", json={"confirm_text": "REVOKE"}, headers=h).status_code == 204
+
+
 def test_no_privilege_escalation_through_invitations_or_role_changes(make_client):
-    owner, org, m = team_of(make_client)
+    owner, org, m = team_of(
+        make_client,
+        permissions_by_role={"admin": ["team.view", "team.manage"]},
+    )
     admin, adm = m["admin"]
     photographer, pho = m["photographer"]
     owner_id = me(owner)["id"]
@@ -400,7 +524,11 @@ def test_the_last_owner_is_protected_and_ownership_can_be_shared(make_client):
 
 
 def test_admins_cannot_permanently_delete_but_can_trash(make_client):
-    owner, _org, m = team_of(make_client, roles=("admin",))
+    owner, _org, m = team_of(
+        make_client,
+        roles=("admin",),
+        permissions_by_role={"admin": ["assets.trash"]},
+    )
     admin = m["admin"][0]
     ev = new_event(owner)
     a = upload(owner, ev["id"], jpeg_bytes(1)).json()["id"]

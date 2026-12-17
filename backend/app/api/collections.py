@@ -173,7 +173,7 @@ def _load(db, user, collection_id: uuid.UUID, *, writer: bool = False):
     c = db.get(Collection, collection_id)
     if c is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Collection not found")
-    need = None if (writer or c.private) else "albums.write"
+    need = "assets.visibility" if (writer or c.private) else "albums.write"
     event = load_event(db, user, c.event_id, need=need)
     return c, event
 
@@ -210,7 +210,9 @@ def list_collections(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> l
 def create_collection(
     event_id: uuid.UUID, body: CollectionIn, user: CurrentUser, db: DbSession
 ) -> CollectionOut:
-    event = load_event(db, user, event_id, need=None if body.private else "albums.write")
+    event = load_event(
+        db, user, event_id, need="assets.visibility" if body.private else "albums.write"
+    )
     if body.kind == "tag" and not body.tag:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "A tag collection needs a tag")
     if body.kind == "manual" and body.tag:

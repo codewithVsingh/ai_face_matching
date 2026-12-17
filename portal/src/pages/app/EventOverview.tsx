@@ -1,11 +1,21 @@
 import { useState } from 'react'
 import { Link, useOutletContext } from 'react-router'
 import type { EventItem } from '../../api/types'
-import { Badge, Button, Card, Icon, SectionHeading, buttonClass, useToast } from '../../components/ui'
+import type { IconName } from '../../components/ui'
+import { Badge, Card, Icon, SectionHeading, buttonClass, useToast } from '../../components/ui'
 import { AlbumSuggestDialog } from '../../features/ai/AiAssist'
 import { can, dateRange, eventStatus, eventTypeLabel, setupChecklist, STATUS_HELP } from '../../lib/events'
 import { formatDate, formatDateTime } from '../../lib/format'
 import { useAlbums, useEventTeam, useProcessing } from './queries'
+
+const SETUP_ICONS: Record<string, IconName> = {
+  info: 'settings',
+  cover: 'photo',
+  folders: 'folder',
+  photos: 'upload',
+  team: 'users',
+  sharing: 'share',
+}
 
 export default function EventOverview() {
   const { event } = useOutletContext<{ event: EventItem }>()
@@ -23,6 +33,7 @@ export default function EventOverview() {
     return true
   })
   const done = list.filter((i) => i.done).length
+  const pct = list.length ? Math.round((done / list.length) * 100) : 0
   const st = eventStatus(event)
   const range = dateRange(event, formatDate)
   const pending = (proc?.assets.uploaded ?? 0) + (proc?.assets.processing ?? 0)
@@ -50,22 +61,58 @@ export default function EventOverview() {
       </div>
 
       <Card>
-        <SectionHeading icon="check" title="Event setup">
-          {done} of {list.length} steps ready. This is guidance only: nothing here stops you from working.
-        </SectionHeading>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <SectionHeading icon="check" title="Event setup">
+            {done} of {list.length} steps ready. This is guidance only: nothing here stops you from working.
+          </SectionHeading>
+          <div className="flex items-center gap-2">
+            <Badge tone={done === list.length && list.length > 0 ? 'accent' : 'neutral'}>
+              {done === list.length && list.length > 0 ? 'All steps ready' : `${pct}% ready`}
+            </Badge>
+          </div>
+        </div>
+        <div
+          className="mt-3 h-2 w-full overflow-hidden rounded-full bg-paper ring-1 ring-line"
+          role="progressbar"
+          aria-label="Event setup progress"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={pct}
+        >
+          <div
+            className="h-full rounded-full bg-gradient-to-r from-[#263ee8] to-[#10b981] transition-all duration-300"
+            style={{ width: `${pct}%` }}
+          />
+        </div>
         <ul className="setup-list">
-          {list.map((i) => (
+          {list.map((i, idx) => (
             <li key={i.key}>
-              <Link to={i.to}>
-                <span className={`setup-mark${i.done ? ' is-done' : ''}`} aria-hidden="true">
-                  {i.done && <Icon name="check" />}
-                </span>
-                <span>
-                  {i.label}
-                  <small>
-                    {i.done ? 'Done' : i.hint}
-                  </small>
-                </span>
+              <Link to={i.to} className={`setup-card ${i.done ? 'setup-card--done' : 'setup-card--pending'}`}>
+                <div className="flex items-start justify-between gap-3">
+                  <span className={`setup-mark${i.done ? ' is-done' : ''}`} aria-hidden="true">
+                    <Icon name={i.done ? 'check' : (SETUP_ICONS[i.key] ?? 'check')} />
+                  </span>
+                  {i.done ? (
+                    <span className="inline-flex items-center rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+                      Done
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-semibold text-brand-700">
+                      <span className="size-1.5 animate-pulse rounded-full bg-brand-600" aria-hidden="true" />
+                      Step {idx + 1}
+                    </span>
+                  )}
+                </div>
+                <div>
+                  <span className="block text-[14px] font-semibold text-ink">{i.label}</span>
+                  <small className="mt-0.5">{i.done ? 'Completed and ready' : i.hint}</small>
+                </div>
+                {!i.done && (
+                  <span className="inline-flex items-center gap-1 text-xs font-medium text-brand-700">
+                    <span>Set up</span>
+                    <Icon name="arrow" className="size-3" />
+                  </span>
+                )}
                 <span className="sr-only">{i.done ? 'Completed' : 'Not yet done'}</span>
               </Link>
             </li>
@@ -75,7 +122,7 @@ export default function EventOverview() {
 
       <section aria-label="Quick actions">
         <div className="quick-actions">
-          {can(event, 'assets.write') && event.state === 'active' && (
+          {can(event, 'assets.upload') && event.state === 'active' && (
             <Link to="photos" className="quick-action">
               <Icon name="upload" />
               <span>
@@ -103,9 +150,13 @@ export default function EventOverview() {
             </Link>
           )}
           {can(event, 'albums.write') && event.state === 'active' && (
-            <Button variant="secondary" onClick={() => setSuggesting(true)} icon={<Icon name="brand" />}>
-              Suggest albums
-            </Button>
+            <button type="button" className="quick-action text-left" onClick={() => setSuggesting(true)}>
+              <Icon name="brand" />
+              <span>
+                Suggest albums
+                <small>Propose album names for this event</small>
+              </span>
+            </button>
           )}
         </div>
       </section>

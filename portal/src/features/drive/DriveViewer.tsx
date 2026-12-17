@@ -11,6 +11,7 @@ export type ViewerActions = {
   onTags: (a: Asset) => void
   onTrash?: (a: Asset) => void
   onSetCover?: (a: Asset) => void
+  onSetEventCover?: (a: Asset) => void
   coverLabel?: string
   /** a link to the original file, only when this person may download originals */
   originalHref?: (a: Asset) => string | null
@@ -151,8 +152,9 @@ export function DriveViewer({ items, index, onIndexChange, onClose, onNearEnd, c
           </div>
           {canEdit && (
             <div className="flex flex-wrap items-center gap-1.5 px-3 pb-2 sm:px-4" role="toolbar" aria-label="Photo actions">
-              <button type="button" className={cn(word, item.favorite && 'bg-amber-400/30')} onClick={() => actions.onFavorite(item)} aria-pressed={!!item.favorite}>
-                {item.favorite ? '★ Favorite' : '☆ Favorite'}
+              <button type="button" className={cn(word, 'inline-flex items-center gap-1.5', item.favorite && 'bg-rose-500/25 text-rose-100')} onClick={() => actions.onFavorite(item)} aria-pressed={!!item.favorite}>
+                <Icon name="heart" className={cn('size-4', item.favorite && 'fill-current text-rose-300')} />
+                <span>Favorite</span>
               </button>
               <button type="button" className={word} onClick={() => actions.onHide(item)}>
                 {item.hidden ? 'Show to guests' : 'Hide from guests'}
@@ -166,6 +168,11 @@ export function DriveViewer({ items, index, onIndexChange, onClose, onNearEnd, c
               {actions.onSetCover && (
                 <button type="button" className={word} onClick={() => actions.onSetCover?.(item)}>
                   {actions.coverLabel ?? 'Set as cover'}
+                </button>
+              )}
+              {actions.onSetEventCover && (
+                <button type="button" className={word} onClick={() => actions.onSetEventCover?.(item)}>
+                  Set as event cover
                 </button>
               )}
               {href && (

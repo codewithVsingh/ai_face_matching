@@ -4,6 +4,8 @@ import { useOutletContext } from 'react-router'
 import { designApi, guestPreview } from '../../api/photographer'
 import type { BodyFontId, DesignConfig, DesignState, EventItem, HeadingFontId, ModeId, ThemeId } from '../../api/types'
 import { Alert, Badge, Button, Card, CheckField, ConfirmDialog, ErrorState, PageSpinner, TextAreaField, TextField, useToast } from '../../components/ui'
+import { CoverFramingBox } from '../../features/gallery/CoverFramingBox'
+import { CoverPickerDialog } from '../../features/gallery/CoverPickerDialog'
 import { DEVICES, GalleryPreview, ScaledFrame } from '../../features/gallery/GalleryPreview'
 import type { Device } from '../../features/gallery/GalleryPreview'
 import { BODY_CHOICES, HEADING_CHOICES } from '../../features/gallery/fonts'
@@ -23,7 +25,7 @@ import { useActiveWorkspace, useWorkspaceProfile } from '../../lib/workspace'
 import { useAssets, useCollections } from './queries'
 
 const DEFAULT_DESIGN: DesignConfig = { ...DEFAULT_LOOK, v: 1, cover_asset_id: null }
-const selectCls = 'h-10 w-full rounded-lg border border-line-strong bg-surface px-2 text-sm'
+const selectCls = 'select-control h-10 w-full rounded-lg border border-line-strong bg-surface pl-3 pr-9 text-sm'
 const STATUS: Record<DesignState['status'], { label: string; tone: 'neutral' | 'good' | 'warn'; note: string }> = {
   never_published: { label: 'Not published yet', tone: 'neutral', note: 'Guests see the classic look until you publish a design.' },
   published: { label: 'Published', tone: 'good', note: 'Guests see this design.' },
@@ -83,6 +85,7 @@ export default function EventDesign() {
   const [form, setForm] = useState<DesignConfig>(DEFAULT_DESIGN)
   const [device, setDevice] = useState<Device>('desktop')
   const [confirm, setConfirm] = useState<null | 'publish' | 'discard' | 'restore'>(null)
+  const [pickerOpen, setPickerOpen] = useState(false)
 
   // load what the server has; reload after every save, publish, discard or restore
   const data = state.data
@@ -151,7 +154,22 @@ export default function EventDesign() {
   const items = useMemo(() => photos.data?.pages.flatMap((p) => p.items).filter((a) => a.status === 'ready' && !a.deleted) ?? [], [photos.data])
   const sample = items.slice(0, 15).map((a) => ({ id: a.id, thumb_url: a.thumb_url, width: a.width, height: a.height }))
   const coverPhoto = form.cover_asset_id ? items.find((a) => a.id === form.cover_asset_id) : undefined
-  const cover = coverPhoto?.preview_url ?? (form.cover_asset_id ? `/api/assets/${form.cover_asset_id}/preview` : (event.cover_url ?? items[0]?.preview_url ?? null))
+  const cover =
+    coverPhoto?.preview_url ??
+    (form.cover_asset_id
+      ? `/api/assets/${form.cover_asset_id}/preview`
+      : event.cover_asset_id
+        ? `/api/assets/${event.cover_asset_id}/preview`
+        : (event.cover_url ?? items[0]?.preview_url ?? null))
+  const pickCoverAsset = (id: string | null) =>
+    setForm((f) => ({
+      ...f,
+      cover_asset_id: id,
+      cover_x: f.cover_asset_id === id ? f.cover_x : 50,
+      cover_y: f.cover_asset_id === id ? f.cover_y : 50,
+    }))
+  const quickChoices = items.slice(0, 11)
+  const customOutsideQuick = !!form.cover_asset_id && !quickChoices.some((a) => a.id === form.cover_asset_id)
   const sets = collections.data ?? []
   const featured = form.featured_collection_ids
     .map((id) => sets.find((c) => c.id === id))
@@ -202,19 +220,37 @@ export default function EventDesign() {
           <Section title="Cover">
             <Choices legend="Cover layout" value={form.cover_layout} onChange={(v) => set('cover_layout', v)} options={COVER_LAYOUTS} />
             <div>
-              <p className="mb-2 text-sm font-medium">Cover photo</p>
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-medium">Cover photo</p>
+                <Button size="sm" variant="secondary" onClick={() => setPickerOpen(true)}>
+                  Choose from album…
+                </Button>
+              </div>
               <div role="radiogroup" aria-label="Cover photo" className="grid grid-cols-4 gap-1.5">
-                <button type="button" role="radio" aria-checked={form.cover_asset_id === null} onClick={() => set('cover_asset_id', null)} className={cn('grid aspect-square place-items-center rounded-lg border p-1 text-center text-xs', form.cover_asset_id === null ? 'border-brand-600 bg-brand-50' : 'border-line')}>
+                <button type="button" role="radio" aria-checked={form.cover_asset_id === null} onClick={() => pickCoverAsset(null)} className={cn('grid aspect-square place-items-center rounded-lg border p-1 text-center text-xs', form.cover_asset_id === null ? 'border-brand-600 bg-brand-50' : 'border-line')}>
                   Automatic
                 </button>
-                {items.slice(0, 11).map((a, i) => (
-                  <button key={a.id} type="button" role="radio" aria-checked={form.cover_asset_id === a.id} aria-label={`Use photo ${i + 1} as the cover`} onClick={() => set('cover_asset_id', a.id)} className={cn('aspect-square overflow-hidden rounded-lg border-2', form.cover_asset_id === a.id ? 'border-brand-600' : 'border-transparent')}>
+                {customOutsideQuick && form.cover_asset_id && (
+                  <button type="button" role="radio" aria-checked={true} aria-label="Selected cover photo" onClick={() => setPickerOpen(true)} className="aspect-square overflow-hidden rounded-lg border-2 border-brand-600">
+                    <img src={`/api/assets/${form.cover_asset_id}/thumb`} alt="" className="size-full object-cover" />
+                  </button>
+                )}
+                {(customOutsideQuick ? quickChoices.slice(0, 10) : quickChoices).map((a, i) => (
+                  <button key={a.id} type="button" role="radio" aria-checked={form.cover_asset_id === a.id} aria-label={`Use photo ${i + 1} as the cover`} onClick={() => pickCoverAsset(a.id)} className={cn('aspect-square overflow-hidden rounded-lg border-2', form.cover_asset_id === a.id ? 'border-brand-600' : 'border-transparent')}>
                     <img src={a.thumb_url} alt="" className="size-full object-cover" />
                   </button>
                 ))}
               </div>
               <p className="mt-1 text-xs text-muted">Automatic uses the event cover, else the first highlight, else the first photo a guest can see.</p>
             </div>
+            <CoverFramingBox
+              src={cover}
+              layout={form.cover_layout}
+              x={form.cover_x ?? 50}
+              y={form.cover_y ?? 50}
+              onChange={(cx, cy) => setForm((f) => ({ ...f, cover_x: cx, cover_y: cy }))}
+              titlePreview={form.headline ?? event.name}
+            />
             <TextField label="Headline" value={form.headline ?? ''} maxLength={120} placeholder={event.name} hint="Replaces the event name at the top. Plain text." onChange={(e) => set('headline', e.target.value || null)} />
             <TextAreaField label="Description" value={form.description ?? ''} maxLength={1500} rows={4} hint="Shown under the cover. Leave empty to use the event’s own description." onChange={(e) => set('description', e.target.value || null)} />
           </Section>
@@ -409,6 +445,14 @@ export default function EventDesign() {
       >
         The version that was live before the last publish becomes live again, straight away. Your current one is kept so you can switch back.
       </ConfirmDialog>
+      <CoverPickerDialog
+        open={pickerOpen}
+        eventId={event.id}
+        selectedId={form.cover_asset_id}
+        onClose={() => setPickerOpen(false)}
+        onSelect={(a) => pickCoverAsset(a.id)}
+        onUseAutomatic={() => pickCoverAsset(null)}
+      />
     </div>
   )
 }

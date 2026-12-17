@@ -80,14 +80,14 @@ def _listing(db, event_id: uuid.UUID) -> HighlightList:
 
 @router.get("", response_model=HighlightList)
 def list_highlights(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> HighlightList:
-    event = load_event(db, user, event_id)
+    event = load_event(db, user, event_id, need="assets.read")
     return _listing(db, event.id)
 
 
 @router.post("", response_model=AddOut)
 def add_highlights(event_id: uuid.UUID, body: IdsIn, user: CurrentUser, db: DbSession) -> AddOut:
     """Append photos to the end of the highlights. Only ready, visible photos of this event."""
-    event = load_event(db, user, event_id)
+    event = load_event(db, user, event_id, need="assets.visibility")
     existing = set(
         db.scalars(select(EventHighlight.asset_id).where(EventHighlight.event_id == event.id))
     )
@@ -144,7 +144,7 @@ def add_highlights(event_id: uuid.UUID, body: IdsIn, user: CurrentUser, db: DbSe
 def remove_highlights(
     event_id: uuid.UUID, body: IdsIn, user: CurrentUser, db: DbSession
 ) -> HighlightList:
-    event = load_event(db, user, event_id)
+    event = load_event(db, user, event_id, need="assets.visibility")
     res = db.execute(
         delete(EventHighlight).where(
             EventHighlight.event_id == event.id, EventHighlight.asset_id.in_(set(body.asset_ids))
@@ -168,7 +168,7 @@ def reorder_highlights(
     event_id: uuid.UUID, body: IdsIn, user: CurrentUser, db: DbSession
 ) -> HighlightList:
     """Set the order: `asset_ids` must be exactly the current highlights, in the new order."""
-    event = load_event(db, user, event_id)
+    event = load_event(db, user, event_id, need="assets.visibility")
     rows = {
         h.asset_id: h
         for h in db.scalars(select(EventHighlight).where(EventHighlight.event_id == event.id))

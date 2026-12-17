@@ -148,7 +148,18 @@ export function GuestPhotos({ items: given, label, onNearEnd, layout = 'grid', s
                   aria-pressed={a.favorite}
                   aria-label={a.favorite ? `Remove photo ${i + 1} from favourites` : `Add photo ${i + 1} to favourites`}
                 >
-                  <span aria-hidden="true">{a.favorite ? '♥' : '♡'}</span>
+                  <svg
+                    aria-hidden="true"
+                    viewBox="0 0 24 24"
+                    className="size-4 transition-transform duration-150"
+                    fill={a.favorite ? 'currentColor' : 'none'}
+                    stroke="currentColor"
+                    strokeWidth={2}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M12 20.5s-7-4.35-9.2-8.4C1.2 9.1 2.7 5.5 6.3 5.1c2.1-.2 3.8.9 5.7 2.9 1.9-2 3.6-3.1 5.7-2.9 3.6.4 5.1 4 3.5 7-2.2 4.05-9.2 8.4-9.2 8.4z" />
+                  </svg>
                 </button>
               )}
             </div>

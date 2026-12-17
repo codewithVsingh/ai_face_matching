@@ -34,6 +34,8 @@ export type ThemeDef = {
 export const DEFAULT_LOOK: GalleryLook = {
   theme: 'classic',
   cover_layout: 'full',
+  cover_x: 50,
+  cover_y: 50,
   headline: null,
   description: null,
   heading_font: 'theme',

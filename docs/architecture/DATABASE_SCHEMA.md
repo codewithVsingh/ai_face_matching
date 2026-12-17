@@ -205,3 +205,14 @@ Six new tables and two nullable columns plus one check on `event`; nothing exist
 What is deliberately **not** stored: visitor ids, network addresses, user agents, fingerprints, per-person analytics, the report link, and any face or selfie data. The CSV files are built when downloaded and never stored. Unconfirmed leads are deleted after 48 hours and every lead 90 days after the event (`leads.sweep`).
 
 Downgrade drops the six tables and the two columns (sponsors, overlay settings, leads and the daily counters are lost; events, photos and links are untouched, and every overlay falls back to the plain text watermark).
+
+## Post-Phase 18 additive changes (migrations `0015`–`0018`, applied locally to `afm`)
+
+All four revisions are additive and reversible; `alembic current` is `0018 (head)`:
+
+| Revision | Table / columns | Purpose |
+|---|---|---|
+| `0015` | `access_grant.require_otp` (bool, default `false`); `guest_session` + `contact_channel`, `contact_value`, `otp_verified_at` (nullable text / timestamptz) | Optional guest e-mail code on share links (test mode: nothing is sent yet). `contact_value` is not written: the address is not kept |
+| `0016` | `access_grant` + `revoked_by` (FK `app_user.id`, `SET NULL`), `revoke_reason` (text), `replaced_by_id` (FK `access_grant.id`, `SET NULL`) | Revocation and replacement attribution on share links |
+| `0017` | `album.cover_x`, `album.cover_y` (`SmallInteger`, default `50`, checks `ck_album_cover_x_range` / `ck_album_cover_y_range` `0..100`) | Focal-point coordinates for custom album cover framing |
+| `0018` | `membership.permissions`, `workspace_invitation.permissions` (JSONB arrays, default `'[]'::jsonb`) | Per-member granular capability grants (and pre-assigned invitation permissions) for Owner-first permission control |

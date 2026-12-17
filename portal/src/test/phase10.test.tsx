@@ -7,12 +7,13 @@ import { activeFilterCount, breadcrumbs, childFolders, describeScope, filterKey,
 import { laneOf } from '../features/upload/UploadItemRow'
 import { UploadManager } from '../features/upload/uploadManager'
 import { resetUploadRegistry } from '../features/upload/uploadRegistry'
+import EventAlbums from '../pages/app/EventAlbums'
 import EventPhotos from '../pages/app/EventPhotos'
 import EventProcessing from '../pages/app/EventProcessing'
 import EventTrash from '../pages/app/EventTrash'
 import { mockFetch, renderApp } from './utils'
 
-const FULL = ['event.view', 'event.edit', 'assets.read', 'assets.write', 'albums.write', 'sharing.manage', 'people.manage', 'exports', 'settings.manage', 'team.manage', 'activity.view']
+const FULL = ['event.view', 'event.edit', 'assets.read', 'assets.upload', 'assets.write', 'assets.visibility', 'assets.trash', 'albums.write', 'design.manage', 'sharing.manage', 'people.manage', 'ai.rescan', 'exports', 'settings.manage', 'team.manage', 'activity.view']
 const COLLAB = ['event.view', 'assets.read', 'assets.write', 'albums.write']
 const event = (access: string[] = FULL): EventItem =>
   ({ id: 'e1', org_id: 'o1', name: 'Wedding', event_date: null, state: 'active', face_search_enabled: false, watermark_text: null, created_at: '2026-12-01T00:00:00Z', asset_count: 4, access }) as EventItem
@@ -150,7 +151,7 @@ describe('Photo Drive', () => {
     renderApp(inEvent(<EventPhotos />))
     await userEvent.click(await screen.findByRole('button', { name: /^Select photo 1$/ }))
     await userEvent.click(screen.getByRole('button', { name: /^Select photo 2$/ }))
-    expect(screen.getByRole('region', { name: 'Selected photos' })).toHaveTextContent('Applies to 2 photos you picked')
+    expect(screen.getByRole('region', { name: 'Selected photos' })).toHaveTextContent('2 selected')
     await userEvent.click(screen.getByRole('button', { name: 'Move…' }))
     const dlg = await screen.findByRole('dialog')
     await userEvent.click(await within(dlg).findByRole('combobox', { name: 'Album' }))
@@ -239,6 +240,32 @@ describe('Photo Drive', () => {
     const viewer = await screen.findByRole('dialog', { name: 'Photo viewer', hidden: true })
     await userEvent.click(within(viewer).getByRole('button', { name: /Favorite/ }))
     await waitFor(() => expect(lastBulk(m)).toMatchObject({ action: 'unfavorite', ids: ['a1'] }))
+  })
+
+  it('toggles favorite directly via the clickable heart icon in grid, masonry, and list views', async () => {
+    let fav = false
+    const m = driveApi([asset('a1', { favorite: false })], {
+      'GET /api/events/e1/assets': () => ({ body: { items: [asset('a1', { favorite: fav })], total: 1 } }),
+      'POST /api/events/e1/assets/bulk': ({ body }: { body?: unknown }) => {
+        const parsed = JSON.parse(String(body)) as { action: string }
+        fav = parsed.action === 'favorite'
+        return bulkOk(parsed.action)
+      },
+    })
+    renderApp(inEvent(<EventPhotos />))
+    const gridHeart = await screen.findByRole('button', { name: 'Add photo 1 to favorites' })
+    await userEvent.click(gridHeart)
+    await waitFor(() => expect(lastBulk(m)).toMatchObject({ action: 'favorite', ids: ['a1'] }))
+
+    await userEvent.click(screen.getByRole('button', { name: 'Masonry view' }))
+    const masonryHeart = await screen.findByRole('button', { name: 'Remove photo 1 from favorites' })
+    await userEvent.click(masonryHeart)
+    await waitFor(() => expect(lastBulk(m)).toMatchObject({ action: 'unfavorite', ids: ['a1'] }))
+
+    await userEvent.click(screen.getByRole('button', { name: 'List view' }))
+    const listHeart = await screen.findByRole('button', { name: 'Add photo 1 to favorites' })
+    await userEvent.click(listHeart)
+    await waitFor(() => expect(lastBulk(m)).toMatchObject({ action: 'favorite', ids: ['a1'] }))
   })
 
   it('refuses a duplicate album name with the server message inside the dialog', async () => {
@@ -381,5 +408,31 @@ describe('trash', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Select all loaded' }))
     expect(screen.queryByRole('button', { name: 'Delete permanently…' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Restore 2' })).toBeEnabled()
+  })
+})
+
+describe('EventAlbums cover selection and framing', () => {
+  it('lets an owner or photographer pick a photo from the album, adjust framing, and save', async () => {
+    const p1 = asset('a1', { album_id: 'al1', original_filename: 'stage.jpg' })
+    const albums = [{ id: 'al1', event_id: 'e1', title: 'Haldi', position: 1, asset_count: 1, cover_asset_id: 'a1', cover_url: '/api/assets/a1/thumb', cover_is_custom: false, cover_x: 50, cover_y: 50 }]
+    const m = mockFetch({
+      'GET /api/events/e1/albums': { body: albums },
+      'GET /api/albums/al1/folders': { body: [] },
+      'GET /api/events/e1/assets': { body: { total: 1, items: [p1] } },
+      'PATCH /api/albums/al1': { body: { ...albums[0], cover_is_custom: true, cover_x: 45, cover_y: 50 } },
+    })
+    renderApp(inEvent(<EventAlbums />))
+    await userEvent.click(await screen.findByRole('button', { name: 'Cover photo' }))
+    const dlg = await screen.findByRole('dialog', { name: /Cover photo — Haldi/i })
+    await userEvent.click(within(dlg).getByRole('button', { name: /Choose photo from album/i }))
+    const picker = await screen.findByRole('dialog', { name: /Choose cover from “Haldi”/i })
+    await userEvent.click(await within(picker).findByRole('button', { name: /Select stage\.jpg as cover/i }))
+    const frame = within(dlg).getByRole('group', { name: /Cover framing for Album card frame/i })
+    frame.focus()
+    await userEvent.keyboard('{ArrowLeft}')
+    await userEvent.click(within(dlg).getByRole('button', { name: 'Save cover' }))
+    await waitFor(() => expect(m.calls.some((c) => c.key === 'PATCH /api/albums/al1')).toBe(true))
+    const patch = JSON.parse(String(m.calls.find((c) => c.key === 'PATCH /api/albums/al1')!.body))
+    expect(patch).toEqual({ cover_asset_id: 'a1', cover_x: 45, cover_y: 50 })
   })
 })

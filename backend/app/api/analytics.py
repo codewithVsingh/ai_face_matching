@@ -20,7 +20,7 @@ from sqlalchemy import select
 
 from app import analytics, mailtokens
 from app.audit import audit
-from app.deps import WRITE_ROLES, CurrentUser, DbSession, load_event, load_membership
+from app.deps import CurrentUser, DbSession, load_event, load_membership
 from app.models import Event, EventReportLink
 from app.proofing_export import neutralise
 from app.ratelimit import client_ip, enforce
@@ -111,8 +111,8 @@ def get_workspace_analytics(
     last: ToQ = None,
     tz: str | None = None,
 ) -> analytics.WorkspaceAnalytics:
-    """All events of the workspace together (owners, admins and photographers)."""
-    load_membership(db, user, org_id, WRITE_ROLES)
+    """All events of the workspace together."""
+    load_membership(db, user, org_id, perm="analytics.manage")
     enforce(db, "analytics.read", f"user:{user.id}")
     w = analytics.make_window(
         first, last, tz, "day", default_tz=analytics.workspace_zone(db, org_id)
@@ -134,7 +134,7 @@ class PauseIn(BaseModel):
 
 @router.get("/events/{event_id}/operations", response_model=analytics.Operations)
 def get_operations(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> analytics.Operations:
-    event = load_event(db, user, event_id, roles=WRITE_ROLES)
+    event = load_event(db, user, event_id, need="analytics.manage")
     enforce(db, "analytics.live", f"user:{user.id}")
     return analytics.operations(db, event)
 
@@ -144,7 +144,7 @@ def pause_guests(
     event_id: uuid.UUID, body: PauseIn, user: CurrentUser, db: DbSession
 ) -> analytics.Operations:
     """Stop guests getting in or browsing, reversibly. Staff previews keep working."""
-    event = load_event(db, user, event_id, roles=WRITE_ROLES)
+    event = load_event(db, user, event_id, need="analytics.manage")
     if event.guest_paused_at is None:
         event.guest_paused_at = datetime.now(UTC)
     event.guest_pause_note = body.note
@@ -155,7 +155,7 @@ def pause_guests(
 
 @router.post("/events/{event_id}/operations/resume", response_model=analytics.Operations)
 def resume_guests(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> analytics.Operations:
-    event = load_event(db, user, event_id, roles=WRITE_ROLES)
+    event = load_event(db, user, event_id, need="analytics.manage")
     if event.guest_paused_at is not None:
         event.guest_paused_at = None
         event.guest_pause_note = None
@@ -182,7 +182,7 @@ def _link_out(link: EventReportLink | None) -> ReportLinkOut:
 
 @router.get("/events/{event_id}/report-link", response_model=ReportLinkOut)
 def get_report_link(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> ReportLinkOut:
-    event = load_event(db, user, event_id, roles=WRITE_ROLES)
+    event = load_event(db, user, event_id, need="analytics.manage")
     return _link_out(db.get(EventReportLink, event.id))
 
 
@@ -192,7 +192,7 @@ def make_report_link(
 ) -> ReportLinkOut:
     """Turn the read-only report link on, or (`replace=true`) make a new one: the old address stops
     working at once."""
-    event = load_event(db, user, event_id, roles=WRITE_ROLES)
+    event = load_event(db, user, event_id, need="analytics.manage")
     link = db.get(EventReportLink, event.id)
     if link is None:
         link = EventReportLink(event_id=event.id, org_id=event.org_id, enabled=True, link_version=1)
@@ -214,7 +214,7 @@ def make_report_link(
 
 @router.delete("/events/{event_id}/report-link", status_code=status.HTTP_204_NO_CONTENT)
 def stop_report_link(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> None:
-    event = load_event(db, user, event_id, roles=WRITE_ROLES)
+    event = load_event(db, user, event_id, need="analytics.manage")
     link = db.get(EventReportLink, event.id)
     if link is not None and link.enabled:
         link.enabled = False

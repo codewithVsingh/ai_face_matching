@@ -38,6 +38,29 @@
     /* keep the layout from jumping when a modal hides the scrollbar */
     scrollbar-gutter: stable;
   }
+  @supports not selector(::-webkit-scrollbar) {
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: rgb(23 26 34 / 0.18) transparent;
+    }
+  }
+  *::-webkit-scrollbar {
+    width: 5px;
+    height: 5px;
+  }
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  *::-webkit-scrollbar-thumb {
+    background: rgb(23 26 34 / 0.16);
+    border-radius: 999px;
+  }
+  *::-webkit-scrollbar-thumb:hover {
+    background: rgb(23 26 34 / 0.34);
+  }
+  *::-webkit-scrollbar-corner {
+    background: transparent;
+  }
   /* a native modal <dialog> does not lock the page behind it; without this a swipe in the lightbox scrolls the page */
   html:has(dialog:modal) {
     overflow: hidden;
@@ -58,6 +81,12 @@
   [role='button'],
   a {
     -webkit-tap-highlight-color: transparent;
+  }
+  button:not(:disabled),
+  [role='button']:not([aria-disabled='true']),
+  select:not(:disabled),
+  a[href] {
+    cursor: pointer;
   }
   dialog::backdrop {
     background: rgb(23 26 34 / 0.6);

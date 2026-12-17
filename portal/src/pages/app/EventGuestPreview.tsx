@@ -7,7 +7,7 @@ import { Alert, Button, Card, CheckField, useToast } from '../../components/ui'
 import { useAlbums, useCollections, useGrants } from './queries'
 
 const live = (g: Grant) => !g.revoked_at && (!g.expires_at || new Date(g.expires_at) > new Date())
-const selectCls = 'h-10 w-full rounded-lg border border-line-strong bg-surface px-2 text-sm'
+const selectCls = 'select-control h-10 w-full rounded-lg border border-line-strong bg-surface pl-3 pr-9 text-sm'
 
 /** See the guest portal exactly as a link would show it, without using or revealing any link. */
 export default function EventGuestPreview() {

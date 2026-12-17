@@ -35,7 +35,8 @@ const activityOf = (e: EventItem) => e.last_activity_at ?? e.created_at
 
 export default function Events() {
   const { active, can } = useActiveWorkspace()
-  const canWrite = can('events.write')
+  const canCreate = can('events.create')
+  const canWrite = canCreate || can('events.write')
   const qc = useQueryClient()
   const toast = useToast()
   const all = useQuery({ queryKey: ['events'], queryFn: events.list })
@@ -95,18 +96,28 @@ export default function Events() {
 
   const menu = (ev: EventItem) =>
     eventCan(ev, 'event.edit') || canWrite ? (
-      <Menu label={`Actions for ${ev.name}`} trigger={<span>Actions</span>} align="end" className="event-card-menu">
+      <Menu
+        label={`Actions for ${ev.name}`}
+        trigger={
+          <span className="inline-flex items-center gap-1.5 font-medium text-ink">
+            <Icon name="more" className="size-3.5" />
+            <span>Actions</span>
+          </span>
+        }
+        align="end"
+        className="event-card-menu"
+      >
         {({ close }) => (
           <div className="grid">
             <Link to={`/app/events/${ev.id}/settings`} onClick={close} className="px-3 py-2 text-sm hover:bg-paper">
               Edit details
             </Link>
-            {canWrite && ev.state === 'active' && (
+            {eventCan(ev, 'event.edit') && ev.state === 'active' && (
               <button className="px-3 py-2 text-left text-sm hover:bg-paper" onClick={() => { close(); setArchiving(ev) }}>
                 Archive…
               </button>
             )}
-            {canWrite && ev.state === 'archived' && (
+            {eventCan(ev, 'event.edit') && ev.state === 'archived' && (
               <button className="px-3 py-2 text-left text-sm hover:bg-paper" onClick={() => { close(); setState.mutate({ id: ev.id, state: 'active' }) }}>
                 Restore
               </button>
@@ -125,17 +136,16 @@ export default function Events() {
         title="Your events"
         subtitle="Each event has its own photos, albums, team and links."
         actions={
-          canWrite && (
+          canCreate && (
             <Link to="/app/events/new" className={buttonClass('primary')}>
               <Icon name="plus" /> New event
             </Link>
           )
         }
       />
-      {active && !canWrite && list.data?.length === 0 && (
-        <PermissionDenied title="No events are assigned to you yet">
-          As a {active.role_label ?? active.role} in {active.org_name} you only see the events an owner or admin assigns to you.
-          When you are assigned, the event appears here and you are notified.
+      {active && !canCreate && list.data?.length === 0 && (
+        <PermissionDenied title="No events are ready to show yet">
+          As a {active.role_label ?? active.role} in {active.org_name}, creating or viewing events depends on the permissions and assignments granted by the Studio owner.
         </PermissionDenied>
       )}
       {canWrite && (
@@ -242,17 +252,17 @@ export default function Events() {
                 <Badge>{ev.asset_count} photos</Badge>
                 <Badge>{ev.album_count ?? 0} albums</Badge>
                 <span className="text-xs text-muted">Active {formatDate(activityOf(ev))}</span>
-                {canWrite && ev.state === 'active' && (
+                {eventCan(ev, 'event.edit') && ev.state === 'active' && (
                   <Button size="sm" variant="secondary" onClick={() => setArchiving(ev)}>
                     Archive…
                   </Button>
                 )}
-                {canWrite && ev.state === 'archived' && (
+                {eventCan(ev, 'event.edit') && ev.state === 'archived' && (
                   <Button size="sm" variant="secondary" onClick={() => setState.mutate({ id: ev.id, state: 'active' })}>
                     Restore
                   </Button>
                 )}
-                {(eventCan(ev, 'event.edit') || canWrite) && (
+                {eventCan(ev, 'event.edit') && (
                   <Link to={`/app/events/${ev.id}/settings`} className={buttonClass('ghost', 'sm')}>
                     Edit details
                   </Link>

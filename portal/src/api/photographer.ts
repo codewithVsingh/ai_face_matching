@@ -45,12 +45,14 @@ import type {
   EventTeam,
   ExportItem,
   Folder,
+  CriticalGrantActionPayload,
   Grant,
   GrantCreated,
   HighlightAdd,
   HighlightList,
   PreviewStarted,
   GuestActivity,
+  StaffActionOtp,
   Invitation,
   InvitationCreated,
   InvitationPreview,
@@ -105,7 +107,26 @@ export const auth = {
     api('/api/auth/password', { method: 'POST', json: { current_password, new_password } }),
 }
 
-export const account = { usage: () => api<AccountUsage>('/api/account/usage') }
+export type UsageFilter = {
+  file_type?: string
+  event_id?: string
+  album_id?: string
+  from_date?: string
+  to_date?: string
+}
+
+export const account = {
+  usage: (f: UsageFilter = {}) => {
+    const q = new URLSearchParams()
+    if (f.file_type) q.set('file_type', f.file_type)
+    if (f.event_id) q.set('event_id', f.event_id)
+    if (f.album_id) q.set('album_id', f.album_id)
+    if (f.from_date) q.set('from_date', f.from_date)
+    if (f.to_date) q.set('to_date', f.to_date)
+    const qs = q.toString()
+    return api<AccountUsage>(qs ? `/api/account/usage?${qs}` : '/api/account/usage')
+  },
+}
 
 export const events = {
   /** every event and every standalone gallery of the workspace */
@@ -137,9 +158,18 @@ export const eventTeam = {
 
 /** Optional writing helpers. They only ever return text to review: nothing is saved or created by them. */
 export const aiApi = {
-  status: () => api<AiStatus>('/api/ai/status'),
-  description: (b: { event_type: string; place?: string; style?: string; keywords?: string; tone?: string }) =>
-    api<AiDescription>('/api/ai/event-description', { method: 'POST', json: b }),
+  status: (eventId?: string) =>
+    api<AiStatus>(eventId ? `/api/ai/status?event_id=${encodeURIComponent(eventId)}` : '/api/ai/status'),
+  description: (b: {
+    event_type: string
+    place?: string
+    style?: string
+    keywords?: string
+    tone?: string
+    event_id?: string
+    draft_text?: string
+    mode?: 'generate' | 'refine'
+  }) => api<AiDescription>('/api/ai/event-description', { method: 'POST', json: b }),
   albums: (b: { event_type: string; style?: string }) =>
     api<AiAlbums>('/api/ai/album-suggestions', { method: 'POST', json: b }),
 }
@@ -150,8 +180,11 @@ export const albums = {
     api<Album>(`/api/events/${eventId}/albums`, { method: 'POST', json: { title } }),
   rename: (id: string, title: string) =>
     api<Album>(`/api/albums/${id}`, { method: 'PATCH', json: { title } }),
-  setCover: (id: string, coverAssetId: string | null) =>
-    api<Album>(`/api/albums/${id}`, { method: 'PATCH', json: { cover_asset_id: coverAssetId } }),
+  setCover: (id: string, coverAssetId: string | null, pos?: { cover_x: number; cover_y: number }) =>
+    api<Album>(`/api/albums/${id}`, {
+      method: 'PATCH',
+      json: pos ? { cover_asset_id: coverAssetId, ...pos } : { cover_asset_id: coverAssetId },
+    }),
   order: (eventId: string, ids: string[]) =>
     api<Album[]>(`/api/events/${eventId}/albums/order`, { method: 'POST', json: { ids } }),
   tree: (eventId: string) => api<DriveTree>(`/api/events/${eventId}/drive/tree`),
@@ -249,14 +282,25 @@ export const grants = {
       collection_id?: string | null
       can_download?: boolean
       download_quality?: DownloadQuality
+      require_otp?: boolean
       expires_at?: string | null
       password?: string
     },
   ) => api<GrantCreated>(`/api/events/${eventId}/grants`, { method: 'POST', json: b }),
-  revoke: (id: string) => api(`/api/grants/${id}`, { method: 'DELETE' }),
+  patch: (id: string, b: { can_download?: boolean; download_quality?: DownloadQuality; require_otp?: boolean }) =>
+    api<Grant>(`/api/grants/${id}`, { method: 'PATCH', json: b }),
+  reveal: (id: string) => api<GrantCreated>(`/api/grants/${id}/share`),
+  requestActionOtp: (id: string, action: 'revoke' | 'replace') =>
+    api<StaffActionOtp>(`/api/grants/${id}/action-otp`, { method: 'POST', json: { action } }),
+  /** always confirmed: the server takes no unconfirmed revoke */
+  revoke: (id: string, payload: CriticalGrantActionPayload) =>
+    api(`/api/grants/${id}/revoke`, { method: 'POST', json: payload }),
   /** a fresh link with the same settings; the old one is ended (guests signed out) */
-  replace: (id: string, expiresAt?: string) =>
-    api<GrantCreated>(`/api/grants/${id}/replace`, { method: 'POST', json: expiresAt ? { expires_at: expiresAt } : {} }),
+  replace: (id: string, payload?: string | CriticalGrantActionPayload) =>
+    api<GrantCreated>(`/api/grants/${id}/replace`, {
+      method: 'POST',
+      json: typeof payload === 'string' ? { expires_at: payload } : (payload ?? {}),
+    }),
   activity: (eventId: string) => api<GuestActivity>(`/api/events/${eventId}/guest-activity`),
 }
 
@@ -324,9 +368,11 @@ export const workspacesApi = {
   members: (id: string) => api<Member[]>(`/api/workspaces/${id}/members`),
   setRole: (id: string, userId: string, role: Role) =>
     api<Member>(`/api/workspaces/${id}/members/${userId}`, { method: 'PATCH', json: { role } }),
+  setMemberPermissions: (id: string, userId: string, permissions: string[]) =>
+    api<Member>(`/api/workspaces/${id}/members/${userId}/permissions`, { method: 'PATCH', json: { permissions } }),
   removeMember: (id: string, userId: string) => api(`/api/workspaces/${id}/members/${userId}`, { method: 'DELETE' }),
   invitations: (id: string) => api<Invitation[]>(`/api/workspaces/${id}/invitations`),
-  invite: (id: string, b: { email: string; role: Role }) =>
+  invite: (id: string, b: { email: string; role: Role; permissions?: string[] }) =>
     api<InvitationCreated>(`/api/workspaces/${id}/invitations`, { method: 'POST', json: b }),
   revokeInvitation: (id: string, invitationId: string) =>
     api(`/api/workspaces/${id}/invitations/${invitationId}`, { method: 'DELETE' }),
@@ -528,6 +574,11 @@ export const sponsorsApi = {
     form.append('file', file)
     return api<Sponsor>(`/api/events/${eventId}/sponsors/${id}/logo`, { method: 'PUT', body: form })
   },
+  fetchLogo: (eventId: string, id: string, url?: string) =>
+    api<Sponsor>(`/api/events/${eventId}/sponsors/${id}/logo/fetch`, {
+      method: 'POST',
+      json: url ? { url } : {},
+    }),
   removeLogo: (eventId: string, id: string) => api<Sponsor>(`/api/events/${eventId}/sponsors/${id}/logo`, { method: 'DELETE' }),
   overlay: (eventId: string) => api<Overlay>(`/api/events/${eventId}/overlay`),
   saveOverlay: (eventId: string, b: OverlayBody) => api<Overlay>(`/api/events/${eventId}/overlay`, { method: 'PUT', json: b }),

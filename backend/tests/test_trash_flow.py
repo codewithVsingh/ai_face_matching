@@ -54,6 +54,11 @@ def test_a_photographer_can_trash_and_restore_but_not_destroy(world):
     world.process()
     photographer = world.staff("photographer")
 
+    assert photographer.post(f"/api/assets/{a}/trash").status_code == 403  # view-only until granted
+    world.db.execute(
+        text("""UPDATE membership SET permissions = '["assets.trash"]' WHERE role = 'photographer'""")
+    )
+    world.db.commit()
     assert photographer.post(f"/api/assets/{a}/trash").status_code == 200
     assert _listed(photographer, world.ev["id"], trash=True) == {a}
     assert photographer.post(f"/api/assets/{a}/restore").status_code == 200

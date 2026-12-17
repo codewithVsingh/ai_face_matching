@@ -272,7 +272,11 @@ def test_only_ready_visible_photos_of_this_event_can_be_chosen(client, owner, ma
 def test_highlights_are_for_workspace_writers_and_isolated_per_event_and_workspace(
     client, make_client, process
 ):
-    owner, org, m = team_of(make_client, ("photographer", "collaborator"))
+    owner, org, m = team_of(
+        make_client,
+        ("photographer", "collaborator"),
+        permissions_by_role={"photographer": ["assets.visibility"]},
+    )
     collab, info = m["collaborator"]
     ev, ev2 = new_event(owner, "One"), new_event(owner, "Two")
     a, b = add_photo(owner, ev["id"], [0]), add_photo(owner, ev2["id"], [1])
@@ -287,7 +291,7 @@ def test_highlights_are_for_workspace_writers_and_isolated_per_event_and_workspa
         collab.post(
             f"/api/events/{ev['id']}/highlights", json={"asset_ids": [a]}, headers={H: org}
         ).status_code
-        == 404
+        == 403
     )
     assert (
         m["photographer"][0]
@@ -312,7 +316,11 @@ def test_highlights_are_for_workspace_writers_and_isolated_per_event_and_workspa
 def test_scoped_collaborators_cannot_publish_a_hidden_photo_but_can_hide(
     client, make_client, process
 ):
-    owner, org, m = team_of(make_client, ("collaborator",))
+    owner, org, m = team_of(
+        make_client,
+        ("collaborator",),
+        permissions_by_role={"collaborator": ["assets.write"]},
+    )
     collab, info = m["collaborator"]
     ev = new_event(owner, "Assigned")
     a, b = add_photo(owner, ev["id"], [0]), add_photo(owner, ev["id"], [1])
@@ -328,7 +336,7 @@ def test_scoped_collaborators_cannot_publish_a_hidden_photo_but_can_hide(
     assert (
         collab.post(bulk, json={"action": "hide", "ids": [a]}, headers=h).json()["succeeded"] == 1
     )
-    assert collab.post(bulk, json={"action": "unhide", "ids": [a]}, headers=h).status_code == 404
+    assert collab.post(bulk, json={"action": "unhide", "ids": [a]}, headers=h).status_code == 403
     assert collab.patch(f"/api/assets/{a}", json={"hidden": False}, headers=h).status_code == 403
     still = owner.get(f"/api/events/{ev['id']}/assets", params={"hidden": "true"}).json()
     assert [x["id"] for x in still["items"]] == [a]  # still hidden
@@ -420,7 +428,11 @@ def test_preview_imitates_the_policy_of_a_link_without_reading_its_secret(
 
 
 def test_preview_checks_permissions_state_and_the_link_it_imitates(client, make_client, process):
-    owner, org, m = team_of(make_client, ("photographer", "collaborator"))
+    owner, org, m = team_of(
+        make_client,
+        ("photographer", "collaborator"),
+        permissions_by_role={"photographer": ["assets.visibility"]},
+    )
     collab, info = m["collaborator"]
     ev = new_event(owner)
     add_photo(owner, ev["id"], [0])
@@ -433,13 +445,13 @@ def test_preview_checks_permissions_state_and_the_link_it_imitates(client, make_
     owner.post(f"/api/events/{ev['id']}/team", json={"user_id": uid})
     url = f"/api/events/{ev['id']}/guest-preview"
     assert (
-        collab.post(url, json={}, headers={H: org}).status_code == 404
+        collab.post(url, json={}, headers={H: org}).status_code == 403
     )  # collaborators: no sharing rights
     stranger = make_client()
     register(stranger)
     assert stranger.post(url, json={}).status_code == 404
     link = create_grant(owner, ev["id"])
-    owner.delete(f"/api/grants/{link['id']}")
+    owner.post(f"/api/grants/{link['id']}/revoke", json={"confirm_text": "REVOKE"})
     assert owner.post(url, json={"grant_id": link["id"]}).status_code == 409  # revoked link
     assert (
         owner.post(url, json={"album_id": "00000000-0000-0000-0000-000000000000"}).status_code

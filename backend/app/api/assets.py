@@ -33,12 +33,11 @@ from app.audit import audit
 from app.config import get_settings
 from app.deps import (
     OWNER_ONLY,
-    WRITE_ROLES,
     CurrentUser,
     DbSession,
-    event_role,
     load_asset,
     load_event,
+    require_event_perm,
 )
 from app.faces.registry import DEFAULT_EMBEDDER
 from app.media import sniff_image_type
@@ -248,7 +247,7 @@ def _upload_asset(
 ) -> AssetOut:
     lap = profiling.lap()
     enforce(db, "upload.classic", str(user.id))
-    event = load_event(db, user, event_id, need="assets.write")
+    event = load_event(db, user, event_id, need="assets.upload")
     if event.state != "active":
         raise HTTPException(status.HTTP_409_CONFLICT, "Event is archived")
     try:
@@ -432,8 +431,8 @@ def list_assets(
 ) -> AssetPage:
     """The Photo Drive listing: filtered, sorted and paged in the database."""
     event = load_event(db, user, event_id, need="assets.read")
-    if scope.trash and event_role(db, user, event) not in WRITE_ROLES:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Your role does not allow this.")
+    if scope.trash:
+        require_event_perm(db, user, event, "assets.trash")
     where = drive.where_for(db, event.id, scope)
     total = db.scalar(select(func.count()).select_from(MediaAsset).where(*where)) or 0
     rows = list(
@@ -518,14 +517,13 @@ def patch_asset(
     if not sent:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Nothing to change")
 
-    if "faces_excluded" in sent and event_role(db, user, asset) not in WRITE_ROLES:
-        # a biometric setting: workspace writers only, not an assigned collaborator
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Your role does not allow this.")
+    if "faces_excluded" in sent:
+        require_event_perm(db, user, asset, "ai.rescan")
     if "hidden" in sent and body.hidden is None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "hidden must be true or false")
-    if "hidden" in sent and body.hidden is False and event_role(db, user, asset) not in WRITE_ROLES:
-        # showing a hidden photo to guests is a publication decision, like the bulk "unhide"
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Your role does not allow publishing photos.")
+    if "hidden" in sent and body.hidden is False:
+        # showing a hidden photo to guests is a publication decision
+        require_event_perm(db, user, asset, "assets.visibility")
     if "faces_excluded" in sent and body.faces_excluded is None:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "faces_excluded must be true or false"
@@ -544,13 +542,9 @@ def patch_asset(
                 status.HTTP_422_UNPROCESSABLE_CONTENT, f"At most {drive.MAX_TAGS} tags per photo"
             )
         taken_off = set(asset.tags or []) - set(tags)
-        if taken_off & collections.private_tags(db, asset.event_id) and event_role(
-            db, user, asset
-        ) not in WRITE_ROLES:
+        if taken_off & collections.private_tags(db, asset.event_id):
             # that tag keeps the photo in a private collection: removing it publishes the photo
-            raise HTTPException(
-                status.HTTP_403_FORBIDDEN, "Your role does not allow taking photos out of a private collection."
-            )
+            require_event_perm(db, user, asset, "assets.visibility")
         asset.tags = tags
         audit(
             db,
@@ -729,7 +723,7 @@ def get_asset_file(
     storage: Storage,
 ) -> StreamingResponse:
     enforce(db, "asset.file", str(user.id))
-    asset = load_asset(db, user, asset_id, need=None if kind == "original" else "assets.read")
+    asset = load_asset(db, user, asset_id, need="exports" if kind == "original" else "assets.read")
     if asset.status == "quarantined" and kind == "original":
         # a quarantined original (malware verdict or unreadable image) is never handed out
         raise HTTPException(status.HTTP_409_CONFLICT, "This file is quarantined")
@@ -769,7 +763,7 @@ def delete_asset(asset_id: uuid.UUID, user: CurrentUser, db: DbSession, storage:
 def trash_asset(asset_id: uuid.UUID, user: CurrentUser, db: DbSession) -> AssetOut:
     """Withdraw a photo: instantly gone from every guest view, not processed any more, its face
     data removed. Nothing is deleted from storage; `restore` undoes it, `DELETE` purges for good."""
-    asset = load_asset(db, user, asset_id)
+    asset = load_asset(db, user, asset_id, need="assets.trash")
     asset = db.execute(
         select(MediaAsset).where(MediaAsset.id == asset.id).with_for_update()
     ).scalar_one()
@@ -781,7 +775,7 @@ def trash_asset(asset_id: uuid.UUID, user: CurrentUser, db: DbSession) -> AssetO
 @router.post("/assets/{asset_id}/restore", response_model=AssetOut)
 def restore_asset(asset_id: uuid.UUID, user: CurrentUser, db: DbSession) -> AssetOut:
     """Bring a trashed photo back (as it was: a photo the owner hid before stays hidden)."""
-    asset = load_asset(db, user, asset_id)
+    asset = load_asset(db, user, asset_id, need="assets.trash")
     asset = db.execute(
         select(MediaAsset).where(MediaAsset.id == asset.id).with_for_update()
     ).scalar_one()
@@ -796,7 +790,7 @@ def restore_asset(asset_id: uuid.UUID, user: CurrentUser, db: DbSession) -> Asse
 def retry_processing(asset_id: uuid.UUID, user: CurrentUser, db: DbSession) -> AssetOut:
     """Queue processing again for a photo whose processing FAILED (storage trouble, timeouts).
     A photo that was refused as not-a-photo (quarantined) is not retryable: the file is the problem."""
-    asset = load_asset(db, user, asset_id, need="assets.write")
+    asset = load_asset(db, user, asset_id, need="assets.upload")
     asset = db.execute(
         select(MediaAsset).where(MediaAsset.id == asset.id).with_for_update()
     ).scalar_one()
@@ -847,7 +841,7 @@ def asset_link(
     security review), which is why the lifetime is short and nothing is cached or logged."""
     response.headers["Cache-Control"] = "no-store"
     enforce(db, "asset.link", str(user.id))
-    asset = load_asset(db, user, asset_id, need=None if kind == "original" else "assets.read")
+    asset = load_asset(db, user, asset_id, need="exports" if kind == "original" else "assets.read")
     if asset.status == "quarantined" and kind == "original":
         raise HTTPException(status.HTTP_409_CONFLICT, "This file is quarantined")
     obj = db.scalar(

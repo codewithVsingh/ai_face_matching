@@ -12,10 +12,10 @@ import { useGuestAssets, useGuestTree } from './hooks'
 
 const plural = (n: number) => `${n} photo${n === 1 ? '' : 's'}`
 
-function Card({ to, title, count, cover }: { to: string; title: string; count: number; cover: string | null }) {
+function Card({ to, title, count, cover, coverX = 50, coverY = 50 }: { to: string; title: string; count: number; cover: string | null; coverX?: number; coverY?: number }) {
   return (
     <Link to={to} className={cn('guest-card', !cover && 'guest-card-plain')}>
-      {cover && <img src={cover} alt="" loading="lazy" />}
+      {cover && <img src={cover} alt="" loading="lazy" style={{ objectPosition: `${coverX}% ${coverY}%` }} />}
       <span className="guest-card-label" style={cover ? undefined : { background: 'none' }}>
         <span className="guest-serif block text-lg leading-tight">{title}</span>
         <span className="text-xs opacity-90">{plural(count)}</span>
@@ -48,12 +48,19 @@ function Collections() {
         <ul className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {!s?.album_id && (t.albums.length !== 1 || t.unfiled_count > 0) && (
             <li>
-              <Card to="/guest/albums/all" title="All photos" count={total} cover={s?.event.cover_url ?? t.albums[0]?.cover_url ?? null} />
+              <Card
+                to="/guest/albums/all"
+                title="All photos"
+                count={total}
+                cover={s?.event.cover_url ?? t.albums[0]?.cover_url ?? null}
+                coverX={s?.event.cover_url ? (s.design?.cover_x ?? 50) : (t.albums[0]?.cover_x ?? 50)}
+                coverY={s?.event.cover_url ? (s.design?.cover_y ?? 50) : (t.albums[0]?.cover_y ?? 50)}
+              />
             </li>
           )}
           {t.albums.map((a) => (
             <li key={a.id}>
-              <Card to={`/guest/albums/${a.id}`} title={a.title} count={a.photo_count} cover={a.cover_url} />
+              <Card to={`/guest/albums/${a.id}`} title={a.title} count={a.photo_count} cover={a.cover_url} coverX={a.cover_x} coverY={a.cover_y} />
             </li>
           ))}
         </ul>

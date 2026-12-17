@@ -4,7 +4,7 @@ import { useOutletContext } from 'react-router'
 import { drive as driveApi } from '../../api/photographer'
 import type { Asset, BulkAction, EventItem } from '../../api/types'
 import { PhotoGrid } from '../../components/PhotoGrid'
-import { Alert, Button, Dialog, EmptyState, PageSpinner, TextField, useToast } from '../../components/ui'
+import { Alert, Button, Dialog, EmptyState, Icon, PageSpinner, TextField, useToast } from '../../components/ui'
 import { driveKeys, useAssets } from './queries'
 import { cn, formatDate } from '../../lib/format'
 import { useMe } from '../../lib/session'
@@ -81,8 +81,9 @@ export default function EventTrash() {
       </p>
 
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <label className="block min-w-44 flex-1 sm:max-w-xs">
+        <label className="relative block min-w-44 flex-1 sm:max-w-xs">
           <span className="sr-only">Search the trash</span>
+          <Icon name="search" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
           <input
             type="search"
             value={search}
@@ -90,8 +91,8 @@ export default function EventTrash() {
               setSearch(e.target.value)
               setAllKey(null)
             }}
-            placeholder="Search the trash"
-            className="h-10 w-full rounded-lg border border-line-strong bg-surface px-3 text-sm"
+            placeholder="Search the trash…"
+            className="h-9 w-full rounded-xl border border-line-strong bg-surface pl-9 pr-3 text-sm"
           />
         </label>
         <p className="mr-auto text-sm text-muted" role="status" aria-live="polite">

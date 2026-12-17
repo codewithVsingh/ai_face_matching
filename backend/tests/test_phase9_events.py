@@ -84,7 +84,7 @@ def test_archive_restore_and_published_is_derived_from_a_live_link(client):
     g = client.post(f"/api/events/{e['id']}/grants", json={"kind": "invite"})
     assert g.status_code == 201
     assert client.get(f"/api/events/{e['id']}").json()["published"] is True
-    assert client.delete(f"/api/grants/{g.json()['id']}").status_code == 204
+    assert client.post(f"/api/grants/{g.json()['id']}/revoke", json={"confirm_text": "REVOKE"}).status_code == 204
     assert client.get(f"/api/events/{e['id']}").json()["published"] is False  # revoked => private
     assert (
         client.patch(f"/api/events/{e['id']}", json={"state": "archived"}).json()["state"]
@@ -181,7 +181,11 @@ def test_collaborator_reaches_only_assigned_events_and_removal_revokes_at_once(
 
 
 def test_collaborator_can_work_with_photos_but_not_with_the_sensitive_parts(make_client, process):
-    owner, org, m = team_of(make_client, ("collaborator",))
+    owner, org, m = team_of(
+        make_client,
+        ("collaborator",),
+        permissions_by_role={"collaborator": ["assets.upload", "assets.write", "albums.write"]},
+    )
     collab, info = m["collaborator"]
     e = new_event(owner)
     owner.patch(
@@ -222,7 +226,11 @@ def upload_as(c, event_id, org, seed):
 
 
 def test_organizer_edits_details_and_manages_links_but_not_photos(make_client, process):
-    owner, org, m = team_of(make_client, ("organizer",))
+    owner, org, m = team_of(
+        make_client,
+        ("organizer",),
+        permissions_by_role={"organizer": ["event.edit", "links.create"]},
+    )
     org_c, info = m["organizer"]
     e = new_event(owner)
     pid = upload(owner, e["id"], jpeg_bytes(9)).json()["id"]
@@ -504,3 +512,52 @@ def test_defaults_stay_below_the_free_plan_allowance_and_tests_cannot_reach_the_
     assert "groq.com" in s.ai_base_url
     with pytest.raises(ai.AiUnavailable):
         ai.post_chat([], 10)  # the second lock inside the adapter
+
+
+def test_description_refine_and_three_per_day_event_limit(client, owner):
+    register(client)
+    ev1 = new_event(client, "Anchetty BRM")
+    ev2 = new_event(client, "Second Event")
+
+    st0 = client.get(f"/api/ai/status?event_id={ev1['id']}").json()
+    assert st0["event_desc_used_today"] == 0
+    assert st0["event_desc_limit_today"] == 3
+    assert st0["event_desc_remaining_today"] == 3
+
+    for i in range(1, 4):
+        r = client.post(
+            "/api/ai/event-description",
+            json={
+                "event_id": ev1["id"],
+                "event_type": "sports",
+                "place": "Anchetty",
+                "draft_text": "morning 10k race, 400 runners, medal ceremony",
+                "mode": "refine",
+            },
+        )
+        assert r.status_code == 200
+        body = r.json()
+        assert "morning 10k race" in body["description"].lower()
+        assert body["used_today"] == i
+        assert body["limit_today"] == 3
+        assert body["remaining_today"] == 3 - i
+
+    # 4th call on the same event today is rejected with 429
+    over = client.post(
+        "/api/ai/event-description",
+        json={
+            "event_id": ev1["id"],
+            "event_type": "sports",
+            "draft_text": "more notes",
+            "mode": "refine",
+        },
+    )
+    assert over.status_code == 429
+
+    # Another event still has all 3 free uses available today
+    ev2_status = client.get(f"/api/ai/status?event_id={ev2['id']}").json()
+    assert ev2_status["event_desc_remaining_today"] == 3
+
+    # Internal AI usage audits do not clutter the workspace activity feed
+    acts = client.get("/api/activity").json()["items"]
+    assert all(a["action"] != "ai.event_description" for a in acts)

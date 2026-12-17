@@ -54,7 +54,7 @@ def _load(db, event_id: uuid.UUID, export_id: uuid.UUID) -> ExportJob:
 def request_export(
     event_id: uuid.UUID, body: StaffExportRequest, user: CurrentUser, db: DbSession
 ) -> ExportOut:
-    event = load_event(db, user, event_id)
+    event = load_event(db, user, event_id, need="exports")
     settings = get_settings()
     enforce(db, "export.create", f"user:{user.id}")
     if event.state != "active":
@@ -138,7 +138,7 @@ def request_export(
 
 @router.get("", response_model=list[ExportOut])
 def list_exports(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> list[ExportOut]:
-    event = load_event(db, user, event_id)
+    event = load_event(db, user, event_id, need="exports")
     rows = db.scalars(
         select(ExportJob)
         .where(
@@ -155,7 +155,7 @@ def list_exports(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> list[
 def get_export(
     event_id: uuid.UUID, export_id: uuid.UUID, user: CurrentUser, db: DbSession
 ) -> ExportOut:
-    event = load_event(db, user, event_id)
+    event = load_event(db, user, event_id, need="exports")
     return export_out(_load(db, event.id, export_id), _base(event.id))
 
 
@@ -163,7 +163,7 @@ def get_export(
 def download_export(
     event_id: uuid.UUID, export_id: uuid.UUID, user: CurrentUser, db: DbSession, storage: Storage
 ):
-    event = load_event(db, user, event_id)
+    event = load_event(db, user, event_id, need="exports")
     e = _load(db, event.id, export_id)
     enforce(db, "guest.download", f"user:{user.id}")
     response = zip_response(storage, e, "event-photos.zip")
@@ -185,7 +185,7 @@ def download_export(
 def remove_export(
     event_id: uuid.UUID, export_id: uuid.UUID, user: CurrentUser, db: DbSession, storage: Storage
 ) -> Response:
-    event = load_event(db, user, event_id)
+    event = load_event(db, user, event_id, need="exports")
     e = _load(db, event.id, export_id)
     leftovers = exports.expire(db, [e], user.id)
     db.commit()

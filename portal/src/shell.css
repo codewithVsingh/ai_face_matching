@@ -8,32 +8,73 @@
   white-space: nowrap;
 }
 .shell {
-  --sidebar-w: 248px;
-  display: grid;
-  grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+  --sidebar-w: 244px;
+  --header-h: 60px;
+  display: flex;
+  flex-direction: column;
   min-height: 100dvh;
   background: #f5f7fb;
-  transition: grid-template-columns 0.18s ease;
 }
 .shell.is-collapsed {
   --sidebar-w: 72px;
 }
+.shell-frame {
+  display: grid;
+  grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+  flex: 1;
+  transition: grid-template-columns 0.18s ease;
+}
 .shell-sidebar {
   position: sticky;
-  top: 0;
-  height: 100dvh;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
+  top: var(--header-h);
+  height: calc(100dvh - var(--header-h));
   background: #fff;
   border-right: 1px solid #e2e8f2;
-  padding: 18px 14px 14px;
-  z-index: 40;
+  z-index: 35;
+  overflow: visible;
+}
+.shell-sidebar-inner {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 12px 14px;
   overflow-y: auto;
   overflow-x: hidden;
 }
+.shell-edge-toggle {
+  position: absolute;
+  top: 22px;
+  right: -13px;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  background: #fff;
+  border: 1px solid #dce3ef;
+  box-shadow: 0 2px 8px rgb(23 35 58 / 0.1);
+  display: grid;
+  place-items: center;
+  color: #4a5973;
+  z-index: 42;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    color 0.15s ease,
+    background-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.shell-edge-toggle:hover {
+  border-color: #b9c6f0;
+  color: #2139ce;
+  background: #f5f7ff;
+  box-shadow: 0 4px 12px rgb(33 57 206 / 0.14);
+}
+.shell-edge-toggle .ui-icon {
+  width: 15px;
+  height: 15px;
+}
 .shell-brand-row {
-  display: flex;
+  display: none;
   align-items: center;
   justify-content: space-between;
   padding-left: 6px;
@@ -123,9 +164,13 @@ a.shell-nav-link:hover {
   display: none;
 }
 .shell.is-collapsed .shell-nav-link,
-.shell.is-collapsed .sidebar-storage {
+.shell.is-collapsed .sidebar-storage,
+.shell.is-collapsed .workspace-switcher-trigger {
   justify-content: center;
   padding-inline: 0;
+}
+.shell.is-collapsed .sidebar-site {
+  display: none;
 }
 .shell.is-collapsed .shell-brand-row {
   justify-content: center;
@@ -139,16 +184,31 @@ a.shell-nav-link:hover {
 .shell-header {
   position: sticky;
   top: 0;
-  z-index: 30;
-  min-height: 64px;
-  background: #ffffffee;
+  z-index: 45;
+  min-height: var(--header-h);
+  background: #fffffff2;
   backdrop-filter: blur(12px);
   border-bottom: 1px solid #e2e8f2;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 8px 32px;
+  padding: 8px 24px 8px 18px;
+}
+.shell-header-brand {
+  flex: none;
+  font-size: 19px;
+}
+.shell-header-brand svg {
+  width: 28px;
+  height: 28px;
+}
+.shell-header-divider {
+  width: 1px;
+  height: 20px;
+  background: #dde3ef;
+  margin-inline: 6px;
+  flex: none;
 }
 .shell-header-left,
 .shell-header-right {
@@ -723,20 +783,29 @@ a.shell-nav-link:hover {
   }
 }
 @media (max-width: 959px) {
-  .shell,
-  .shell.is-collapsed {
+  .shell-frame,
+  .shell.is-collapsed .shell-frame {
     grid-template-columns: minmax(0, 1fr);
   }
   .shell-sidebar {
     position: fixed;
+    top: 0;
+    height: 100dvh;
     inset: 0 auto 0 0;
     width: min(300px, 86vw);
     transform: translateX(-102%);
     transition: transform 0.18s ease;
     box-shadow: 0 0 40px #0003;
+    z-index: 50;
   }
   .shell.is-open .shell-sidebar {
     transform: none;
+  }
+  .shell-edge-toggle {
+    display: none;
+  }
+  .shell-brand-row {
+    display: flex;
   }
   .shell.is-collapsed .shell-nav-label,
   .shell.is-collapsed .nav-caption,
@@ -755,9 +824,6 @@ a.shell-nav-link:hover {
   .icon-button.shell-menu-button {
     display: inline-grid;
   }
-  .icon-button.shell-collapse-button {
-    display: none;
-  }
   .shell-header {
     padding-inline: 14px;
   }
@@ -767,7 +833,9 @@ a.shell-nav-link:hover {
 }
 @media (max-width: 679px) {
   .profile-label,
-  .account-trigger > .ui-icon {
+  .account-trigger > .ui-icon,
+  .shell-header-divider,
+  .shell-crumbs {
     display: none;
   }
   .notification-panel {
@@ -786,8 +854,9 @@ a.shell-nav-link:hover {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .shell,
+  .shell-frame,
   .shell-sidebar,
+  .shell-edge-toggle,
   .ui-skeleton {
     transition: none;
     animation: none;

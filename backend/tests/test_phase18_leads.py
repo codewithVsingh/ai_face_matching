@@ -344,7 +344,15 @@ def test_a_confirmation_for_an_archived_event_is_no_good(world, mailbox, make_cl
 
 # ---- who may see the leads ----------------------------------------------------------------------------------------------
 def test_the_organizer_owns_the_leads_a_collaborator_never_sees_them(make_client, process):
-    owner, org, m = team_of(make_client, ("admin", "photographer", "collaborator", "organizer"))
+    owner, org, m = team_of(
+        make_client,
+        ("admin", "photographer", "collaborator", "organizer"),
+        permissions_by_role={
+            "admin": ["leads.manage"],
+            "photographer": ["leads.manage"],
+            "organizer": ["leads.manage"],
+        },
+    )
     h = {H: org}
     eid = new_event(owner, "Roles")["id"]
     base = f"/api/events/{eid}"
@@ -368,7 +376,7 @@ def test_the_organizer_owns_the_leads_a_collaborator_never_sees_them(make_client
         lambda: col.get(f"{base}/leads", headers=h),
         lambda: col.get(f"{base}/leads/export.csv", headers=h),
     ):
-        assert call().status_code == 404
+        assert call().status_code == 403
     stranger = make_client()
     register(stranger)
     assert stranger.get(f"{base}/leads").status_code == 404
@@ -426,7 +434,7 @@ def test_everything_goes_ninety_days_after_the_event(world, db):
     org = _event_row(db, world.eid)
     _lead(db, world.eid, org, "a@example.com")
     db.commit()
-    day = date.today()
+    day = datetime.now(UTC).date()  # the sweep counts in UTC; the local date differs around midnight
     db.execute(text("UPDATE event SET event_date = :d"), {"d": day - timedelta(days=89)})
     db.commit()
     leads.sweep(db)

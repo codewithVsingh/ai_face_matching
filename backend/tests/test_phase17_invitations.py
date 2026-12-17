@@ -236,7 +236,16 @@ def test_at_most_six_photos_on_the_page(world):
 def test_permissions_writers_and_organizers_manage_assigned_collaborators_only_look(
     make_client, process
 ):
-    owner, org, m = team_of(make_client, ("admin", "photographer", "collaborator", "organizer"))
+    owner, org, m = team_of(
+        make_client,
+        ("admin", "photographer", "collaborator", "organizer"),
+        permissions_by_role={
+            "admin": ["invitation.view", "invitation.manage"],
+            "photographer": ["invitation.view", "invitation.manage"],
+            "organizer": ["invitation.view", "invitation.manage"],
+            "collaborator": ["invitation.view"],
+        },
+    )
     h = {H: org}
     eid = new_event(owner, "Roles")["id"]
     add_photo(owner, eid, [0])
@@ -273,7 +282,7 @@ def test_permissions_writers_and_organizers_manage_assigned_collaborators_only_l
         lambda: collab.delete(f"{base}/replies", headers=h),
         lambda: collab.get(f"{base}/replies/export.csv", headers=h),
     ):
-        assert call().status_code == 404
+        assert call().status_code == 403
     assert organizer.get(base, headers=h).json()["can_manage"] is True
     assert save(organizer, eid, headers=h, title="By the organiser")["draft"]["title"] == "By the organiser"
     assert publish(organizer, eid, headers=h)["status"] == "published"
@@ -605,6 +614,6 @@ def test_the_gallery_and_the_invitation_are_independent(world):
     assert anon.get("/api/guest/session").status_code == 401
     assert anon.get("/api/guest/assets").status_code == 401
     # revoking every gallery link leaves the invitation untouched
-    assert world.client.delete(f"/api/grants/{grant['id']}").status_code == 204
+    assert world.client.post(f"/api/grants/{grant['id']}/revoke", json={"confirm_text": "REVOKE"}).status_code == 204
     assert page(anon, token)["locked"] is False
     assert (datetime.now(UTC) - timedelta(days=1)) < datetime.now(UTC)  # (clock sanity for the suite)

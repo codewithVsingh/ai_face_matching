@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router'
 import { workspacesApi } from '../api/photographer'
-import { Alert, Button, Logo, PageSpinner } from '../components/ui'
+import { Alert, Button, Logo, PageSpinner, useToast } from '../components/ui'
 import {
   BrandFields,
   BusinessFields,
@@ -35,6 +35,7 @@ export default function Onboarding() {
   const profile = useWorkspaceProfile()
   const qc = useQueryClient()
   const navigate = useNavigate()
+  const toast = useToast()
   const [step, setStep] = useState(0)
   const [draft, setDraft] = useState<ProfileDraft | null>(null)
   const loaded = useRef(false)
@@ -55,7 +56,10 @@ export default function Onboarding() {
       await workspacesApi.update(id, patchFrom(draft!, KEYS[step]))
       if (done) await workspacesApi.onboarding(id, 'completed')
     },
-    onSuccess: async (_d, done) => (done ? finish() : setStep((s) => s + 1)),
+    onSuccess: async (_d, done) => {
+      toast.show(done ? 'Workspace setup saved.' : 'Step saved.', 'success')
+      return done ? finish() : setStep((s) => s + 1)
+    },
   })
   const skip = useMutation({
     mutationFn: () => workspacesApi.onboarding(active!.org_id, 'skipped'),

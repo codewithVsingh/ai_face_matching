@@ -244,14 +244,16 @@ def logo_url(org: Organization) -> str | None:
     return f"/api/workspaces/{org.id}/logo?v={org.logo_sha256[:12]}" if org.logo_sha256 else None
 
 
-def workspace_out(db, org: Organization, role: str) -> WorkspaceOut:
+def workspace_out(
+    db, org: Organization, role: str, granted: list[str] | None = None
+) -> WorkspaceOut:
     pct, missing = _completeness(org)
     return WorkspaceOut(
         id=org.id,
         name=org.name,
         role=role,
         role_label=permissions.ROLE_LABELS[role],
-        capabilities=permissions.capabilities_of(role),
+        capabilities=permissions.capabilities_of(role, granted),
         onboarding_status=org.onboarding_status,
         business_type=org.business_type,
         description=org.description,
@@ -272,14 +274,14 @@ def workspace_out(db, org: Organization, role: str) -> WorkspaceOut:
     )
 
 
-def _need(role: str, capability: str) -> None:
-    if not permissions.can(role, capability):
+def _need(m: Membership, capability: str) -> None:
+    if not permissions.has_perm(m.role, m.permissions, capability):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Your role does not allow this.")
 
 
-def _ctx(db, user, org_id: uuid.UUID) -> tuple[Organization, str]:
+def _ctx(db, user, org_id: uuid.UUID) -> tuple[Organization, Membership]:
     m = load_membership(db, user, org_id)
-    return db.get(Organization, org_id), m.role
+    return db.get(Organization, org_id), m
 
 
 def _apply_profile(org: Organization, body: ProfilePatch) -> list[str]:
@@ -317,16 +319,21 @@ def _apply_profile(org: Organization, body: ProfilePatch) -> list[str]:
 @router.get("", response_model=list[WorkspaceOut])
 def list_workspaces(user: CurrentUser, db: DbSession) -> list[WorkspaceOut]:
     rows = db.execute(
-        select(Organization, Membership.role)
+        select(Organization, Membership)
         .join(Membership, Membership.org_id == Organization.id)
         .where(Membership.user_id == user.id)
         .order_by(Membership.created_at, Organization.name)
     ).all()
-    return [workspace_out(db, o, r) for o, r in rows]
+    return [workspace_out(db, o, m.role, m.permissions) for o, m in rows]
 
 
 @router.post("", response_model=WorkspaceOut, status_code=status.HTTP_201_CREATED)
 def create_workspace(body: WorkspaceCreate, user: CurrentUser, db: DbSession) -> WorkspaceOut:
+    if not permissions.can_create_workspace(user.account_type):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "Creating additional workspaces is available on Photography Studio and Event Organiser plans. Upgrade your subscription or contact your administrator.",
+        )
     enforce(db, "workspace.create", f"user:{user.id}")
     owned = db.scalar(
         select(func.count())
@@ -360,16 +367,18 @@ def create_workspace(body: WorkspaceCreate, user: CurrentUser, db: DbSession) ->
 
 @router.get("/{org_id}", response_model=WorkspaceOut)
 def get_workspace(org_id: uuid.UUID, user: CurrentUser, db: DbSession) -> WorkspaceOut:
-    org, role = _ctx(db, user, org_id)
-    return workspace_out(db, org, role)
+    org, m = _ctx(db, user, org_id)
+    return workspace_out(db, org, m.role, m.permissions)
 
 
 @router.get("/{org_id}/permissions")
 def permission_matrix(org_id: uuid.UUID, user: CurrentUser, db: DbSession) -> dict:
-    """The role/capability table, for the team screen to explain what each role can do."""
-    _org, role = _ctx(db, user, org_id)
+    """The role/capability table and granular permission catalog, for the team screen."""
+    _org, m = _ctx(db, user, org_id)
+    role = m.role
     return {
         "you": role,
+        "can_edit_permissions": role == "owner",
         "roles": [
             {
                 "role": r,
@@ -380,6 +389,8 @@ def permission_matrix(org_id: uuid.UUID, user: CurrentUser, db: DbSession) -> di
             for r in permissions.ROLES
         ],
         "assignable_by_you": list(permissions.ASSIGNABLE.get(role, ())),
+        "groups": permissions.PERMISSION_GROUPS,
+        "strict_owner_only": sorted(permissions.STRICT_OWNER_PERMISSIONS),
     }
 
 
@@ -387,8 +398,8 @@ def permission_matrix(org_id: uuid.UUID, user: CurrentUser, db: DbSession) -> di
 def update_workspace(
     org_id: uuid.UUID, body: ProfilePatch, user: CurrentUser, db: DbSession
 ) -> WorkspaceOut:
-    org, role = _ctx(db, user, org_id)
-    _need(role, "workspace.manage")
+    org, m = _ctx(db, user, org_id)
+    _need(m, "workspace.manage")
     fields = _apply_profile(org, body)
     audit(
         db,
@@ -400,7 +411,7 @@ def update_workspace(
         fields=fields,
     )
     db.commit()
-    return workspace_out(db, org, role)
+    return workspace_out(db, org, m.role, m.permissions)
 
 
 @router.post("/{org_id}/onboarding", response_model=WorkspaceOut)
@@ -409,8 +420,8 @@ def finish_onboarding(
 ) -> WorkspaceOut:
     """Save whatever the onboarding screens collected and mark them completed or skipped. Both are
     final for the screens (they are not shown again); everything stays editable in settings."""
-    org, role = _ctx(db, user, org_id)
-    _need(role, "workspace.manage")
+    org, m = _ctx(db, user, org_id)
+    _need(m, "workspace.manage")
     fields = [f for f in _apply_profile(org, body) if f != "status"]
     org.onboarding_status = body.status
     audit(
@@ -423,7 +434,7 @@ def finish_onboarding(
         fields=fields,
     )
     db.commit()
-    return workspace_out(db, org, role)
+    return workspace_out(db, org, m.role, m.permissions)
 
 
 # ---- logo -----------------------------------------------------------------------------------------
@@ -431,8 +442,8 @@ def finish_onboarding(
 async def put_logo(
     org_id: uuid.UUID, user: CurrentUser, db: DbSession, file: Annotated[UploadFile, File()]
 ) -> WorkspaceOut:
-    org, role = _ctx(db, user, org_id)
-    _need(role, "workspace.manage")
+    org, m = _ctx(db, user, org_id)
+    _need(m, "workspace.manage")
     enforce(db, "workspace.logo", f"user:{user.id}")
     limit = get_settings().logo_max_bytes
     raw = await file.read(limit + 1)
@@ -468,13 +479,13 @@ async def put_logo(
         object_id=org.id,
     )
     db.commit()
-    return workspace_out(db, org, role)
+    return workspace_out(db, org, m.role, m.permissions)
 
 
 @router.delete("/{org_id}/logo", response_model=WorkspaceOut)
 def delete_logo(org_id: uuid.UUID, user: CurrentUser, db: DbSession) -> WorkspaceOut:
-    org, role = _ctx(db, user, org_id)
-    _need(role, "workspace.manage")
+    org, m = _ctx(db, user, org_id)
+    _need(m, "workspace.manage")
     org.logo_data = org.logo_content_type = org.logo_sha256 = org.logo_updated_at = None
     audit(
         db,
@@ -485,12 +496,12 @@ def delete_logo(org_id: uuid.UUID, user: CurrentUser, db: DbSession) -> Workspac
         object_id=org.id,
     )
     db.commit()
-    return workspace_out(db, org, role)
+    return workspace_out(db, org, m.role, m.permissions)
 
 
 @router.get("/{org_id}/logo")
 def get_logo(org_id: uuid.UUID, user: CurrentUser, db: DbSession) -> Response:
-    org, _role = _ctx(db, user, org_id)
+    org, _m = _ctx(db, user, org_id)
     if not org.logo_data:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No logo")
     return Response(
@@ -514,6 +525,8 @@ class MemberOut(BaseModel):
     joined_at: datetime
     is_you: bool
     you_can_manage: bool
+    permissions: list[str] = []
+    effective_permissions: list[str] = []
 
 
 class InvitationOut(BaseModel):
@@ -521,6 +534,7 @@ class InvitationOut(BaseModel):
     email: str
     role: str
     role_label: str
+    permissions: list[str] = []
     created_at: datetime
     expires_at: datetime
     expired: bool
@@ -541,11 +555,37 @@ class InviteIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     email: EmailStr
     role: Literal["owner", "admin", "photographer", "collaborator", "organizer"]
+    permissions: list[str] = Field(default_factory=list, max_length=60)
 
 
 class RoleIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     role: Literal["owner", "admin", "photographer", "collaborator", "organizer"]
+
+
+class PermissionsIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    permissions: list[str] = Field(default_factory=list, max_length=60)
+
+
+def _member_out(m: Membership, u: User, actor_role: str, actor_id: uuid.UUID) -> MemberOut:
+    granted = (
+        sorted(permissions.GRANTABLE_PERMISSIONS)
+        if m.role == "owner"
+        else permissions.normalize_grants(m.permissions)
+    )
+    return MemberOut(
+        user_id=u.id,
+        email=u.email,
+        display_name=u.display_name,
+        role=m.role,
+        role_label=permissions.ROLE_LABELS[m.role],
+        joined_at=m.created_at,
+        is_you=u.id == actor_id,
+        you_can_manage=u.id != actor_id and permissions.may_manage(actor_role, m.role),
+        permissions=granted,
+        effective_permissions=sorted(permissions.resolve_member_permissions(m.role, m.permissions)),
+    )
 
 
 def _invitation_out(inv: WorkspaceInvitation, inviter: str | None) -> InvitationOut:
@@ -554,6 +594,7 @@ def _invitation_out(inv: WorkspaceInvitation, inviter: str | None) -> Invitation
         email=inv.email,
         role=inv.role,
         role_label=permissions.ROLE_LABELS[inv.role],
+        permissions=permissions.normalize_grants(inv.permissions),
         created_at=inv.created_at,
         expires_at=inv.expires_at,
         expired=inv.expires_at <= datetime.now(UTC),
@@ -563,48 +604,40 @@ def _invitation_out(inv: WorkspaceInvitation, inviter: str | None) -> Invitation
 
 @router.get("/{org_id}/members", response_model=list[MemberOut])
 def list_members(org_id: uuid.UUID, user: CurrentUser, db: DbSession) -> list[MemberOut]:
-    _org, role = _ctx(db, user, org_id)
-    _need(role, "team.view")
+    _org, actor_m = _ctx(db, user, org_id)
+    _need(actor_m, "team.view")
     rows = db.execute(
         select(Membership, User)
         .join(User, User.id == Membership.user_id)
         .where(Membership.org_id == org_id)
         .order_by(Membership.created_at, User.display_name)
     ).all()
-    return [
-        MemberOut(
-            user_id=u.id,
-            email=u.email,
-            display_name=u.display_name,
-            role=m.role,
-            role_label=permissions.ROLE_LABELS[m.role],
-            joined_at=m.created_at,
-            is_you=u.id == user.id,
-            you_can_manage=u.id != user.id and permissions.may_manage(role, m.role),
-        )
-        for m, u in rows
-    ]
+    return [_member_out(m, u, actor_m.role, user.id) for m, u in rows]
 
 
 @router.patch("/{org_id}/members/{member_id}", response_model=MemberOut)
 def change_member_role(
     org_id: uuid.UUID, member_id: uuid.UUID, body: RoleIn, user: CurrentUser, db: DbSession
 ) -> MemberOut:
-    _org, role = _ctx(db, user, org_id)
-    _need(role, "team.manage")
-    m = team.change_role(db, org_id, user, role, member_id, body.role)
+    _org, actor_m = _ctx(db, user, org_id)
+    _need(actor_m, "team.manage")
+    m = team.change_role(db, org_id, user, actor_m.role, member_id, body.role)
     db.commit()
     u = db.get(User, member_id)
-    return MemberOut(
-        user_id=member_id,
-        email=u.email,
-        display_name=u.display_name,
-        role=m.role,
-        role_label=permissions.ROLE_LABELS[m.role],
-        joined_at=m.created_at,
-        is_you=member_id == user.id,
-        you_can_manage=member_id != user.id and permissions.may_manage(role, m.role),
-    )
+    return _member_out(m, u, actor_m.role, user.id)
+
+
+@router.patch("/{org_id}/members/{member_id}/permissions", response_model=MemberOut)
+def update_member_permissions(
+    org_id: uuid.UUID, member_id: uuid.UUID, body: PermissionsIn, user: CurrentUser, db: DbSession
+) -> MemberOut:
+    """Only a Studio Owner can grant or revoke granular feature permissions for a member."""
+    _org, actor_m = _ctx(db, user, org_id)
+    _need(actor_m, "team.permissions")
+    m = team.set_member_permissions(db, org_id, user, actor_m.role, member_id, body.permissions)
+    db.commit()
+    u = db.get(User, member_id)
+    return _member_out(m, u, actor_m.role, user.id)
 
 
 @router.delete("/{org_id}/members/{member_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -612,17 +645,17 @@ def remove_member(
     org_id: uuid.UUID, member_id: uuid.UUID, user: CurrentUser, db: DbSession
 ) -> None:
     """Remove a member, or leave the workspace yourself (any role; the last owner cannot)."""
-    _org, role = _ctx(db, user, org_id)
+    _org, actor_m = _ctx(db, user, org_id)
     if member_id != user.id:
-        _need(role, "team.manage")
-    team.remove_member(db, org_id, user, role, member_id)
+        _need(actor_m, "team.manage")
+    team.remove_member(db, org_id, user, actor_m.role, member_id)
     db.commit()
 
 
 @router.get("/{org_id}/invitations", response_model=list[InvitationOut])
 def list_invitations(org_id: uuid.UUID, user: CurrentUser, db: DbSession) -> list[InvitationOut]:
-    _org, role = _ctx(db, user, org_id)
-    _need(role, "team.view")
+    _org, actor_m = _ctx(db, user, org_id)
+    _need(actor_m, "team.view")
     rows = db.execute(
         select(WorkspaceInvitation, User.display_name)
         .outerjoin(User, User.id == WorkspaceInvitation.invited_by)
@@ -642,10 +675,12 @@ def list_invitations(org_id: uuid.UUID, user: CurrentUser, db: DbSession) -> lis
 def create_invitation(
     org_id: uuid.UUID, body: InviteIn, user: CurrentUser, db: DbSession
 ) -> InvitationCreated:
-    _org, role = _ctx(db, user, org_id)
-    _need(role, "team.manage")
+    _org, actor_m = _ctx(db, user, org_id)
+    _need(actor_m, "team.manage")
     enforce(db, "team.invite", f"user:{user.id}")
-    created = team.invite(db, org_id, user, role, str(body.email), body.role)
+    created = team.invite(
+        db, org_id, user, actor_m.role, str(body.email), body.role, body.permissions
+    )
     db.commit()
     out = _invitation_out(created.invitation, user.display_name)
     return InvitationCreated(
@@ -660,9 +695,9 @@ def create_invitation(
 def revoke_invitation(
     org_id: uuid.UUID, invitation_id: uuid.UUID, user: CurrentUser, db: DbSession
 ) -> None:
-    _org, role = _ctx(db, user, org_id)
-    _need(role, "team.manage")
-    team.revoke_invitation(db, org_id, user, role, invitation_id)
+    _org, actor_m = _ctx(db, user, org_id)
+    _need(actor_m, "team.manage")
+    team.revoke_invitation(db, org_id, user, actor_m.role, invitation_id)
     db.commit()
 
 
@@ -704,4 +739,5 @@ def accept_invitation(token: str, user: CurrentUser, db: DbSession) -> Workspace
     inv = team.find_invitation(db, token, lock=True)  # row lock: two clicks cannot both succeed
     org = team.accept(db, inv, user)
     db.commit()
-    return workspace_out(db, org, load_membership(db, user, org.id).role)
+    m = load_membership(db, user, org.id)
+    return workspace_out(db, org, m.role, m.permissions)

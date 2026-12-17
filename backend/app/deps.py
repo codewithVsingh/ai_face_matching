@@ -61,23 +61,28 @@ WORKSPACE_HEADER = "X-Workspace-Id"
 
 
 def load_membership(
-    db: Session, user: User, org_id: uuid.UUID, roles: tuple[str, ...] | None = None
+    db: Session,
+    user: User,
+    org_id: uuid.UUID,
+    roles: tuple[str, ...] | None = None,
+    *,
+    perm: str | None = None,
 ) -> Membership:
-    """The caller's membership of a workspace, optionally limited to some roles. Anything else is
-    a 404 (a workspace the caller is not in does not exist for them)."""
+    """The caller's membership of a workspace, optionally limited to roles or a permission."""
     q = select(Membership).where(Membership.org_id == org_id, Membership.user_id == user.id)
     if roles is not None:
         q = q.where(Membership.role.in_(roles))
     m = db.scalar(q)
     if m is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Workspace not found")
+    if perm is not None and not permissions.has_perm(m.role, m.permissions, perm):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Your role does not allow this.")
     return m
 
 
 def active_workspace(request: Request, user: CurrentUser, db: DbSession) -> uuid.UUID | None:
     """The workspace the portal is currently showing (`X-Workspace-Id`), validated against the
-    caller's memberships; None when the header is absent (lists then span every workspace, as
-    before Phase 8). A workspace the caller does not belong to is a 404."""
+    caller's memberships; None when the header is absent."""
     raw = request.headers.get(WORKSPACE_HEADER)
     if not raw:
         return None
@@ -96,6 +101,12 @@ def _not_found(what: str) -> HTTPException:
     return HTTPException(status.HTTP_404_NOT_FOUND, f"{what} not found")
 
 
+def _forbidden() -> HTTPException:
+    return HTTPException(
+        status.HTTP_403_FORBIDDEN, "You do not have permission to perform this action."
+    )
+
+
 def _assigned(db: Session, user_id: uuid.UUID, event_id: uuid.UUID) -> bool:
     return (
         db.scalar(
@@ -107,12 +118,21 @@ def _assigned(db: Session, user_id: uuid.UUID, event_id: uuid.UUID) -> bool:
     )
 
 
-def _scoped_ok(
-    db: Session, role: str, user_id: uuid.UUID, event_id: uuid.UUID, need: str | None
-) -> bool:
-    """May a collaborator/organiser do `need` on this event? Only when they are assigned to it AND their
-    role carries that capability. Checked on every request, so removing the assignment ends access."""
-    return bool(need) and permissions.event_can(role, need) and _assigned(db, user_id, event_id)
+def _check_member_event_access(
+    db: Session,
+    m: Membership,
+    user_id: uuid.UUID,
+    event_id: uuid.UUID,
+    roles: tuple[str, ...],
+    required_perm: str | None,
+    what: str,
+) -> None:
+    if roles == OWNER_ONLY and m.role != "owner":
+        raise _not_found(what)
+    if m.role in permissions.EVENT_SCOPED_ROLES and not _assigned(db, user_id, event_id):
+        raise _not_found(what)
+    if required_perm is not None and not permissions.has_perm(m.role, m.permissions, required_perm):
+        raise _forbidden()
 
 
 def load_event(
@@ -121,20 +141,27 @@ def load_event(
     event_id: uuid.UUID,
     roles: tuple[str, ...] = WRITE_ROLES,
     need: str | None = None,
+    *,
+    perm: str | None = None,
 ) -> Event:
-    """The event, if the caller may act on it. `roles` are the workspace roles that may always do it
-    (as before Phase 9). `need` additionally lets an *assigned* collaborator/organiser in when their
-    role carries that event capability; endpoints that pass no `need` stay closed to them."""
+    """The event, if the caller may act on it.
+
+    * Outsiders and unassigned scoped roles get 404.
+    * Strictly OWNER_ONLY operations return 404 to non-owners.
+    * Inside-event missing permissions return 403 when `perm` or `need` is not granted.
+    """
     row = db.execute(
-        select(Event, Membership.role)
+        select(Event, Membership)
         .join(Membership, Membership.org_id == Event.org_id)
         .where(Event.id == event_id, Membership.user_id == user.id)
     ).first()
-    if row is not None:
-        event, role = row
-        if role in roles or _scoped_ok(db, role, user.id, event.id, need):
-            return event
-    raise _not_found("Event")
+    if row is None:
+        raise _not_found("Event")
+    event, membership = row
+    _check_member_event_access(
+        db, membership, user.id, event.id, roles, perm or need, "Event"
+    )
+    return event
 
 
 def event_role(db: Session, user: User, event: Event) -> str | None:
@@ -146,6 +173,28 @@ def event_role(db: Session, user: User, event: Event) -> str | None:
     )
 
 
+def event_membership(db: Session, user: User, event: Event) -> Membership | None:
+    """The caller's Membership row for the event's workspace."""
+    return db.scalar(
+        select(Membership).where(
+            Membership.org_id == event.org_id, Membership.user_id == user.id
+        )
+    )
+
+
+def event_has_perm(db: Session, user: User, event: Event, perm: str) -> bool:
+    m = event_membership(db, user, event)
+    return m is not None and permissions.has_perm(m.role, m.permissions, perm)
+
+
+def require_event_perm(db: Session, user: User, event: Event, perm: str) -> None:
+    m = event_membership(db, user, event)
+    if m is None:
+        raise _not_found("Event")
+    if not permissions.has_perm(m.role, m.permissions, perm):
+        raise _forbidden()
+
+
 def load_scoped(
     db: Session,
     user: User,
@@ -154,33 +203,40 @@ def load_scoped(
     what: str,
     roles: tuple[str, ...],
     need: str | None,
+    *,
+    perm: str | None = None,
 ):
     """Album/folder/asset/upload/grant: found through the workspace, authorised like its event."""
     obj = db.get(model, row_id)
     if obj is None:
         raise _not_found(what)
-    role = db.scalar(
-        select(Membership.role).where(
+    m = db.scalar(
+        select(Membership).where(
             Membership.org_id == obj.org_id, Membership.user_id == user.id
         )
     )
-    if role is not None and (role in roles or _scoped_ok(db, role, user.id, obj.event_id, need)):
-        return obj
-    raise _not_found(what)
+    if m is None:
+        raise _not_found(what)
+    _check_member_event_access(db, m, user.id, obj.event_id, roles, perm or need, what)
+    return obj
 
 
-def load_album(db: Session, user: User, album_id: uuid.UUID, need: str | None = None) -> Album:
-    return load_scoped(db, user, Album, album_id, "Album", WRITE_ROLES, need)
+def load_album(
+    db: Session, user: User, album_id: uuid.UUID, need: str | None = None, *, perm: str | None = None
+) -> Album:
+    return load_scoped(db, user, Album, album_id, "Album", WRITE_ROLES, need, perm=perm)
 
 
-def load_folder(db: Session, user: User, folder_id: uuid.UUID, need: str | None = None) -> Folder:
+def load_folder(
+    db: Session, user: User, folder_id: uuid.UUID, need: str | None = None, *, perm: str | None = None
+) -> Folder:
     folder = db.get(Folder, folder_id)
     if folder is None:
         raise _not_found("Folder")
     album = db.get(Album, folder.album_id)
     if album is None:
         raise _not_found("Folder")
-    load_album(db, user, album.id, need)  # same rule as the album it lives in
+    load_album(db, user, album.id, need, perm=perm)
     return folder
 
 
@@ -190,5 +246,7 @@ def load_asset(
     asset_id: uuid.UUID,
     roles: tuple[str, ...] = WRITE_ROLES,
     need: str | None = None,
+    *,
+    perm: str | None = None,
 ) -> MediaAsset:
-    return load_scoped(db, user, MediaAsset, asset_id, "Asset", roles, need)
+    return load_scoped(db, user, MediaAsset, asset_id, "Asset", roles, need, perm=perm)

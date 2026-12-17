@@ -49,6 +49,8 @@ export function GalleryPreview({ look, studioName, brandColor, eventName, eventD
           when={look.show_date && eventDate ? formatDate(eventDate) : null}
           where={look.show_location ? eventLocation : null}
           cover={cover}
+          coverX={look.cover_x}
+          coverY={look.cover_y}
           titleId="preview-title"
           actions={
             <>

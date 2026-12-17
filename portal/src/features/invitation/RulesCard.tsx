@@ -5,7 +5,7 @@ import type { InvitationSettingsInput, InvitationState } from '../../api/types'
 import { Alert, Button, Card, CheckField, TextField, useToast } from '../../components/ui'
 import { instantToLocalInput, localInputToInstant } from './invitationModel'
 
-const selectCls = 'h-11 w-full rounded-lg border border-line-strong bg-surface px-2 text-[15px]'
+const selectCls = 'select-control h-11 w-full rounded-lg border border-line-strong bg-surface pl-3 pr-9 text-[15px]'
 const REMIND_CHOICES: { value: string; label: string }[] = [
   { value: '', label: 'No automatic reminder' },
   { value: '0', label: 'On the day' },

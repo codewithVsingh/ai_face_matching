@@ -32,14 +32,14 @@ from pathlib import Path
 from sqlalchemy import and_, delete, or_, select, text, update
 from sqlalchemy.orm import Session, sessionmaker
 
-from app import overlay, tombstones, watermark
+from app import overlay, permissions, tombstones, watermark
 from app.config import get_settings
-from app.deps import WRITE_ROLES
 from app.guest_deps import GuestContext, visible_asset_filter
 from app.mediastrip import StripError, strip_metadata
 from app.models import (
     AccessGrant,
     Event,
+    EventAssignment,
     ExportJob,
     GuestSession,
     MediaAsset,
@@ -249,13 +249,23 @@ def _plan(db: Session, export: ExportJob) -> tuple[str, list[MediaAsset], Event]
         ).all()
         return quality, list(assets), event
     member = db.scalar(
-        select(Membership.user_id).where(
+        select(Membership).where(
             Membership.user_id == export.user_id,
             Membership.org_id == event.org_id,
-            Membership.role.in_(WRITE_ROLES),
         )
     )
-    if member is None:
+    if member is None or not permissions.has_perm(member.role, member.permissions, "exports"):
+        return None
+    if (
+        member.role in permissions.EVENT_SCOPED_ROLES
+        and db.scalar(
+            select(EventAssignment.id).where(
+                EventAssignment.event_id == event.id,
+                EventAssignment.user_id == export.user_id,
+            )
+        )
+        is None
+    ):
         return None
     assets = db.scalars(
         select(MediaAsset)

@@ -173,10 +173,29 @@ describe('event settings', () => {
     expect(await screen.findByText('Use letters, digits and common punctuation.')).toBeInTheDocument()
   })
 
-  it('removes an existing watermark with one click', async () => {
+  it('turns an existing watermark off via toggle switch with one click', async () => {
     const m = setup(event({ watermark_text: 'Studio' }))
-    await userEvent.click(await screen.findByRole('button', { name: 'Remove' }))
+    expect(screen.queryByRole('button', { name: 'Remove' })).not.toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('switch', { name: 'Toggle watermark' }))
     await waitFor(() => expect(body(m, 'PATCH /api/events/e1')).toEqual({ watermark_text: null }))
+  })
+
+  it('toggles watermark and face matching via smooth switches and lets an event creator enable face matching', async () => {
+    const m = setup(event({ watermark_text: 'Studio', can_manage_face_search: true, face_search_enabled: false }), 'photographer')
+    const toggle = await screen.findByRole('switch', { name: 'Toggle watermark' })
+    expect(toggle).toHaveAttribute('aria-checked', 'true')
+    await userEvent.click(toggle)
+    await waitFor(() => expect(body(m, 'PATCH /api/events/e1')).toEqual({ watermark_text: null }))
+
+    const faceSwitch = screen.getByRole('switch', { name: 'Toggle face matching' })
+    expect(faceSwitch).toHaveAttribute('aria-checked', 'false')
+    await userEvent.click(faceSwitch)
+    expect(await screen.findByRole('dialog', { name: 'Turn on face matching?' })).toBeInTheDocument()
+  })
+
+  it('names workspace owners when a non-creator photographer cannot toggle face matching', async () => {
+    setup(event({ can_manage_face_search: false, owner_names: ['Asha Rao'] }), 'photographer')
+    expect(await screen.findByText(/Only a workspace owner \(Asha Rao\) or the event creator can change face matching\./)).toBeInTheDocument()
   })
 
   it('asks to archive before an event can be deleted', async () => {

@@ -19,10 +19,10 @@ from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, select
 
-from app import logos, watermark
+from app import logo_fetch, logos, watermark
 from app.audit import audit
 from app.config import get_settings
-from app.deps import WRITE_ROLES, CurrentUser, DbSession, load_event
+from app.deps import CurrentUser, DbSession, load_event
 from app.models import (
     MAX_SPONSOR_NAME,
     MAX_SPONSORS_PER_EVENT,
@@ -51,7 +51,7 @@ LogoSource = Literal["none", "workspace", "sponsor"]
 
 
 def _manage(db, user, event_id: uuid.UUID) -> Event:
-    return load_event(db, user, event_id, roles=WRITE_ROLES)  # sponsors.manage: full-access roles
+    return load_event(db, user, event_id, need="sponsors.manage")
 
 
 def _audit(db, event: Event, user, action: str, **meta) -> None:
@@ -254,6 +254,43 @@ async def put_sponsor_logo(
     s.logo_data, s.logo_content_type = data, "image/png"
     s.logo_sha256 = hashlib.sha256(data).hexdigest()
     _audit(db, event, user, "sponsor.logo_set", sponsor=str(s.id))
+    db.commit()
+    return sponsor_out(s)
+
+
+class FetchLogoIn(BaseModel):
+    url: str | None = Field(default=None, max_length=400)
+
+    @field_validator("url")
+    @classmethod
+    def _url(cls, v: str | None) -> str | None:
+        return clean_url(v)
+
+
+@router.post("/events/{event_id}/sponsors/{sponsor_id}/logo/fetch", response_model=SponsorOut)
+def fetch_sponsor_logo(
+    event_id: uuid.UUID,
+    sponsor_id: uuid.UUID,
+    user: CurrentUser,
+    db: DbSession,
+    body: FetchLogoIn | None = None,
+) -> SponsorOut:
+    event = _manage(db, user, event_id)
+    s = _sponsor(db, event, sponsor_id)
+    target = (body.url if body else None) or s.url
+    if not target:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "Add a https:// website address for this sponsor first.",
+        )
+    enforce(db, "sponsor.logo", f"user:{user.id}")
+    try:
+        data, _source = logo_fetch.fetch_logo_from_url(target)
+    except logo_fetch.LogoFetchError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from None
+    s.logo_data, s.logo_content_type = data, "image/png"
+    s.logo_sha256 = hashlib.sha256(data).hexdigest()
+    _audit(db, event, user, "sponsor.logo_fetched", sponsor=str(s.id))
     db.commit()
     return sponsor_out(s)
 

@@ -126,3 +126,56 @@ it('creates a password-protected album-scoped link then exposes its QR download'
     JSON.parse(String(mock.calls.find((c) => c.key === 'POST /api/events/e/grants')?.body)),
   ).toMatchObject({ album_id: 'a', kind: 'password', password: 'album-password', can_download: false })
 })
+
+it('shows storage flush stacked bar, filter pills, category breakdown and remaining space', async () => {
+  const seen: string[] = []
+  mockFetch({
+    'GET /api/account/usage': ({ url }) => {
+      seen.push(url)
+      return {
+        body: {
+          total_bytes: 1_900_000,
+          organizations: [
+            {
+              org_id: 'o',
+              org_name: 'Rao Studio',
+              role: 'owner',
+              original_bytes: 1_000_000,
+              preview_bytes: 700_000,
+              thumbnail_bytes: 150_000,
+              export_bytes: 50_000,
+              total_bytes: 1_900_000,
+              photo_count: 24,
+              event_count: 1,
+              pending_deletions: 0,
+              quota_bytes: 10_000_000,
+              available_bytes: 8_100_000,
+            },
+          ],
+        },
+      }
+    },
+    'GET /api/events': {
+      body: [{ id: 'ev1', org_id: 'o', name: 'Sample Wedding', event_date: null, state: 'active', face_search_enabled: false, watermark_text: null, created_at: '', asset_count: 24 }],
+    },
+    'GET /api/events/ev1/albums': {
+      body: [{ id: 'al1', event_id: 'ev1', title: 'Haldi', position: 0, asset_count: 8 }],
+    },
+  })
+  renderApp(<Storage />)
+  expect(await screen.findByRole('img', { name: /Storage distribution:/ })).toBeInTheDocument()
+  expect(screen.getByText('Rao Studio')).toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: 'Workspace breakdown' })).not.toBeInTheDocument()
+  for (const label of ['Original photographs', 'Web previews', 'Thumbnails', 'Prepared ZIPs', 'Remaining space']) {
+    expect(screen.getAllByText(label).length).toBeGreaterThan(0)
+  }
+  expect(screen.getByText(/19% used/)).toBeInTheDocument()
+
+  await userEvent.click(screen.getByRole('button', { name: 'Filter by file type' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Original photos' }))
+  await waitFor(() => expect(seen.some((u) => u.includes('file_type=original'))).toBe(true))
+
+  await userEvent.click(screen.getByRole('button', { name: 'Filter by event or album' }))
+  await userEvent.click(await screen.findByRole('button', { name: /Haldi/ }))
+  await waitFor(() => expect(seen.some((u) => u.includes('album_id=al1'))).toBe(true))
+})

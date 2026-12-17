@@ -207,11 +207,11 @@ export function GuestViewer({ items, index, onIndexChange, onClose, onNearEnd, o
     <dialog ref={ref} aria-label="Photo viewer" data-guest-viewer onClose={onClose} className="guest-viewer">
       {item && index !== null && (
         <div className="flex h-full flex-col">
-          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
-            <p className="whitespace-nowrap text-sm text-white/80" aria-live="polite">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5">
+            <p className="whitespace-nowrap text-xs font-medium text-white/80" aria-live="polite">
               {index + 1} / {items.length}
             </p>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               <button type="button" className="guest-viewer-btn" aria-label="Zoom out" onClick={() => setZ(zoom / 1.4)}>
                 −
               </button>
@@ -227,10 +227,10 @@ export function GuestViewer({ items, index, onIndexChange, onClose, onNearEnd, o
                 </button>
               )}
               <button type="button" className="guest-viewer-btn" aria-label="Full screen" onClick={() => void toggleFullscreen()}>
-                <Icon name="expand" className="size-5" />
+                <Icon name="expand" className="size-4" />
               </button>
               <button type="button" className="guest-viewer-btn" onClick={onClose} aria-label="Close viewer">
-                <Icon name="close" className="size-5" />
+                <Icon name="close" className="size-4" />
               </button>
             </div>
           </div>
@@ -261,12 +261,24 @@ export function GuestViewer({ items, index, onIndexChange, onClose, onNearEnd, o
               ›
             </button>
           </div>
-          <div className="flex flex-wrap items-center justify-center gap-2 px-3 py-3" style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
+          <div className="flex flex-wrap items-center justify-center gap-3 px-3 py-1.5" style={{ paddingBottom: 'max(0.45rem, env(safe-area-inset-bottom))' }}>
             {proof ? (
               <ProofViewerBar assetId={item.id} proof={proof} />
             ) : (
               <button type="button" className="guest-viewer-btn" aria-pressed={item.favorite} onClick={() => onFavorite(item)}>
-                <span aria-hidden="true">{item.favorite ? '♥' : '♡'}</span> {item.favorite ? 'Favourite' : 'Add to favourites'}
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 24 24"
+                  className="size-4 shrink-0 transition-transform duration-150"
+                  fill={item.favorite ? 'currentColor' : 'none'}
+                  stroke="currentColor"
+                  strokeWidth={2}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M12 20.5s-7-4.35-9.2-8.4C1.2 9.1 2.7 5.5 6.3 5.1c2.1-.2 3.8.9 5.7 2.9 1.9-2 3.6-3.1 5.7-2.9 3.6.4 5.1 4 3.5 7-2.2 4.05-9.2 8.4-9.2 8.4z" />
+                </svg>
+                <span>{item.favorite ? 'Favourite' : 'Add to favourites'}</span>
               </button>
             )}
             {item.download_url && (
@@ -283,8 +295,8 @@ export function GuestViewer({ items, index, onIndexChange, onClose, onNearEnd, o
             )}
           </div>
           {onAskRemoval && (
-            <p className="pb-3 text-center">
-              <button type="button" className="text-sm text-white/70 underline underline-offset-2 hover:text-white" onClick={() => onAskRemoval(item)}>
+            <p className="pb-1.5 text-center leading-none">
+              <button type="button" className="text-[11px] text-white/55 underline underline-offset-2 hover:text-white/85" onClick={() => onAskRemoval(item)}>
                 Ask the studio to remove this photo
               </button>
             </p>

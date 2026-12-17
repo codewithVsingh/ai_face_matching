@@ -39,7 +39,7 @@ export function Engagement({ a, print }: { a: EngagementData; print?: boolean })
             <div className="flex flex-wrap items-center gap-2">
               <label className="text-sm">
                 <span className="sr-only">Measure</span>
-                <select className="rounded-lg border border-line bg-surface px-2 py-1.5 text-sm" value={metric} onChange={(e) => setMetric(e.target.value as SeriesMetric)}>
+                <select className="select-control rounded-lg border border-line-strong bg-surface py-1.5 pl-3 pr-9 text-sm" value={metric} onChange={(e) => setMetric(e.target.value as SeriesMetric)}>
                   {SERIES_METRICS.map((m) => (
                     <option key={m.id} value={m.id}>
                       {m.label}

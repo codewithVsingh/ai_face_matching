@@ -2,12 +2,13 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { guest, guestExtras } from '../../api/guest'
+import type { GuestOtpChallenge } from '../../api/guest'
 import { ApiError, isPaused } from '../../api/http'
-import { Alert, Button, Card, PageSpinner, TextField } from '../../components/ui'
+import { Alert, Button, Card, Logo, PageSpinner, TextField } from '../../components/ui'
 import { APP_NAME } from '../../lib/brand'
 import { PausedNotice } from './PausedNotice'
 
-type View = 'entering' | 'password' | 'invalid' | 'throttled' | 'error' | 'paused'
+type View = 'entering' | 'password' | 'otp' | 'invalid' | 'throttled' | 'error' | 'paused'
 
 /**
  * `/g/:token` - what a QR code or shared link opens. `mode="return"` is `/g/r/:token`, the link in an
@@ -23,10 +24,26 @@ export default function GuestEnter({ mode = 'link' }: { mode?: 'link' | 'return'
   const [view, setView] = useState<View>('entering')
   const [password, setPassword] = useState('')
   const [wrong, setWrong] = useState(false)
+  const [contact, setContact] = useState('')
+  const [challenge, setChallenge] = useState<GuestOtpChallenge | null>(null)
+  const [otpCode, setOtpCode] = useState('')
+  const [wrongOtp, setWrongOtp] = useState(false)
   const started = useRef(false)
 
+  const sendOtp = useMutation({
+    mutationFn: () => guest.requestOtp(token, contact.trim()),
+    onSuccess: (res) => {
+      setChallenge(res)
+      setOtpCode('')
+      setWrongOtp(false)
+    },
+  })
+
   const enter = useMutation({
-    mutationFn: (pw?: string) => (mode === 'return' ? guestExtras.returnToGallery(token, pw) : guest.enter(token, pw, fromQr ? 'qr' : undefined)),
+    mutationFn: (vars?: { pw?: string; otp?: { contact: string; otp_code: string; challenge_token: string } }) =>
+      mode === 'return'
+        ? guestExtras.returnToGallery(token, vars?.pw)
+        : guest.enter(token, vars?.pw, fromQr ? 'qr' : undefined, vars?.otp),
     onSuccess: (session) => {
       qc.removeQueries({ queryKey: ['guest'] })
       qc.setQueryData(['guest', 'session'], session)
@@ -40,6 +57,11 @@ export default function GuestEnter({ mode = 'link' }: { mode?: 'link' | 'return'
       else if (e instanceof ApiError && e.status === 401 && e.code === 'wrong_password') {
         setView('password')
         setWrong(true)
+      } else if (e instanceof ApiError && e.status === 401 && e.code === 'otp_required') {
+        setView('otp')
+      } else if (e instanceof ApiError && e.status === 401 && e.code === 'wrong_otp') {
+        setView('otp')
+        setWrongOtp(true)
       }
       else if (e instanceof ApiError && e.status === 404) setView('invalid')
       else if (e instanceof ApiError && e.status === 429) setView('throttled')
@@ -60,14 +82,17 @@ export default function GuestEnter({ mode = 'link' }: { mode?: 'link' | 'return'
         note={pausedNote}
         onRetry={() => {
           setView('entering')
-          enter.mutate(password || undefined)
+          enter.mutate({ pw: password || undefined })
         }}
       />
     )
 
   return (
     <div className="mx-auto max-w-md px-4 py-16">
-      <p className="text-center font-display text-lg font-semibold">{APP_NAME}</p>
+      <p className="flex items-center justify-center gap-2 font-display text-lg font-semibold">
+        <Logo className="size-6" />
+        <span>{APP_NAME}</span>
+      </p>
       {view === 'password' && (
         <Card className="mt-6">
           <h1 className="font-display text-2xl font-semibold">This gallery is password protected</h1>
@@ -77,13 +102,110 @@ export default function GuestEnter({ mode = 'link' }: { mode?: 'link' | 'return'
             onSubmit={(e) => {
               e.preventDefault()
               setWrong(false)
-              enter.mutate(password)
+              enter.mutate({ pw: password })
             }}
           >
             <TextField label="Password" type="password" autoComplete="off" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus required error={wrong ? 'That password isn’t right.' : null} />
             <Button type="submit" size="lg" className="w-full" loading={enter.isPending}>
               Open gallery
             </Button>
+          </form>
+        </Card>
+      )}
+      {view === 'otp' && (
+        <Card className="mt-6">
+          <h1 className="font-display text-2xl font-semibold">Verify to view this gallery</h1>
+          <p className="mt-1 text-[15px] text-muted">
+            Enter your e-mail address to get a one-time code. Test mode: nothing is e-mailed yet, so the code appears here.
+          </p>
+          <form
+            className="mt-5 space-y-4"
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (!challenge) {
+                sendOtp.mutate()
+                return
+              }
+              setWrongOtp(false)
+              enter.mutate({
+                pw: password || undefined,
+                otp: {
+                  contact: challenge.contact,
+                  otp_code: otpCode.trim(),
+                  challenge_token: challenge.challenge_token,
+                },
+              })
+            }}
+          >
+            <TextField
+              label="E-mail address"
+              type="email"
+              autoComplete="email"
+              value={contact}
+              placeholder="name@example.com"
+              onChange={(e) => {
+                setContact(e.target.value)
+                if (challenge) setChallenge(null)
+              }}
+              autoFocus
+              required
+            />
+            {!challenge && (
+              <>
+                {sendOtp.error && <Alert>{sendOtp.error.message}</Alert>}
+                <Button type="submit" size="lg" className="w-full" loading={sendOtp.isPending}>
+                  Get code
+                </Button>
+              </>
+            )}
+            {challenge && (
+              <>
+                {challenge.test_otp && (
+                  <div className="flex items-center justify-between gap-3 rounded-xl border border-brand-200 bg-brand-50 px-3.5 py-2.5 text-sm text-brand-900">
+                    <div>
+                      <span className="block text-[11px] font-semibold uppercase tracking-wider text-brand-700">
+                        Test code
+                      </span>
+                      <strong className="font-mono text-base tracking-widest tabular-nums">{challenge.test_otp}</strong>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => setOtpCode(challenge.test_otp ?? '')}
+                    >
+                      Use code
+                    </Button>
+                  </div>
+                )}
+                <TextField
+                  label="6-digit code"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  value={otpCode}
+                  onChange={(e) => setOtpCode(e.target.value.replace(/\D+/g, '').slice(0, 6))}
+                  placeholder="Enter 6-digit code"
+                  error={wrongOtp ? 'That code is wrong or has expired. Please try again.' : null}
+                  required
+                />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => sendOtp.mutate()}
+                    disabled={sendOtp.isPending}
+                    className="text-xs font-medium text-brand-700 underline hover:text-brand-800"
+                  >
+                    Get a new code
+                  </button>
+                </div>
+                {sendOtp.error && <Alert>{sendOtp.error.message}</Alert>}
+                <Button type="submit" size="lg" className="w-full" loading={enter.isPending} disabled={otpCode.length < 6}>
+                  Open gallery
+                </Button>
+              </>
+            )}
           </form>
         </Card>
       )}
@@ -106,7 +228,7 @@ export default function GuestEnter({ mode = 'link' }: { mode?: 'link' | 'return'
             className="mt-4"
             onClick={() => {
               setView('entering')
-              enter.mutate(password || undefined)
+              enter.mutate({ pw: password || undefined })
             }}
           >
             Try again

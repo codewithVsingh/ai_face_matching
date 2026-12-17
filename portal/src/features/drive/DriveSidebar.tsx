@@ -27,10 +27,10 @@ export type { Collection }
 const LIBS: { key: Library; label: string; icon: IconName; count: (s: DriveSummary) => number | null }[] = [
   { key: 'all', label: 'All photos', icon: 'photo', count: (s) => s.all },
   { key: 'recent', label: 'Recent uploads', icon: 'clock', count: (s) => s.recent },
-  { key: 'favorites', label: 'Favorites', icon: 'star', count: (s) => s.favorites },
+  { key: 'favorites', label: 'Favorites', icon: 'heart', count: (s) => s.favorites },
   { key: 'processing', label: 'Processing', icon: 'activity', count: (s) => s.processing },
   { key: 'failed', label: 'Failed uploads', icon: 'alert', count: (s) => s.failed + s.quarantined },
-  { key: 'highlights', label: 'Highlights', icon: 'brand', count: (s) => s.highlights ?? 0 },
+  { key: 'highlights', label: 'Highlights', icon: 'star', count: (s) => s.highlights ?? 0 },
   { key: 'hidden', label: 'Hidden', icon: 'eyeoff', count: (s) => s.hidden },
   { key: 'unfiled', label: 'Not in an album', icon: 'folder', count: (s) => s.unfiled },
 ]

@@ -56,6 +56,7 @@ class MeOut(BaseModel):
     display_name: str
     memberships: list[MembershipOut]
     account_type: str | None = None
+    can_create_workspace: bool = False
     timezone: str | None = None
 
 
@@ -95,7 +96,7 @@ def _revoke_presented_session(db, request: Request) -> None:
 
 def _me(db, user: User) -> MeOut:
     rows = db.execute(
-        select(Organization, Membership.role)
+        select(Organization, Membership)
         .join(Membership, Membership.org_id == Organization.id)
         .where(Membership.user_id == user.id)
         .order_by(Membership.created_at, Organization.name)
@@ -105,20 +106,21 @@ def _me(db, user: User) -> MeOut:
         email=user.email,
         display_name=user.display_name,
         account_type=user.account_type,
+        can_create_workspace=permissions.can_create_workspace(user.account_type),
         timezone=(user.preferences or {}).get("timezone"),
         memberships=[
             MembershipOut(
                 org_id=o.id,
                 org_name=o.name,
-                role=role,
-                role_label=permissions.ROLE_LABELS[role],
+                role=m.role,
+                role_label=permissions.ROLE_LABELS[m.role],
                 onboarding_status=o.onboarding_status,
                 logo_url=f"/api/workspaces/{o.id}/logo?v={o.logo_sha256[:12]}"
                 if o.logo_sha256
                 else None,
-                capabilities=permissions.capabilities_of(role),
+                capabilities=permissions.capabilities_of(m.role, m.permissions),
             )
-            for o, role in rows
+            for o, m in rows
         ],
     )
 
@@ -149,7 +151,7 @@ def register(body: RegisterIn, request: Request, response: Response, db: DbSessi
         email=email,
         password_hash=hash_password(body.password),
         display_name=body.display_name.strip(),
-        account_type=body.account_type,
+        account_type=None if invitation is not None else body.account_type,
     )
     org = None
     if invitation is None:

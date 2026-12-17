@@ -20,6 +20,8 @@ from tests.test_phase8_workspace import H, team_of
 CLASSIC = {
     "theme": "classic",
     "cover_layout": "full",
+    "cover_x": 50,
+    "cover_y": 50,
     "headline": None,
     "description": None,
     "heading_font": "theme",
@@ -101,6 +103,10 @@ def test_a_gallery_nobody_designed_keeps_the_classic_look_and_says_so(client, ga
     [
         {"theme": "neon"},
         {"cover_layout": "wide"},
+        {"cover_x": -1},
+        {"cover_x": 101},
+        {"cover_y": -5},
+        {"cover_y": 150},
         {"photo_layout": "carousel"},
         {"heading_font": "Comic Sans"},
         {"body_font": "oswald"},  # a heading-only family
@@ -328,7 +334,14 @@ def test_a_stored_design_that_no_longer_validates_never_breaks_the_guest_page(cl
 
 # ---- who may design ------------------------------------------------------------------------------------
 def test_designing_is_for_workspace_writers_in_their_own_workspace(make_client):
-    owner, org, m = team_of(make_client, ("admin", "photographer", "collaborator"))
+    owner, org, m = team_of(
+        make_client,
+        ("admin", "photographer", "collaborator"),
+        permissions_by_role={
+            "admin": ["design.manage"],
+            "photographer": ["design.manage"],
+        },
+    )
     eid = new_event(owner, "Design")["id"]
     h = {H: org}
     for role in ("admin", "photographer"):
@@ -381,3 +394,13 @@ def test_the_audit_trail_records_that_a_design_changed_but_not_what_it_says(clie
     blob = " ".join(r[1] for r in rows).lower()
     for secret in ("secret headline", "123456", "fine_art", "cinematic", gal.ids[0]):
         assert secret not in blob
+
+
+def test_cover_focal_point_saves_in_draft_and_reaches_guests_on_publish(client, gal):
+    draft = _put(client, gal.eid, cover_asset_id=gal.ids[0], cover_x=25, cover_y=15)
+    assert draft["working"]["cover_x"] == 25 and draft["working"]["cover_y"] == 15
+    assert _look(gal.live)["design"]["cover_x"] == 50
+    assert _look(gal.live)["design"]["cover_y"] == 50
+    _publish(client, gal.eid)
+    live = _look(gal.live)["design"]
+    assert live["cover_x"] == 25 and live["cover_y"] == 15

@@ -7,13 +7,23 @@ from datetime import UTC, datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints, field_validator
 from sqlalchemy import delete, func, select, update
 
-from app import alerts, analytics, exports, register, tombstones
+from app import alerts, analytics, exports, guest_otp, register, tombstones
 from app.audit import audit
 from app.config import get_settings
-from app.deps import WRITE_ROLES, CurrentUser, DbSession, load_event, load_scoped
+from app.deps import (
+    WRITE_ROLES,
+    CurrentUser,
+    DbSession,
+    load_event,
+    load_membership,
+    load_scoped,
+    require_event_perm,
+)
+from app.guest_otp import OTP_TTL_SECONDS, issue_staff_challenge, verify_staff_challenge
+from app.mailtokens import grant_token, recoverable_grant_token
 from app.models import (
     AccessGrant,
     Album,
@@ -23,8 +33,9 @@ from app.models import (
     GuestSession,
     ProofClient,
     Proofing,
+    User,
 )
-from app.security import hash_password, new_token, token_hash
+from app.security import hash_password, token_hash
 from app.storage import get_storage
 from app.storage.base import StorageAdapter
 
@@ -45,6 +56,13 @@ class GrantIn(BaseModel):
     download_quality: Literal["web", "original"] = "web"
     expires_at: datetime | None = None
     password: str | None = Field(default=None, max_length=128)  # required for kind=password
+    require_otp: bool = False
+
+
+class GrantPatch(BaseModel):
+    can_download: bool | None = None
+    download_quality: Literal["web", "original"] | None = None
+    require_otp: bool | None = None
 
 
 class GrantOut(BaseModel):
@@ -56,8 +74,14 @@ class GrantOut(BaseModel):
     collection_id: uuid.UUID | None = None
     can_download: bool
     download_quality: str
+    require_otp: bool = False
+    can_reopen: bool = False
     expires_at: datetime | None
     revoked_at: datetime | None
+    created_by_name: str | None = None
+    revoked_by_name: str | None = None
+    revoke_reason: str | None = None
+    replaced_by_id: uuid.UUID | None = None
     created_at: datetime
     active_sessions: int = 0
     # Phase 13: usage of this link, counts only (a preview is not a visit; no guest is identified)
@@ -70,7 +94,6 @@ class GrantOut(BaseModel):
 
 
 class GrantCreated(GrantOut):
-    # The secret appears here and NOWHERE else: only its hash is stored. Lose it => make a new link.
     token: str
     path: str
     url: str
@@ -82,7 +105,11 @@ def _out(
     visits: int = 0,
     searches: int = 0,
     last_visit_at: datetime | None = None,
+    *,
+    users: dict[uuid.UUID, tuple[str, str]] | None = None,
 ) -> GrantOut:
+    creator = users.get(g.created_by) if users and g.created_by else None
+    revoker = users.get(g.revoked_by) if users and g.revoked_by else None
     return GrantOut(
         id=g.id,
         event_id=g.event_id,
@@ -92,8 +119,14 @@ def _out(
         collection_id=g.collection_id,
         can_download=g.can_download,
         download_quality=g.download_quality,
+        require_otp=g.require_otp,
+        can_reopen=not g.preview and recoverable_grant_token(g.id, g.token_hash) is not None,
         expires_at=g.expires_at,
         revoked_at=g.revoked_at,
+        created_by_name=creator[0] if creator else None,
+        revoked_by_name=revoker[0] if revoker else None,
+        revoke_reason=g.revoke_reason,
+        replaced_by_id=g.replaced_by_id,
         created_at=g.created_at,
         active_sessions=active_sessions,
         visits=visits,
@@ -115,6 +148,7 @@ def build_grant(
     download_quality: str,
     expires_at: datetime | None,
     password: str | None,
+    require_otp: bool = False,
 ) -> tuple[AccessGrant, str]:
     """Make one secret link (kind rules and password rules in one place). Returns the grant and its
     secret, which exists only here: only its hash is stored. Does not commit."""
@@ -131,8 +165,10 @@ def build_grant(
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "password is only for kind=password"
         )
-    token = new_token()
+    grant_id = uuid.uuid4()
+    token = grant_token(grant_id)
     grant = AccessGrant(
+        id=grant_id,
         org_id=event.org_id,
         event_id=event.id,
         album_id=album_id,
@@ -143,6 +179,7 @@ def build_grant(
         password_hash=password_hash,
         can_download=can_download,
         download_quality=download_quality,
+        require_otp=require_otp,
         expires_at=expires_at,
         created_by=user.id,
     )
@@ -157,7 +194,12 @@ def build_grant(
 def create_grant(
     event_id: uuid.UUID, body: GrantIn, user: CurrentUser, db: DbSession
 ) -> GrantCreated:
-    event = load_event(db, user, event_id, need="sharing.manage")
+    event = load_event(db, user, event_id, need="links.create")
+    if body.can_download:
+        require_event_perm(db, user, event, "links.download_toggle")
+    if body.require_otp:
+        require_event_perm(db, user, event, "links.otp_toggle")
+        _need_codes()
     settings = get_settings()
     if event.state != "active":
         raise HTTPException(status.HTTP_409_CONFLICT, "Event is archived")
@@ -194,6 +236,7 @@ def create_grant(
         download_quality=body.download_quality,
         expires_at=body.expires_at,
         password=body.password,
+        require_otp=body.require_otp,
     )
     audit(
         db,
@@ -254,10 +297,23 @@ def list_grants(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> list[G
         key = uuid.UUID(gid)
         n0, s0, l0 = usage.get(key, (0, 0, None))
         usage[key] = (max(n0, visits), max(s0, searches), max(filter(None, (l0, last)), default=None))
-    grants = db.scalars(
-        select(AccessGrant)
-        .where(AccessGrant.event_id == event.id, AccessGrant.preview.is_(False))
-        .order_by(AccessGrant.created_at.desc())
+    grants = list(
+        db.scalars(
+            select(AccessGrant)
+            .where(AccessGrant.event_id == event.id, AccessGrant.preview.is_(False))
+            .order_by(AccessGrant.created_at.desc())
+        )
+    )
+    user_ids = {uid for g in grants for uid in (g.created_by, g.revoked_by) if uid is not None}
+    users = (
+        {
+            uid: (name, email)
+            for uid, name, email in db.execute(
+                select(User.id, User.display_name, User.email).where(User.id.in_(user_ids))
+            ).all()
+        }
+        if user_ids
+        else {}
     )
     proof = {
         gid: (title, name)
@@ -269,18 +325,103 @@ def list_grants(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> list[G
     }
     out = []
     for g in grants:
-        o = _out(g, sessions.get(g.id, 0), *usage.get(g.id, (0, 0, None)))
+        o = _out(g, sessions.get(g.id, 0), *usage.get(g.id, (0, 0, None)), users=users)
         if g.id in proof:
             o.proofing_title, o.proof_client = proof[g.id]
         out.append(o)
     return out
 
 
-def _load_grant(db, user, grant_id: uuid.UUID) -> AccessGrant:
-    return load_scoped(db, user, AccessGrant, grant_id, "Link", WRITE_ROLES, "sharing.manage")
+def _load_grant(db, user, grant_id: uuid.UUID, need: str = "sharing.manage") -> AccessGrant:
+    return load_scoped(db, user, AccessGrant, grant_id, "Link", WRITE_ROLES, need)
 
 
-def _revoke(db, grant: AccessGrant, user, audit_action: str = "grant.revoke", **audit_meta):
+def _need_codes() -> None:
+    if not guest_otp.available():
+        raise HTTPException(status.HTTP_409_CONFLICT, guest_otp.UNAVAILABLE)
+
+
+@router.patch("/grants/{grant_id}", response_model=GrantOut)
+def update_grant(
+    grant_id: uuid.UUID,
+    body: GrantPatch,
+    user: CurrentUser,
+    db: DbSession,
+) -> GrantOut:
+    grant = _load_grant(db, user, grant_id, need="sharing.manage")
+    if grant.preview:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Link not found")
+    changes = body.model_dump(exclude_unset=True, exclude_none=True)
+    if "can_download" in changes or "download_quality" in changes:
+        load_membership(db, user, grant.org_id, perm="links.download_toggle")
+    if "require_otp" in changes:
+        load_membership(db, user, grant.org_id, perm="links.otp_toggle")
+    if changes.get("require_otp"):
+        _need_codes()
+    for k, v in changes.items():
+        setattr(grant, k, v)
+    if changes:
+        audit(
+            db,
+            "grant.update",
+            org_id=grant.org_id,
+            event_id=grant.event_id,
+            actor=user.id,
+            object_type="grant",
+            object_id=grant.id,
+            fields=sorted(changes),
+        )
+    db.commit()
+    return _out(grant)
+
+
+@router.get("/grants/{grant_id}/share", response_model=GrantCreated)
+def reveal_grant_share(grant_id: uuid.UUID, user: CurrentUser, db: DbSession) -> GrantCreated:
+    """Re-open an active link's URL and QR code without replacing it or disconnecting guests."""
+    grant = _load_grant(db, user, grant_id, need="links.qr")
+    if grant.preview:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Link not found")
+    if grant.revoked_at is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "This link has been revoked.")
+    if grant.expires_at is not None and grant.expires_at <= datetime.now(UTC):
+        raise HTTPException(status.HTTP_409_CONFLICT, "This link has expired.")
+    token = recoverable_grant_token(grant.id, grant.token_hash)
+    if token is None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            {
+                "code": "legacy_unrecoverable",
+                "message": "This older link cannot be viewed again. Use Replace & QR once to upgrade it.",
+            },
+        )
+    audit(
+        db,
+        "grant.reveal",
+        org_id=grant.org_id,
+        event_id=grant.event_id,
+        actor=user.id,
+        object_type="grant",
+        object_id=grant.id,
+    )
+    db.commit()
+    path = f"/g/{token}"
+    return GrantCreated(
+        **_out(grant).model_dump(),
+        token=token,
+        path=path,
+        url=get_settings().public_url.rstrip("/") + path,
+    )
+
+
+def _revoke(
+    db,
+    grant: AccessGrant,
+    user,
+    audit_action: str = "grant.revoke",
+    revoke_reason: str | None = None,
+    replaced_by_id: uuid.UUID | None = None,
+    **audit_meta,
+):
     """End a link: every guest session that entered through it stops working at once, the match
     lists those guests had are deleted and their ZIPs expire. Does NOT commit: returns the ZIP
     leftovers for `tombstones.run_and_commit` so the caller can do it in one transaction."""
@@ -297,7 +438,22 @@ def _revoke(db, grant: AccessGrant, user, audit_action: str = "grant.revoke", **
     )
     if grant.revoked_at is None:
         grant.revoked_at = now
+        grant.revoked_by = getattr(user, "id", None)
+        reason_text = revoke_reason or (str(audit_meta["reason"]) if audit_meta.get("reason") else None)
+        if reason_text:
+            grant.revoke_reason = reason_text[:250]
+        if replaced_by_id is not None:
+            grant.replaced_by_id = replaced_by_id
     session_ids = select(GuestSession.id).where(GuestSession.grant_id == grant.id)
+    active_ended = db.scalar(
+        select(func.count())
+        .select_from(GuestSession)
+        .where(
+            GuestSession.grant_id == grant.id,
+            GuestSession.revoked_at.is_(None),
+            GuestSession.expires_at > now,
+        )
+    )
     db.execute(
         update(GuestSession)
         .where(GuestSession.grant_id == grant.id, GuestSession.revoked_at.is_(None))
@@ -313,30 +469,111 @@ def _revoke(db, grant: AccessGrant, user, audit_action: str = "grant.revoke", **
         .values(withdrawn_at=now)
     )
     alerts.delete_for_grants(db, [grant.id])  # e-mail alert sign-ups made through this link go too
+    # ids, codes and counts only: the label and any typed reason live on the link, not in the audit log
+    meta = {**audit_meta, "sessions_ended": int(active_ended or 0)}
     audit(
         db,
         audit_action,
         org_id=grant.org_id,
         event_id=grant.event_id,
-        actor=user.id,
+        actor=getattr(user, "id", None),
         object_type="grant",
         object_id=grant.id,
-        **audit_meta,
+        **meta,
     )
     return leftovers
 
 
-@router.delete("/grants/{grant_id}", status_code=status.HTTP_204_NO_CONTENT)
-def revoke_grant(grant_id: uuid.UUID, user: CurrentUser, db: DbSession, storage: Storage) -> None:
-    """Revoke a link. Every guest session that entered through it stops working at once, and the
-    match lists those guests had are deleted (derived data is removed with the access)."""
-    grant = _load_grant(db, user, grant_id)
-    leftovers = _revoke(db, grant, user)
+class CriticalGrantActionIn(BaseModel):
+    confirm_text: str | None = Field(default=None, max_length=120)
+    otp_code: str | None = Field(default=None, max_length=12)
+    challenge_token: str | None = Field(default=None, max_length=1024)
+    reason: str | None = Field(default=None, max_length=250)
+
+    @field_validator("reason")
+    @classmethod
+    def _clean_reason(cls, v: str | None) -> str | None:
+        s = (v or "").strip()
+        return s or None
+
+
+class StaffActionOtpIn(BaseModel):
+    action: Literal["revoke", "replace"]
+
+
+class StaffActionOtpOut(BaseModel):
+    channel: Literal["email"] = "email"
+    contact: str
+    challenge_token: str
+    expires_in: int = OTP_TTL_SECONDS
+    test_otp: str | None = None
+
+
+def _verify_critical_action(
+    user, grant: AccessGrant, expected_word: Literal["REVOKE", "REPLACE"], body: CriticalGrantActionIn | None
+) -> str:
+    if body is not None:
+        typed = " ".join((body.confirm_text or "").split()).strip().upper()
+        if typed == expected_word:
+            return "typed_text"
+        if body.otp_code and body.challenge_token:
+            action: Literal["revoke", "replace"] = "revoke" if expected_word == "REVOKE" else "replace"
+            if verify_staff_challenge(
+                user.id, grant.id, action, user.email, body.otp_code, body.challenge_token
+            ):
+                return "otp"
+            raise HTTPException(
+                status.HTTP_401_UNAUTHORIZED,
+                {"code": "wrong_otp", "message": "That code is wrong or has expired. Please try again."},
+            )
+    raise HTTPException(
+        status.HTTP_422_UNPROCESSABLE_CONTENT,
+        {
+            "code": "confirmation_required",
+            "message": f"Type {expected_word} or verify your account OTP before performing this action.",
+        },
+    )
+
+
+@router.post("/grants/{grant_id}/action-otp", response_model=StaffActionOtpOut)
+def request_grant_action_otp(
+    grant_id: uuid.UUID, body: StaffActionOtpIn, user: CurrentUser, db: DbSession
+) -> StaffActionOtpOut:
+    """A one-time code instead of typing the word. Test mode only: nothing is e-mailed yet."""
+    need = "links.replace" if body.action == "replace" else "links.revoke"
+    grant = _load_grant(db, user, grant_id, need=need)
+    if grant.preview:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Link not found")
+    _need_codes()
+    code, challenge = issue_staff_challenge(user.id, grant.id, body.action, user.email)
+    return StaffActionOtpOut(contact=user.email, challenge_token=challenge, test_otp=code)
+
+
+@router.post("/grants/{grant_id}/revoke", status_code=status.HTTP_204_NO_CONTENT)
+def revoke_grant_verified(
+    grant_id: uuid.UUID,
+    body: CriticalGrantActionIn,
+    user: CurrentUser,
+    db: DbSession,
+    storage: Storage,
+) -> None:
+    """Safeguarded revoke requiring critical confirmation phrase or account OTP, with attribution."""
+    grant = _load_grant(db, user, grant_id, need="links.revoke")
+    if grant.preview:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Link not found")
+    verified_by = _verify_critical_action(user, grant, "REVOKE", body)
+    leftovers = _revoke(
+        db,
+        grant,
+        user,
+        revoke_reason=body.reason,
+        verified_by=verified_by,
+    )
     db.commit()
     tombstones.run_and_commit(db, storage, leftovers)
 
 
-class ReplaceIn(BaseModel):
+class ReplaceIn(CriticalGrantActionIn):
     # only needed when the old link has already expired: a replacement never silently lives longer
     expires_at: datetime | None = None
 
@@ -351,15 +588,15 @@ def replace_grant(
     storage: Storage,
     body: ReplaceIn | None = None,
 ) -> GrantCreated:
-    """Make a fresh link with the same settings and end the old one, in one step. This is how a
-    photographer gets a new QR code for a link whose secret (shown once) is gone. A password link
+    """Make a fresh link with the same settings and end the old one, in one step. A password link
     keeps its password. Guests who used the old link are signed out."""
-    old = _load_grant(db, user, grant_id)
+    old = _load_grant(db, user, grant_id, need="links.replace")
     if old.preview:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Link not found")
-    event = load_event(db, user, old.event_id, need="sharing.manage")
+    event = load_event(db, user, old.event_id, need="links.replace")
     if event.state != "active":
         raise HTTPException(status.HTTP_409_CONFLICT, "Event is archived")
+    verified_by = _verify_critical_action(user, old, "REPLACE", body)
     now = datetime.now(UTC)
     expires = old.expires_at
     given = body.expires_at if body else None
@@ -374,8 +611,10 @@ def replace_grant(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             "The old link has expired: choose a new expiry time for the replacement",
         )
-    token = new_token()
+    new_id = uuid.uuid4()
+    token = grant_token(new_id)
     new = AccessGrant(
+        id=new_id,
         org_id=old.org_id,
         event_id=old.event_id,
         album_id=old.album_id,
@@ -386,6 +625,7 @@ def replace_grant(
         password_hash=old.password_hash,
         can_download=old.can_download,
         download_quality=old.download_quality,
+        require_otp=old.require_otp,
         expires_at=expires,
         created_by=user.id,
     )
@@ -393,7 +633,16 @@ def replace_grant(
     db.flush()
     # a proofing client keeps their selection: they simply get the new link (Phase 16)
     db.execute(update(ProofClient).where(ProofClient.grant_id == old.id).values(grant_id=new.id))
-    leftovers = _revoke(db, old, user, audit_action="grant.replace", replaced_by=str(new.id))
+    leftovers = _revoke(
+        db,
+        old,
+        user,
+        audit_action="grant.replace",
+        revoke_reason=body.reason if body else None,
+        replaced_by_id=new.id,
+        replaced_by=str(new.id),
+        verified_by=verified_by,
+    )
     db.commit()
     tombstones.run_and_commit(db, storage, leftovers)
     path = f"/g/{token}"

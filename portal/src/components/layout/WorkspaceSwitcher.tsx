@@ -5,8 +5,8 @@ import { workspacesApi } from '../../api/photographer'
 import type { Membership } from '../../api/types'
 import { initials } from '../../lib/account'
 import { cn } from '../../lib/format'
-import { switchWorkspace } from '../../lib/workspace'
-import { Alert, Button, Dialog, Icon, Menu, SelectField, TextField } from '../ui'
+import { switchWorkspace, useActiveWorkspace } from '../../lib/workspace'
+import { Alert, Badge, Button, Dialog, Icon, Menu, SelectField, TextField } from '../ui'
 
 export function WorkspaceMark({ m, className }: { m: Pick<Membership, 'org_name' | 'logo_url'>; className?: string }) {
   return m.logo_url ? (
@@ -82,9 +82,49 @@ export function CreateWorkspaceDialog({ open, onClose }: { open: boolean; onClos
   )
 }
 
+export function WorkspaceUpgradeDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const navigate = useNavigate()
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title="Additional workspaces require an upgrade"
+      size="sm"
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Close
+          </Button>
+          <Button
+            onClick={() => {
+              onClose()
+              navigate('/app/subscription')
+            }}
+          >
+            View subscription
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3 text-sm text-muted">
+        <p>
+          Creating additional workspaces is only enabled for <strong>Photography studio</strong> and{' '}
+          <strong>Event organiser</strong> accounts.
+        </p>
+        <p>
+          To manage multiple studios or clients under separate workspaces, upgrade your subscription or contact your
+          workspace administrator.
+        </p>
+      </div>
+    </Dialog>
+  )
+}
+
 export function WorkspaceSwitcher({ memberships, active, collapsed }: { memberships: Membership[]; active?: Membership; collapsed: boolean }) {
   const navigate = useNavigate()
+  const { canCreateWorkspace } = useActiveWorkspace()
   const [creating, setCreating] = useState(false)
+  const [upgradePrompt, setUpgradePrompt] = useState(false)
   if (!active) return null
   return (
     <>
@@ -134,21 +174,42 @@ export function WorkspaceSwitcher({ memberships, active, collapsed }: { membersh
                 </li>
               ))}
             </ul>
-            <button
-              type="button"
-              className="menu-item menu-item-action"
-              onClick={() => {
-                close()
-                setCreating(true)
-              }}
-            >
-              <Icon name="plus" />
-              Create workspace
-            </button>
+            {canCreateWorkspace ? (
+              <button
+                type="button"
+                className="menu-item menu-item-action"
+                onClick={() => {
+                  close()
+                  setCreating(true)
+                }}
+              >
+                <Icon name="plus" />
+                Create workspace
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="menu-item menu-item-action opacity-60 text-muted"
+                aria-disabled="true"
+                title="Upgrade subscription or contact admin to create additional workspaces"
+                onClick={() => {
+                  close()
+                  setUpgradePrompt(true)
+                }}
+              >
+                <Icon name="lock" />
+                <span className="menu-item-text">
+                  <strong>Create workspace</strong>
+                  <small>Upgrade plan or contact admin</small>
+                </span>
+                <Badge tone="neutral">Locked</Badge>
+              </button>
+            )}
           </>
         )}
       </Menu>
       <CreateWorkspaceDialog open={creating} onClose={() => setCreating(false)} />
+      <WorkspaceUpgradeDialog open={upgradePrompt} onClose={() => setUpgradePrompt(false)} />
     </>
   )
 }

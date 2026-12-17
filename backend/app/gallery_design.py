@@ -50,6 +50,8 @@ class DesignConfig(BaseModel):
     theme: Theme = "classic"
     cover_layout: CoverLayout = "full"
     cover_asset_id: uuid.UUID | None = None  # None = the event's own cover
+    cover_x: int = Field(default=50, ge=0, le=100)
+    cover_y: int = Field(default=50, ge=0, le=100)
     headline: Headline | None = None
     description: Description | None = None  # None = the event's description
     heading_font: HeadingFont = "theme"

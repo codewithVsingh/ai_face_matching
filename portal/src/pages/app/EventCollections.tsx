@@ -17,7 +17,7 @@ export default function EventCollections() {
   const qc = useQueryClient()
   const toast = useToast()
   const list = useCollections(event.id)
-  const writer = can(event, 'settings.manage')
+  const writer = can(event, 'assets.visibility')
   const builder = can(event, 'albums.write')
   const [editing, setEditing] = useState<Editing | null>(null)
   const [deleting, setDeleting] = useState<Collection | null>(null)
@@ -133,7 +133,17 @@ export default function EventCollections() {
       )}
       {order.error && <Alert>{order.error.message}</Alert>}
 
-      <CollectionDialog event={event} editing={editing} writer={writer} onClose={() => setEditing(null)} onSaved={() => (refresh(), setEditing(null))} />
+      <CollectionDialog
+        event={event}
+        editing={editing}
+        writer={writer}
+        onClose={() => setEditing(null)}
+        onSaved={() => {
+          refresh()
+          toast.show(editing?.mode === 'edit' ? 'Collection saved.' : 'Collection created.', 'success')
+          setEditing(null)
+        }}
+      />
 
       <ConfirmDialog
         open={toggling !== null}

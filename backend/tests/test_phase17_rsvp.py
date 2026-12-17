@@ -411,7 +411,9 @@ def test_an_address_is_used_only_after_the_guest_confirms_it(world, mailbox, db)
 
 
 def test_the_studio_sees_addresses_only_if_it_may_manage(make_client, process, mailbox):
-    owner, org, m = team_of(make_client, ("collaborator",))
+    owner, org, m = team_of(
+        make_client, ("collaborator",), permissions_by_role={"collaborator": ["invitation.view"]}
+    )
     h = {H: org}
     eid = new_event(owner, "Roles")["id"]
     add_photo(owner, eid, [0])

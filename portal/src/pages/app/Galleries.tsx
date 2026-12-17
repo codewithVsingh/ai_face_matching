@@ -13,7 +13,7 @@ import { useActiveWorkspace } from '../../lib/workspace'
  */
 export default function Galleries() {
   const { active, can } = useActiveWorkspace()
-  const canWrite = can('events.write')
+  const canWrite = can('galleries.create')
   const list = useQuery({ queryKey: ['events', 'gallery'], queryFn: () => events.listKind('gallery') })
   const [creating, setCreating] = useState(false)
   const rows = list.data ?? []
@@ -62,6 +62,10 @@ export default function Galleries() {
                     <Badge>
                       {g.album_count ?? 0} album{g.album_count === 1 ? '' : 's'}
                     </Badge>
+                  </div>
+                  <div className="event-card-footer">
+                    <span>Open gallery</span>
+                    <Icon name="arrow" />
                   </div>
                 </Card>
               </Link>

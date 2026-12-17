@@ -8,9 +8,9 @@ import { forgetWorkspace } from '../lib/workspace'
 import { mockFetch, renderApp } from './utils'
 
 const CAPS = {
-  owner: ['workspace.view', 'workspace.manage', 'team.view', 'team.manage', 'activity.view', 'events.write', 'storage.view', 'workspace.delete_data'],
-  admin: ['workspace.view', 'workspace.manage', 'team.view', 'team.manage', 'activity.view', 'events.write', 'storage.view'],
-  photographer: ['workspace.view', 'events.write', 'storage.view'],
+  owner: ['workspace.view', 'workspace.manage', 'team.view', 'team.manage', 'team.permissions', 'activity.view', 'events.create', 'galleries.create', 'events.write', 'storage.view', 'workspace.delete_data'],
+  admin: ['workspace.view', 'workspace.manage', 'team.view', 'team.manage', 'activity.view', 'events.create', 'galleries.create', 'events.write', 'storage.view'],
+  photographer: ['workspace.view', 'events.create', 'galleries.create', 'events.write', 'assets.upload', 'storage.view'],
   collaborator: ['workspace.view'],
 } as const
 type R = keyof typeof CAPS
@@ -24,7 +24,14 @@ const m = (id: string, name: string, role: R, extra: Record<string, unknown> = {
   capabilities: [...CAPS[role]],
   ...extra,
 })
-const meOf = (...memberships: ReturnType<typeof m>[]) => ({ id: 'u1', email: 'asha@example.com', display_name: 'Asha Rao', memberships })
+const meOf = (...memberships: ReturnType<typeof m>[]) => ({
+  id: 'u1',
+  email: 'asha@example.com',
+  display_name: 'Asha Rao',
+  account_type: 'studio' as const,
+  can_create_workspace: true,
+  memberships,
+})
 const unauth = { status: 401, body: { detail: 'Not authenticated' } }
 const profile = (id: string, name: string, extra: Record<string, unknown> = {}) => ({
   id, name, role: 'owner', role_label: 'Owner', capabilities: [...CAPS.owner], onboarding_status: 'completed', business_type: null,
@@ -86,6 +93,18 @@ describe('application shell', () => {
     expect(breadcrumbs('/app/settings/security').map((c) => c.label)).toEqual(['Home', 'Settings', 'Security'])
     expect(breadcrumbs('/app/events/abc-123/albums').map((c) => c.label)).toEqual(['Home', 'Events', 'Event'])
   })
+
+  it('keeps the brand visible in the header when collapsing the sidebar from its edge arrow', async () => {
+    mockFetch({ ...shellRoutes(meOf(m('o1', 'Rao Studio', 'owner'))), 'GET /api/workspaces/o1': { body: profile('o1', 'Rao Studio') } })
+    renderApp(<AppRoutes />, '/app')
+    const header = await screen.findByRole('banner')
+    expect(within(header).getByText('EventLens')).toBeInTheDocument()
+    const sidebar = screen.getByRole('complementary', { name: 'Workspace sidebar' })
+    const toggle = within(sidebar).getByRole('button', { name: 'Collapse sidebar' })
+    await userEvent.click(toggle)
+    expect(within(sidebar).getByRole('button', { name: 'Expand sidebar' })).toHaveAttribute('aria-pressed', 'true')
+    expect(within(header).getByText('EventLens')).toBeVisible()
+  })
 })
 
 describe('workspaces', () => {
@@ -129,6 +148,18 @@ describe('workspaces', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Create workspace', hidden: false }))
     expect(await screen.findByRole('heading', { name: 'About your business' })).toBeInTheDocument()
     expect(JSON.parse(String(mock.calls.find((c) => c.key === 'POST /api/workspaces')?.body))).toMatchObject({ name: 'New Studio' })
+  })
+
+  it('locks Create workspace for individual photographers and shows the upgrade prompt', async () => {
+    const me = { ...meOf(m('o1', 'Rao Studio', 'owner')), account_type: 'photographer' as const, can_create_workspace: false }
+    mockFetch(shellRoutes(me))
+    renderApp(<AppRoutes />, '/app')
+    await userEvent.click(await screen.findByRole('button', { name: /Workspace: Rao Studio/ }))
+    const createBtn = screen.getByRole('button', { name: /Create workspace/i })
+    expect(createBtn).toHaveAttribute('aria-disabled', 'true')
+    await userEvent.click(createBtn)
+    expect(await screen.findByRole('heading', { name: 'Additional workspaces require an upgrade' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'View subscription' })).toBeInTheDocument()
   })
 })
 
@@ -220,6 +251,33 @@ describe('team', () => {
     renderApp(<AppRoutes />, '/app/team')
     expect(await screen.findByText(/Team management is not part of your role/)).toBeInTheDocument()
     expect(mock.calls.some((c) => c.key.includes('/members') || c.key.includes('/invitations'))).toBe(false)
+  })
+
+  it('lets a Studio owner edit granular member feature permissions', async () => {
+    const groups = [
+      {
+        id: 'photos',
+        label: 'Photos & Albums',
+        items: [{ key: 'assets.upload', label: 'Upload photos', description: 'Upload new photos.' }],
+      },
+    ]
+    const mock = mockFetch({
+      ...shellRoutes(owner),
+      'GET /api/workspaces/o1/members': { body: members.map((x) => ({ ...x, permissions: [] })) },
+      'GET /api/workspaces/o1/invitations': { body: [] },
+      'GET /api/workspaces/o1/permissions': { body: { ...matrix, can_edit_permissions: true, groups } },
+      'PATCH /api/workspaces/o1/members/u2/permissions': { body: { ...members[1], permissions: ['assets.upload'] } },
+    })
+    renderApp(<AppRoutes />, '/app/team')
+    await userEvent.click(await screen.findByRole('button', { name: 'Permissions' }))
+    const dialog = await screen.findByRole('dialog', { name: /Feature permissions · Ben Lee/ })
+    await userEvent.click(within(dialog).getByRole('switch', { name: 'Upload photos permission' }))
+    await userEvent.click(within(dialog).getByRole('button', { name: /Save permissions \(1 enabled\)/ }))
+    await waitFor(() =>
+      expect(JSON.parse(String(mock.calls.find((c) => c.key === 'PATCH /api/workspaces/o1/members/u2/permissions')?.body))).toEqual({
+        permissions: ['assets.upload'],
+      }),
+    )
   })
 })
 

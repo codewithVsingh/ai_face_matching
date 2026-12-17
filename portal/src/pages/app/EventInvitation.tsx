@@ -17,7 +17,7 @@ import { COVER_LAYOUTS, MODES, TEMPLATES, templateById } from '../../features/in
 import { cn } from '../../lib/format'
 import { useAssets } from './queries'
 
-const selectCls = 'h-11 w-full rounded-lg border border-line-strong bg-surface px-2 text-[15px]'
+const selectCls = 'select-control h-11 w-full rounded-lg border border-line-strong bg-surface pl-3 pr-9 text-[15px]'
 
 type Choice<T extends string> = { id: T; label: string; blurb?: string; swatch?: string[] }
 

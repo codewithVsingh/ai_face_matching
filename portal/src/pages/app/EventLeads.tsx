@@ -73,7 +73,7 @@ function ConfigForm({ eventId, cfg }: { eventId: string; cfg: LeadConfig }) {
           <TextAreaField label="Why (what they would hear about)" value={f.purpose} maxLength={200} rows={3} onChange={(e) => set({ purpose: e.target.value })} hint="Be specific. This sentence is part of what the guest agrees to." />
           <label className="block text-sm">
             <span className="mb-1 block font-medium">Also share with a sponsor (optional)</span>
-            <select className="w-full rounded-lg border border-line bg-surface px-3 py-2" value={f.share_with_sponsor_id ?? ''} onChange={(e) => set({ share_with_sponsor_id: e.target.value || null })}>
+            <select className="select-control w-full rounded-lg border border-line-strong bg-surface py-2 pl-3 pr-9" value={f.share_with_sponsor_id ?? ''} onChange={(e) => set({ share_with_sponsor_id: e.target.value || null })}>
               <option value="">Nobody else</option>
               {cfg.sponsors.map((s) => (
                 <option key={s.id} value={s.id}>
@@ -157,7 +157,7 @@ function LeadList({ eventId, totals, mailConfigured, retention }: { eventId: str
       <div className="mt-4 flex flex-wrap gap-3">
         <label className="text-sm">
           <span className="sr-only">Show</span>
-          <select className="rounded-lg border border-line bg-surface px-2 py-1.5" value={state} onChange={(e) => setState(e.target.value as LeadState | '')}>
+          <select className="select-control rounded-lg border border-line-strong bg-surface py-1.5 pl-3 pr-9" value={state} onChange={(e) => setState(e.target.value as LeadState | '')}>
             <option value="">All</option>
             <option value="confirmed">Confirmed</option>
             <option value="pending">Waiting for confirmation</option>

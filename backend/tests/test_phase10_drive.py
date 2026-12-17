@@ -326,7 +326,14 @@ def test_bulk_size_cap_and_tag_validation(lib, monkeypatch):
 
 
 def test_trash_restore_purge_by_bulk_with_owner_only_purge_and_confirmation(make_client, process):
-    owner, org, m = team_of(make_client, ("admin", "photographer"))
+    owner, org, m = team_of(
+        make_client,
+        ("admin", "photographer"),
+        permissions_by_role={
+            "admin": ["assets.trash"],
+            "photographer": ["assets.trash"],
+        },
+    )
     e = new_event(owner, "Trashy")
     ids = _photos(owner, e["id"], 3)
     process()
@@ -392,7 +399,11 @@ def test_purge_leaves_the_deletion_register_consistent(make_client, process, db)
 def test_collaborators_organise_assigned_events_but_cannot_trash_or_purge_and_revocation_bites(
     make_client, process
 ):
-    owner, org, m = team_of(make_client, ("collaborator",))
+    owner, org, m = team_of(
+        make_client,
+        ("collaborator",),
+        permissions_by_role={"collaborator": ["assets.write", "albums.write"]},
+    )
     collab, info = m["collaborator"]
     e, other = new_event(owner, "Assigned"), new_event(owner, "Closed")
     ids = _photos(owner, e["id"], 2)
@@ -431,7 +442,7 @@ def test_collaborators_organise_assigned_events_but_cannot_trash_or_purge_and_re
         == 1
     )
     for act in ("trash", "restore"):
-        assert _bulk(collab, e["id"], {"action": act, "ids": ids}, headers=h).status_code == 404
+        assert _bulk(collab, e["id"], {"action": act, "ids": ids}, headers=h).status_code == 403
     assert (
         _bulk(
             collab, e["id"], {"action": "purge", "ids": ids, "confirm_count": 2}, headers=h
@@ -603,3 +614,48 @@ def test_classic_upload_keeps_the_sub_folders_of_a_picked_folder(client):
     assert bad.status_code == 422
     no_album = upload(client, e["id"], jpeg_bytes(598), "y.jpg", relative_path="Day/y.jpg")
     assert no_album.status_code == 422
+
+
+def test_album_cover_focal_point_and_reset_rules(client, make_client, process):
+    from tests.guest_support import create_grant, enter
+
+    register(client)
+    e = new_event(client, "Cover Framing")
+    a = _mk_album(client, e["id"], "Ceremony")
+    p1, p2 = _photos(client, e["id"], 2, album=a["id"], start=700)
+    process()
+
+    # initial automatic cover defaults to 50/50
+    listed = client.get(f"/api/events/{e['id']}/albums").json()
+    assert listed[0]["cover_x"] == 50 and listed[0]["cover_y"] == 50
+
+    # invalid focal coordinates are refused
+    assert client.patch(f"/api/albums/{a['id']}", json={"cover_x": -1}).status_code == 422
+    assert client.patch(f"/api/albums/{a['id']}", json={"cover_y": 101}).status_code == 422
+
+    # set custom cover with focal coordinates
+    r = client.patch(
+        f"/api/albums/{a['id']}", json={"cover_asset_id": p2, "cover_x": 30, "cover_y": 18}
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["cover_asset_id"] == p2
+    assert r.json()["cover_x"] == 30 and r.json()["cover_y"] == 18
+
+    # guest tree exposes the focal coordinates for that album
+    tok = create_grant(client, e["id"])
+    guest = make_client()
+    assert enter(guest, tok).status_code == 200
+    tree = guest.get("/api/guest/tree").json()
+    assert tree["albums"][0]["cover_x"] == 30 and tree["albums"][0]["cover_y"] == 18
+
+    # changing cover photo without coordinates resets to 50/50
+    r2 = client.patch(f"/api/albums/{a['id']}", json={"cover_asset_id": p1})
+    assert r2.status_code == 200
+    assert r2.json()["cover_x"] == 50 and r2.json()["cover_y"] == 50
+
+    # clearing cover resets to 50/50
+    client.patch(f"/api/albums/{a['id']}", json={"cover_x": 10, "cover_y": 80})
+    r3 = client.patch(f"/api/albums/{a['id']}", json={"cover_asset_id": None})
+    assert r3.status_code == 200
+    assert r3.json()["cover_is_custom"] is False
+    assert r3.json()["cover_x"] == 50 and r3.json()["cover_y"] == 50

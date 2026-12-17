@@ -5,7 +5,7 @@ from collections import defaultdict
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, status
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.orm import Session
 
@@ -30,6 +30,8 @@ class AlbumIn(BaseModel):
 class AlbumPatch(BaseModel):
     title: Title | None = None
     cover_asset_id: uuid.UUID | None = None  # explicit null goes back to the automatic cover
+    cover_x: int | None = Field(default=None, ge=0, le=100)
+    cover_y: int | None = Field(default=None, ge=0, le=100)
 
 
 class AlbumOrder(BaseModel):
@@ -45,6 +47,8 @@ class AlbumOut(BaseModel):
     cover_asset_id: uuid.UUID | None = None
     cover_url: str | None = None
     cover_is_custom: bool = False
+    cover_x: int = 50
+    cover_y: int = 50
 
 
 class FolderIn(BaseModel):
@@ -155,6 +159,7 @@ def tree(db: Session, event_id: uuid.UUID) -> tuple[list[AlbumOut], list[FolderO
                 cur = by_id.get(cur.parent_id) if cur.parent_id else None
     album_out = []
     for a in albums:
+        is_custom = a.id in custom
         cid = custom.get(a.id) or auto_album.get(a.id)
         album_out.append(
             AlbumOut(
@@ -165,7 +170,9 @@ def tree(db: Session, event_id: uuid.UUID) -> tuple[list[AlbumOut], list[FolderO
                 asset_count=album_count.get(a.id, 0),
                 cover_asset_id=cid,
                 cover_url=_thumb(cid),
-                cover_is_custom=a.id in custom,
+                cover_is_custom=is_custom,
+                cover_x=a.cover_x if is_custom else 50,
+                cover_y=a.cover_y if is_custom else 50,
             )
         )
     folder_out = []
@@ -308,7 +315,7 @@ def rename_album(
     album_id: uuid.UUID, body: AlbumPatch, user: CurrentUser, db: DbSession
 ) -> AlbumOut:
     album = load_album(db, user, album_id, "albums.write")
-    sent = body.model_fields_set & {"title", "cover_asset_id"}
+    sent = body.model_fields_set & {"title", "cover_asset_id", "cover_x", "cover_y"}
     if not sent:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Nothing to change")
     if "title" in sent and body.title is not None:
@@ -318,10 +325,38 @@ def rename_album(
                 status.HTTP_409_CONFLICT, f"An album called “{body.title}” already exists"
             )
         album.title = body.title.strip()
+    cover_changed = False
     if "cover_asset_id" in sent:
         if body.cover_asset_id is not None:
             _check_cover(db, body.cover_asset_id, album.id, None)
-        album.cover_asset_id = body.cover_asset_id
+            if album.cover_asset_id != body.cover_asset_id:
+                if "cover_x" not in sent:
+                    album.cover_x = 50
+                if "cover_y" not in sent:
+                    album.cover_y = 50
+            album.cover_asset_id = body.cover_asset_id
+        else:
+            album.cover_asset_id = None
+            album.cover_x = 50
+            album.cover_y = 50
+        cover_changed = True
+    if "cover_x" in sent:
+        if body.cover_x is None:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, "Cover position must be between 0 and 100"
+            )
+        if album.cover_asset_id is not None:
+            album.cover_x = body.cover_x
+            cover_changed = True
+    if "cover_y" in sent:
+        if body.cover_y is None:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, "Cover position must be between 0 and 100"
+            )
+        if album.cover_asset_id is not None:
+            album.cover_y = body.cover_y
+            cover_changed = True
+    if cover_changed:
         audit(
             db,
             "album.cover",

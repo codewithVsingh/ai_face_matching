@@ -14,8 +14,9 @@ from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel
 from sqlalchemy import or_, select
 
-from app.deps import ACTIVITY_ROLES, ActiveWorkspace, CurrentUser, DbSession
-from app.models import AuditEvent, DeletionTombstone, Event, Membership, User
+from app import permissions
+from app.deps import ActiveWorkspace, CurrentUser, DbSession
+from app.models import AccessGrant, AuditEvent, DeletionTombstone, Event, Membership, User
 
 router = APIRouter(prefix="/api", tags=["activity"])
 
@@ -62,14 +63,17 @@ class DeletionOut(BaseModel):
 
 
 def _owned_orgs(db, user, active: uuid.UUID | None = None) -> list[uuid.UUID]:
-    """Workspaces whose history the caller may read (owners and admins), narrowed to the one the
-    portal is showing."""
-    q = select(Membership.org_id).where(
-        Membership.user_id == user.id, Membership.role.in_(ACTIVITY_ROLES)
+    """Workspaces whose history the caller may read, narrowed to the one the portal is showing."""
+    q = select(Membership.org_id, Membership.role, Membership.permissions).where(
+        Membership.user_id == user.id
     )
     if active:
         q = q.where(Membership.org_id == active)
-    return list(db.scalars(q))
+    return [
+        oid
+        for oid, role, perms in db.execute(q).all()
+        if permissions.has_perm(role, perms, "activity.view")
+    ]
 
 
 def _check_event(db, orgs: list[uuid.UUID], event_id: uuid.UUID | None) -> None:
@@ -86,6 +90,30 @@ def _check_event(db, orgs: list[uuid.UUID], event_id: uuid.UUID | None) -> None:
         )
         if in_log is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Event not found")
+
+
+def _link_details(db, orgs: list[uuid.UUID], events: list[AuditEvent]) -> dict[int, dict]:
+    """Audit rows hold ids only. The link's label (and, on the row that ended it, the typed reason)
+    are read from the link when the history is shown, so they go when the link goes."""
+    ids = {a.object_id for a in events if a.object_type == "grant" and a.object_id}
+    if not ids:
+        return {}
+    grants = {
+        str(g.id): g  # audit_event.object_id is text
+        for g in db.scalars(
+            select(AccessGrant).where(AccessGrant.id.in_(ids), AccessGrant.org_id.in_(orgs))
+        )
+    }
+    out: dict[int, dict] = {}
+    for a in events:
+        g = grants.get(a.object_id) if a.object_type == "grant" else None
+        if g is None:
+            continue
+        extra = {"label": g.label} if g.label else {}
+        if g.revoke_reason and a.action in ("grant.revoke", "grant.replace"):
+            extra["reason"] = g.revoke_reason
+        out[a.id] = extra
+    return out
 
 
 @router.get("/activity", response_model=ActivityPage)
@@ -107,7 +135,10 @@ def activity(
         select(AuditEvent, User.display_name, Event.name)
         .outerjoin(User, User.id == AuditEvent.actor_user_id)
         .outerjoin(Event, Event.id == AuditEvent.event_id)
-        .where(AuditEvent.org_id.in_(orgs))
+        .where(
+            AuditEvent.org_id.in_(orgs),
+            AuditEvent.action != "ai.event_description",
+        )
         .order_by(AuditEvent.id.desc())
         .limit(limit + 1)
     )
@@ -119,6 +150,7 @@ def activity(
         q = q.where(AuditEvent.id < before)
     rows = db.execute(q).all()
     page = rows[:limit]
+    links = _link_details(db, orgs, [a for a, _actor, _name in page])
     return ActivityPage(
         items=[
             ActivityOut(
@@ -130,7 +162,7 @@ def activity(
                 event_name=event_name,
                 object_type=a.object_type,
                 decision=a.decision,
-                details=a.meta or {},
+                details={**(a.meta or {}), **links.get(a.id, {})},
             )
             for a, actor, event_name in page
         ],

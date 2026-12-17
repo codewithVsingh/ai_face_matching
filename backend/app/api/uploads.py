@@ -131,7 +131,7 @@ def _view(
 def load_session(db, user, session_id: uuid.UUID) -> UploadSession:
     try:
         return load_scoped(
-            db, user, UploadSession, session_id, "Upload", WRITE_ROLES, "assets.write"
+            db, user, UploadSession, session_id, "Upload", WRITE_ROLES, "assets.upload"
         )
     except HTTPException:
         raise HTTPException(404, "Upload not found", headers=NO_STORE) from None
@@ -152,7 +152,7 @@ def create_upload(
     """Reserve space and get restricted URL(s) to upload ONE file to private staging."""
     response.headers.update(NO_STORE)
     enforce(db, "upload.initiate", str(user.id))
-    event = load_event(db, user, event_id, need="assets.write")
+    event = load_event(db, user, event_id, need="assets.upload")
     try:
         session, created = uploads.initiate(
             db,
@@ -196,7 +196,7 @@ def list_uploads(
 ) -> list[UploadOut]:
     """Uploads still in flight for this event (how the portal restores its queue after a reload)."""
     response.headers.update(NO_STORE)
-    event = load_event(db, user, event_id, need="assets.write")
+    event = load_event(db, user, event_id, need="assets.upload")
     q = select(UploadSession).where(
         UploadSession.event_id == event.id, UploadSession.created_by == user.id
     )

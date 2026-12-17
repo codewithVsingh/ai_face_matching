@@ -19,9 +19,9 @@ from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 
 from app import invitations as rules
-from app import mailer, permissions
+from app import mailer
 from app.audit import audit
-from app.deps import WRITE_ROLES, CurrentUser, DbSession, event_role, load_event
+from app.deps import CurrentUser, DbSession, event_has_perm, load_event
 from app.models import Event, Invitation, RsvpResponse
 from app.proofing_export import neutralise
 from app.ratelimit import enforce
@@ -111,8 +111,7 @@ class ReminderResult(BaseModel):
 
 # ---- helpers ---------------------------------------------------------------------------------------
 def _manages(db, user, event: Event) -> bool:
-    role = event_role(db, user, event)
-    return role in WRITE_ROLES or permissions.event_can(role, "invitation.manage")
+    return event_has_perm(db, user, event, "invitation.manage")
 
 
 def _not_an_event(event: Event) -> HTTPException | None:

@@ -400,3 +400,34 @@ Retention: unconfirmed leads are deleted after 48 hours, every lead 90 days afte
 **Gallery design**: theme `conference` and photo layout `sessions` are added to the fixed choices (anything else is still 422).
 
 Portal routes: `/app/events/:id/analytics`, `/app/events/:id/analytics/report` (print page), `/app/events/:id/sponsors`, `/app/events/:id/leads` (studio); `/r/:token` (public report), `/l/mail/confirm`, `/l/mail/withdraw` (guests, outside the app shell).
+
+## Post-Phase 18 changes (OTP, grant tracking, cover framing, workspace gating & granular permissions)
+
+Migrations `0015`–`0018` (additive). Full details in `docs/phases/POST_PHASE_18_UPDATES.md`.
+
+### Guest OTP, Share Link Controls & Revocation Attribution (`0015`, `0016`)
+
+| Endpoint | Notes |
+|---|---|
+| `POST /api/guest/otp/request` `{token, contact}` | Public guest endpoint; `contact` is an **e-mail address only**. **Sending is not built**: in test mode (`AFM_ENV=dev` only) returns `{channel: "email", contact, expires_in_seconds, challenge_token, test_otp}`; anywhere else `503 otp_unavailable`. `POST /api/guest/enter` accepts `contact`, `otp_code`, `challenge_token` when `require_otp` is set (`401` `otp_required` / `wrong_otp`). An alert-e-mail return link does not ask (the address was proven by that mail). The address is not stored. |
+| `PATCH /api/grants/{id}` `{can_download?, download_quality?, require_otp?}` | Toggles downloads (`links.download_toggle`) and OTP requirement (`links.otp_toggle`) on active links. |
+| `GET /api/grants/{id}/share` | Needs `links.qr`; re-opens active link URL & QR token via `recoverable_grant_token` (`409` `legacy_unrecoverable` for pre-recovery links). |
+| `POST /api/grants/{id}/action-otp` & `POST /api/grants/{id}/revoke` | Confirmed revoke (`links.revoke`) / replace (`links.replace`): type `REVOKE` / `REPLACE`, or a test-mode code (`409` outside test mode). There is **no unconfirmed revoke** (`DELETE /api/grants/{id}` was removed). `revoked_by`, `revoke_reason`, `replaced_by_id` are kept on the link; audit rows carry ids and counts only, and `GET /api/activity` reads the label and reason from the link. |
+| Turning codes on | `POST /api/events/{id}/grants` or `PATCH /api/grants/{id}` with `require_otp: true` answers `409` outside test mode. |
+| `POST /api/events/{id}/sponsors/{sid}/logo/fetch` `{url?}` | `sponsors.manage`; https on the default port, public addresses only (checked address is the one connected to), streamed with a size and time limit, the sponsor's own site only (no icon services); `422` when nothing usable is found. |
+
+### Album & Gallery Cover Framing (`0017`)
+
+| Endpoint | Notes |
+|---|---|
+| `PATCH /api/albums/{id}` | Accepts `cover_x` and `cover_y` (`0..100`, default `50`) alongside `cover_asset_id`; `AlbumOut` returns `cover_x`, `cover_y`. |
+| `GET / PUT /api/events/{id}/design` | `DesignConfig` / `GalleryLook` include `cover_x` and `cover_y` (`0..100`, default `50`) for hero framing across `full`, `split`, and `centered` layouts. |
+
+### Workspace Creation Gating & Owner-First Granular Permissions (`0018`)
+
+| Endpoint | Notes |
+|---|---|
+| `GET /api/auth/me` & `POST /api/workspaces` | `MeOut` includes `can_create_workspace` (`true` only for `account_type` in `studio`, `organizer`). `POST /api/workspaces` returns `403` for `photographer` and invited-only (`None`) accounts. |
+| `GET /api/workspaces/{org}/permissions` | Returns `can_edit_permissions` (`true` for `owner`), grouped grantable capabilities `groups`, and `strict_owner_only` (`workspace.delete_data`, `event.delete`, `team.permissions`). |
+| `PATCH /api/workspaces/{org}/members/{id}/permissions` `{permissions}` | Owner-only (`403` for non-owners; `422` for strictly owner-only keys). Non-owners start view-only (`BASELINE_BY_ROLE`) until granted explicit keys, **and a role change clears the grants**. |
+| `POST /api/workspaces/{org}/invitations` `{email, role, permissions?}` | Owner may pre-assign granular `permissions` on invite; `MemberOut` and `InvitationOut` expose `permissions` (and `effective_permissions` on members). |

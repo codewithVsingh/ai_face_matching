@@ -90,7 +90,7 @@ def _models(db, event_id: uuid.UUID) -> str:
 
 @router.get("", response_model=SummaryOut)
 def summary(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> SummaryOut:
-    event = load_event(db, user, event_id)
+    event = load_event(db, user, event_id, need="ai.rescan")
     enabled = event.face_search_enabled and event.state == "active"
     c = delivery.counts(db, event.id) if enabled else dict.fromkeys(delivery.STATES, 0)
     pending = delivery.not_processed(db, event.id)
@@ -120,7 +120,7 @@ def attention(
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=100)] = 48,
 ) -> AttentionOut:
-    event = load_event(db, user, event_id)
+    event = load_event(db, user, event_id, need="ai.rescan")
     if not (event.face_search_enabled and event.state == "active"):
         return AttentionOut(total=0, items=[])
     total = delivery.attention_count(db, event.id, state)
@@ -146,7 +146,7 @@ def attention(
 
 @router.post("/rescan", response_model=RescanOut, status_code=status.HTTP_202_ACCEPTED)
 def rescan(event_id: uuid.UUID, body: RescanBody, user: CurrentUser, db: DbSession) -> RescanOut:
-    event = load_event(db, user, event_id)
+    event = load_event(db, user, event_id, need="ai.rescan")
     if event.state != "active":
         raise HTTPException(status.HTTP_409_CONFLICT, "This event is archived. Restore it first.")
     if not event.face_search_enabled:

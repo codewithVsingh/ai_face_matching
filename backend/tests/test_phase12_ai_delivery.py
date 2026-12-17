@@ -251,7 +251,11 @@ def test_only_workspace_writers_can_use_it_and_other_workspaces_get_404(
     assert stranger.post(_url(ev, "/rescan"), json={}).status_code == 404
     assert stranger.get(_url(ev, "/attention")).status_code == 404
 
-    own, org, m = team_of(make_client, ("photographer", "collaborator"))
+    own, org, m = team_of(
+        make_client,
+        ("photographer", "collaborator"),
+        permissions_by_role={"photographer": ["ai.rescan"]},
+    )
     team_ev = new_event(own, "Team")
     photog, _ = m["photographer"]
     collab, info = m["collaborator"]
@@ -268,7 +272,7 @@ def test_only_workspace_writers_can_use_it_and_other_workspaces_get_404(
         collab.get(_url(team_ev, "/attention"), headers=h),
         collab.post(_url(team_ev, "/rescan"), json={}, headers=h),
     ):
-        assert call.status_code == 404  # an assigned collaborator is not a delivery manager
+        assert call.status_code == 403  # an assigned collaborator is not a delivery manager
     assert org_of(own) == org
 
 

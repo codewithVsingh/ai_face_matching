@@ -46,7 +46,7 @@ export default function ProofingDetail() {
     onSuccess: () => (refresh(), setRemoving(null), toast.show('Client removed. Their link no longer works.', 'success')),
   })
   const replace = useMutation({
-    mutationFn: (c: ProofClient) => grants.replace(c.grant_id as string),
+    mutationFn: (c: ProofClient) => grants.replace(c.grant_id as string, { confirm_text: 'REPLACE' }),
     onSuccess: (g, c) => {
       refresh()
       setReplacing(null)

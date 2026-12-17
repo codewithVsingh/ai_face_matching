@@ -73,7 +73,7 @@ def list_people(
     limit: Annotated[int, Query(ge=1, le=50)] = 24,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> PeopleOut:
-    event = load_event(db, user, event_id)
+    event = load_event(db, user, event_id, need="ai.rescan")
     threshold = get_settings().people_threshold
     # one model at a time: after a model change an event can briefly hold two kinds of vectors
     embedder = db.scalar(
@@ -149,7 +149,7 @@ def face_crop(
     size: Annotated[int, Query(ge=32, le=256)] = 128,
 ) -> Response:
     """A small picture of one detected face, so the photographer can tell people apart."""
-    event = load_event(db, user, event_id)
+    event = load_event(db, user, event_id, need="ai.rescan")
     face = db.scalar(
         select(FaceEmbedding).where(FaceEmbedding.id == face_id, FaceEmbedding.event_id == event.id)
     )
@@ -215,7 +215,7 @@ def remove_faces(event_id: uuid.UUID, body: FaceIds, user: CurrentUser, db: DbSe
     """Delete these faces' vectors for good, and remember WHERE they were (a plain rectangle on a
     photo - no vector, nothing that could identify anyone) so a later re-index skips them. The
     photos stay visible: this is about face data, not about hiding photos."""
-    event = load_event(db, user, event_id)
+    event = load_event(db, user, event_id, need="ai.rescan")
     faces = _lock_and_load(db, event.id, body.face_ids)
     asset_ids = {f.asset_id for f in faces}
     for f in faces:
@@ -267,7 +267,7 @@ def remove_faces(event_id: uuid.UUID, body: FaceIds, user: CurrentUser, db: DbSe
 def hide_photos_of(event_id: uuid.UUID, body: FaceIds, user: CurrentUser, db: DbSession) -> dict:
     """Hide every photo these faces appear in from guests (they stay in the photographer's
     library). Face data is left alone: use `remove` for that."""
-    event = load_event(db, user, event_id)
+    event = load_event(db, user, event_id, need="ai.rescan")
     asset_ids = set(
         db.scalars(
             select(FaceEmbedding.asset_id).where(

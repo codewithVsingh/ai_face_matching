@@ -233,7 +233,7 @@ def test_a_restored_event_and_its_files_are_removed_too(studio, db, session_fact
 # ---- revocation, consent, sessions --------------------------------------------------------------
 def test_a_revoked_link_stays_revoked_after_a_restore(studio, db, session_factory, make_client):
     owner, _ev, _keep, _doomed, grant, guest = studio
-    assert owner.delete(f"/api/grants/{grant['id']}").status_code == 204
+    assert owner.post(f"/api/grants/{grant['id']}/revoke", json={"confirm_text": "REVOKE"}).status_code == 204
     db.execute(text("UPDATE access_grant SET revoked_at = NULL"))  # the older database
     db.execute(text("UPDATE guest_session SET revoked_at = NULL"))
     _forget_applied(db)
@@ -330,7 +330,7 @@ def test_an_interrupted_reconciliation_never_reopens_guest_access(
     owner, _ev, _keep, doomed, grant, guest = studio
     owner.post(f"/api/assets/{doomed}/trash")
     assert owner.delete(f"/api/assets/{doomed}").status_code == 204
-    assert owner.delete(f"/api/grants/{grant['id']}").status_code == 204
+    assert owner.post(f"/api/grants/{grant['id']}/revoke", json={"confirm_text": "REVOKE"}).status_code == 204
     _forget_applied(db)
     calls = {"n": 0}
     real = reconcile._apply
@@ -456,7 +456,7 @@ def test_a_revocation_made_during_a_register_outage_survives_a_later_restore(
     real_dir = s.register_dir
     monkeypatch.setattr(s, "register_dir", blocker / "register")  # register cannot be written
     assert (
-        owner.delete(f"/api/grants/{grant['id']}").status_code == 204
+        owner.post(f"/api/grants/{grant['id']}/revoke", json={"confirm_text": "REVOKE"}).status_code == 204
     )  # privacy action not blocked
     assert any(s.register_spool_dir.glob("grant_revoked__*.json"))
     monkeypatch.setattr(s, "register_dir", real_dir)  # register is back

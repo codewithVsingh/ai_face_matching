@@ -49,6 +49,7 @@ PUBLIC_STAFF = {
 }
 PUBLIC_GUEST = {
     ("POST", "/api/guest/enter"),
+    ("POST", "/api/guest/otp/request"),  # before a session exists; needs a live link token
     ("GET", "/api/guest/consent-notice"),
     # Phase 14: reached from an e-mail by someone with no guest session; each one needs a signed token
     ("POST", "/api/guest/alerts/confirm"),
@@ -237,7 +238,7 @@ def test_revoked_and_expired_links_stay_dead_on_every_guest_route(world, make_cl
     owner, _, _ids, grant = world
     guest = make_client()
     assert enter(guest, grant).status_code == 200
-    assert owner.delete(f"/api/grants/{grant['id']}").status_code == 204
+    assert owner.post(f"/api/grants/{grant['id']}/revoke", json={"confirm_text": "REVOKE"}).status_code == 204
     for path in (
         "/api/guest/session",
         "/api/guest/assets",

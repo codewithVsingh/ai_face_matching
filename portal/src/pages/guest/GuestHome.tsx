@@ -51,6 +51,8 @@ export default function GuestHome() {
         when={when}
         where={where}
         cover={s.event.cover_url}
+        coverX={look.cover_x}
+        coverY={look.cover_y}
         actions={
           <>
             {canFind ? (

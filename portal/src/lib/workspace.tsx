@@ -54,9 +54,23 @@ export function forgetWorkspace() {
 }
 
 const FALLBACK: Record<string, string[]> = {
-  owner: ['workspace.view', 'workspace.manage', 'team.view', 'team.manage', 'activity.view', 'events.write', 'storage.view', 'workspace.delete_data'],
-  admin: ['workspace.view', 'workspace.manage', 'team.view', 'team.manage', 'activity.view', 'events.write', 'storage.view'],
-  photographer: ['workspace.view', 'events.write', 'storage.view'],
+  owner: [
+    'workspace.view',
+    'workspace.manage',
+    'team.view',
+    'team.manage',
+    'team.permissions',
+    'activity.view',
+    'events.write',
+    'events.create',
+    'galleries.create',
+    'events.team',
+    'storage.view',
+    'workspace.delete_data',
+    'event.delete',
+  ],
+  admin: ['workspace.view', 'storage.view'],
+  photographer: ['workspace.view', 'storage.view'],
   collaborator: ['workspace.view'],
   organizer: ['workspace.view'],
 }
@@ -72,10 +86,13 @@ export function useActiveWorkspace() {
   const active = resolveWorkspace(me.data, id)
   // set during render so that the queries of children rendered in the same pass already carry the header
   setActiveWorkspaceId(active?.org_id ?? null)
+  const canCreateWorkspace =
+    me.data?.can_create_workspace ?? (me.data?.account_type === 'studio' || me.data?.account_type === 'organizer')
   return {
     me: me.data ?? null,
     memberships: me.data?.memberships ?? [],
     active,
+    canCreateWorkspace,
     can: (capability: string) => can(active, capability),
     switchTo: switchWorkspace,
   }

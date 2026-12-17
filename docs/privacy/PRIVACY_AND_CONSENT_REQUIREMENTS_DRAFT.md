@@ -28,6 +28,8 @@ work**. It does not add any biometric capability.
 | Daily e-mail counters (Phase 18) | keep delivery numbers after the outbox deletes finished messages | one whole number per event, UTC day and kind; never an address | database |
 | Sponsor names and logos (Phase 18) | thank sponsors on the gallery and stamp their logo on guest-visible photos | until the host removes them or the event is deleted | database |
 | Consent-based lead (Phase 18, optional for the guest) | let a guest who **ticked an unticked box** hear from the host (and one named sponsor): optional name, company and **e-mail**, with the exact words ticked | unconfirmed: 48 hours; all: **90 days after the event** (or on archive, or when the guest withdraws, or the host deletes it); **not linked to any session, search, photo or face**; nothing is sent to a sponsor automatically | database; the host's own CSV download |
+| Guest e-mail code (post-Phase 18, optional per link) | ask a guest for an address and a 6-digit code before the gallery opens | **the address is not stored**; only that a code was checked and when, on the guest session. Sending is not built, so in test mode the code is shown on screen and **proves nothing about the person**; outside test mode the option cannot be switched on | database (`guest_session`) |
+| Sponsor logo fetch (post-Phase 18, staff action) | copy a logo from the sponsor's own website | the re-encoded image, like an uploaded logo; the request goes to the sponsor's site (no third-party icon service) and carries no guest or account data | database |
 
 ## 2. Requirements
 

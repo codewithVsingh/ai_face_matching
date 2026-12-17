@@ -297,7 +297,7 @@ def test_revoking_the_link_deletes_matches_and_ends_consent(world, client, db):
     g = world.make_client()
     enter(g, grant)
     selfie(g, [0])
-    client.delete(f"/api/grants/{grant['id']}")
+    client.post(f"/api/grants/{grant['id']}/revoke", json={"confirm_text": "REVOKE"})
     assert db.execute(text("SELECT count(*) FROM guest_match")).scalar() == 0
     assert db.execute(text("SELECT withdrawn_at IS NOT NULL FROM consent_record")).scalar() is True
     assert selfie(g, [0]).status_code == 401

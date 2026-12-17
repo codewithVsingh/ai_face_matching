@@ -121,7 +121,14 @@ def test_at_most_six_sponsors_even_when_added_at_once(world, make_client):
 
 
 def test_only_writers_manage_sponsors_and_only_for_their_own_event(make_client, process):
-    owner, org, m = team_of(make_client, ("admin", "photographer", "collaborator", "organizer"))
+    owner, org, m = team_of(
+        make_client,
+        ("admin", "photographer", "collaborator", "organizer"),
+        permissions_by_role={
+            "admin": ["sponsors.manage"],
+            "photographer": ["sponsors.manage"],
+        },
+    )
     h = {H: org}
     eid = new_event(owner, "Roles")["id"]
     base = f"/api/events/{eid}"
@@ -141,7 +148,7 @@ def test_only_writers_manage_sponsors_and_only_for_their_own_event(make_client, 
             lambda c=c: c.put(f"{base}/overlay", json={}, headers=h),
             lambda c=c: c.post(f"{base}/overlay/preview", json={}, headers=h),
         ):
-            assert call().status_code == 404
+            assert call().status_code == 403
     stranger = make_client()
     register(stranger)
     assert stranger.get(f"{base}/sponsors").status_code == 404
@@ -429,3 +436,46 @@ def test_the_conference_theme_and_sessions_layout_are_ordinary_design_choices(cl
     # nothing else about the fixed set of choices opened up
     assert client.put(url, json={"theme": "conferences"}).status_code == 422
     assert client.put(url, json={"photo_layout": "sessions2"}).status_code == 422
+
+
+def test_fetching_sponsor_logo_from_website_parses_icon_and_blocks_private_ips(world, monkeypatch):
+    import httpx
+    from app import logo_fetch
+
+    logo_png = png_bytes((180, 180), (20, 90, 200, 255), text_chunk=False)
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path == "/":
+            html = '<html><head><link rel="apple-touch-icon" href="/brand/apple-icon.png"></head></html>'
+            return httpx.Response(200, content=html.encode(), headers={"content-type": "text/html"})
+        if req.url.path == "/brand/apple-icon.png":
+            return httpx.Response(200, content=logo_png, headers={"content-type": "image/png"})
+        return httpx.Response(404)
+
+    png, src = logo_fetch.fetch_logo_from_url(
+        "https://acme.example.com/",
+        transport=httpx.MockTransport(handler),
+        check_public=False,
+    )
+    assert src == "https://acme.example.com/brand/apple-icon.png"
+    assert Image.open(io.BytesIO(png)).format == "PNG"
+
+    # SSRF guard blocks loopback and private targets
+    assert logo_fetch._is_public_url("https://127.0.0.1/logo.png") is False
+    assert logo_fetch._is_public_url("https://192.168.1.1/logo.png") is False
+    assert logo_fetch._is_public_url("http://acme.example.com/logo.png") is False
+
+    # Endpoint saves fetched logo cleanly and enforces https URL presence
+    c, eid = world.client, world.eid
+    s_no_url = add(c, eid, name="No URL Co")
+    assert c.post(f"/api/events/{eid}/sponsors/{s_no_url['id']}/logo/fetch", json={}).status_code == 422
+
+    s_with_url = add(c, eid, name="Tutors Parliament", url="https://www.tutorsparliament.com/")
+    monkeypatch.setattr(
+        logo_fetch,
+        "fetch_logo_from_url",
+        lambda url: (logo_png, "https://www.tutorsparliament.com/apple-touch-icon.png"),
+    )
+    res = c.post(f"/api/events/{eid}/sponsors/{s_with_url['id']}/logo/fetch", json={})
+    assert res.status_code == 200 and res.json()["has_logo"] is True
+    assert res.json()["logo_url"] is not None

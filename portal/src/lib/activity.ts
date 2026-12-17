@@ -31,9 +31,23 @@ const labels: Record<string, string | ((d: ActivityItem['details']) => string)> 
   'asset.move': 'Moved a photo',
   'asset.faces_excluded': 'Stopped face matching for a photo',
   'asset.faces_included': 'Allowed face matching for a photo again',
-  'grant.create': 'Created a share link',
-  'grant.revoke': 'Revoked a share link',
-  'grant.replace': 'Replaced a share link',
+  'grant.create': (d) => `Created a share link${typeof d.label === 'string' ? ` (“${d.label}”)` : ''}`,
+  'grant.reveal': (d) => `Viewed link & QR code${typeof d.label === 'string' ? ` (“${d.label}”)` : ''}`,
+  'grant.update': (d) => `Updated share link settings${Array.isArray(d.fields) && d.fields.length ? ` (${(d.fields as string[]).join(', ').replace(/_/g, ' ')})` : ''}`,
+  'grant.revoke': (d) => {
+    const parts = [typeof d.label === 'string' ? `“${d.label}”` : '']
+    if (typeof d.sessions_ended === 'number' && d.sessions_ended > 0) parts.push(plural(d.sessions_ended, 'active guest') + ' signed out')
+    if (typeof d.reason === 'string' && d.reason) parts.push(`reason: ${d.reason}`)
+    const extra = parts.filter(Boolean).join(' · ')
+    return `Revoked a share link${extra ? ` (${extra})` : ''}`
+  },
+  'grant.replace': (d) => {
+    const parts = [typeof d.label === 'string' ? `“${d.label}”` : '']
+    if (typeof d.sessions_ended === 'number' && d.sessions_ended > 0) parts.push(plural(d.sessions_ended, 'active guest') + ' signed out')
+    if (typeof d.reason === 'string' && d.reason) parts.push(`reason: ${d.reason}`)
+    const extra = parts.filter(Boolean).join(' · ')
+    return `Replaced a share link${extra ? ` (${extra})` : ''}`
+  },
   'proofing.create': 'Created a proofing',
   'proofing.update': 'Changed a proofing’s settings',
   'proofing.delete': 'Deleted a proofing',

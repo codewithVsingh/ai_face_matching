@@ -13,10 +13,11 @@ type Props = {
   panelClassName?: string
   /** called when the panel opens (e.g. to refresh a list) */
   onOpen?: () => void
+  disabled?: boolean
 }
 
 /** A small popover menu: button + panel. Closes on outside click, Escape and when an item is chosen. */
-export function Menu({ label, trigger, children, align = 'start', className, triggerClassName, panelClassName, onOpen }: Props) {
+export function Menu({ label, trigger, children, align = 'start', className, triggerClassName, panelClassName, onOpen, disabled }: Props) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const id = useId()
@@ -42,6 +43,7 @@ export function Menu({ label, trigger, children, align = 'start', className, tri
       <button
         type="button"
         data-menu-trigger
+        disabled={disabled}
         className={cn('ui-menu-trigger', triggerClassName)}
         aria-label={label}
         aria-haspopup="true"

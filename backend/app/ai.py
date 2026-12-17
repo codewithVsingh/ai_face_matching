@@ -30,7 +30,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.models import AiUsage
+from app.models import AiUsage, AuditEvent
 
 log = logging.getLogger("afm.ai")
 T = TypeVar("T")
@@ -302,6 +302,7 @@ def _ask(
 
 # ---- tool 1: event description ------------------------------------------------------------------
 MAX_DESCRIPTION = 600
+EVENT_DESC_DAILY_LIMIT = 3
 _TONES = {
     "warm": "warm and friendly",
     "professional": "polished and professional",
@@ -309,13 +310,80 @@ _TONES = {
 }
 
 
+def event_description_used_today(db: Session, event_id: uuid.UUID) -> int:
+    """Count description generation/refine uses for a single event over the last 24 hours."""
+    since = datetime.now(UTC) - timedelta(days=1)
+    return (
+        db.scalar(
+            select(func.count())
+            .select_from(AuditEvent)
+            .where(
+                AuditEvent.event_id == event_id,
+                AuditEvent.action == "ai.event_description",
+                AuditEvent.created_at >= since,
+            )
+        )
+        or 0
+    )
+
+
 def _type_label(event_type: str) -> str:
     return EVENT_TYPE_LABELS.get(event_type, event_type or "event")
 
 
-def template_description(event_type: str, place: str = "", tone: str = "warm") -> str:
+def _polish_notes(raw: str) -> str:
+    cleaned = re.sub(r"\s*[;\n]+\s*", ", ", raw.strip())
+    cleaned = " ".join(cleaned.split()).strip(" ,.")
+    if not cleaned:
+        return ""
+    return cleaned[0].upper() + cleaned[1:]
+
+
+def template_description(
+    event_type: str,
+    place: str = "",
+    tone: str = "warm",
+    *,
+    draft_text: str = "",
+    mode: str = "generate",
+) -> str:
     kind = _type_label(event_type)
     where = f" in {place}" if place else ""
+    polished = _polish_notes(draft_text)
+    if polished:
+        has_where = place and place.lower() in polished.lower()
+        intro_where = "" if has_where else where
+        if mode == "refine" or len(polished) >= 80:
+            body = polished if polished.endswith((".", "!", "?")) else f"{polished}."
+            if tone == "professional":
+                return (
+                    f"{body} Curated from the {kind}{intro_where} so guests can browse albums "
+                    "and download their favourite moments."
+                )[:MAX_DESCRIPTION]
+            if tone == "playful":
+                return (
+                    f"{body} Explore the gallery from this {kind}{intro_where}, spot your favourite "
+                    "smiles and share the highlights!"
+                )[:MAX_DESCRIPTION]
+            return (
+                f"{body} Relive the best moments from this {kind}{intro_where}—browse the albums "
+                "and keep your favourite photographs."
+            )[:MAX_DESCRIPTION]
+        lead = polished[0].lower() + polished[1:] if len(polished) > 1 else polished.lower()
+        if tone == "professional":
+            return (
+                f"A curated collection from the {kind}{intro_where}, capturing {lead}. "
+                "Browse the albums to revisit and save your favourite photographs."
+            )[:MAX_DESCRIPTION]
+        if tone == "playful":
+            return (
+                f"Highlights from the {kind}{intro_where} featuring {lead}! "
+                "Dive into the albums to find your favourite moments and share the memories."
+            )[:MAX_DESCRIPTION]
+        return (
+            f"Relive the {kind}{intro_where}, featuring {lead}. "
+            "Browse the albums to find your favourite moments and keep them to share."
+        )[:MAX_DESCRIPTION]
     if tone == "professional":
         return (
             f"A complete photographic record of the {kind}{where}, organised into albums so every "
@@ -351,6 +419,8 @@ def describe_event(
     tone: str = "warm",
     keywords: str = "",
     style: str = "",
+    draft_text: str = "",
+    mode: str = "generate",
 ) -> tuple[str, str, str | None]:
     """-> (text, source, reason). source is "ai" or "template"; reason is why a template was used."""
     tone = tone if tone in _TONES else "warm"
@@ -361,11 +431,19 @@ def describe_event(
         info.append(f"Place (city or region): {place}")
     if keywords:
         info.append(f"Things to mention: {keywords}")
+    if draft_text:
+        info.append(f"Short notes or draft to refine: {draft_text}")
+    action_instruction = (
+        "Refine and rewrite the photographer's rough notes or draft into two or three polished, "
+        "engaging sentences for an online photo gallery."
+        if draft_text or mode == "refine"
+        else "You write short event descriptions for a photographer's online gallery."
+    )
     messages = [
         {
             "role": "system",
             "content": (
-                "You write short event descriptions for a photographer's online gallery. "
+                f"{action_instruction} "
                 'Reply with JSON only: {"description": "..."}. Write two or three sentences, at most '
                 f"{MAX_DESCRIPTION - 100} characters, in a {_TONES[tone]} tone. Use only the facts given. "
                 "Do not invent names, dates, venues or numbers, and do not mention contact details."
@@ -384,7 +462,13 @@ def describe_event(
         )
         return text_, "ai", None
     except AiUnavailable as exc:
-        return template_description(event_type, place, tone), "template", exc.reason
+        return (
+            template_description(
+                event_type, place, tone, draft_text=draft_text, mode=mode
+            ),
+            "template",
+            exc.reason,
+        )
 
 
 # ---- tool 2: album suggestions ------------------------------------------------------------------

@@ -8,38 +8,39 @@ import { can, dateRange, eventTypeLabel } from '../../lib/events'
 import { cn, formatDate } from '../../lib/format'
 import { useEvent, useRemovalCount, useTrashCount } from './queries'
 
-type Item = { to: string; label: string; icon: IconName; needs?: string; end?: boolean }
+type Item = { to: string; label: string; icon: IconName; needs?: string; end?: boolean; group: string }
 
 /** The event control center: one workspace per event. What shows follows what the server lets this person do. */
 const ITEMS: Item[] = [
-  { to: '', label: 'Overview', icon: 'home', end: true },
-  { to: 'invitation', label: 'Invitation', icon: 'mail', needs: 'invitation.view' },
-  { to: 'photos', label: 'Photo Drive', icon: 'photo', needs: 'assets.read' },
-  { to: 'processing', label: 'Processing', icon: 'activity', needs: 'assets.read' },
-  { to: 'people', label: 'AI Delivery', icon: 'user', needs: 'people.manage' },
-  { to: 'albums', label: 'Albums', icon: 'folder', needs: 'assets.read' },
-  { to: 'collections', label: 'Collections', icon: 'panel', needs: 'assets.read' },
-  { to: 'design', label: 'Gallery design', icon: 'brand', needs: 'settings.manage' },
-  { to: 'sharing', label: 'Sharing', icon: 'qr', needs: 'sharing.manage' },
-  { to: 'analytics', label: 'Analytics', icon: 'activity', needs: 'analytics.view' },
-  { to: 'sponsors', label: 'Sponsors & branding', icon: 'brand', needs: 'sponsors.manage' },
-  { to: 'leads', label: 'Leads', icon: 'tag', needs: 'leads.manage' },
-  { to: 'proofing', label: 'Proofing', icon: 'check', needs: 'proofing.view' },
-  { to: 'highlights', label: 'Highlights', icon: 'star', needs: 'settings.manage' },
-  { to: 'preview', label: 'Guest preview', icon: 'eye', needs: 'sharing.manage' },
-  { to: 'team', label: 'Team & Clients', icon: 'users', needs: 'event.view' },
-  { to: 'activity', label: 'Activity', icon: 'clock', needs: 'activity.view' },
-  { to: 'requests', label: 'Requests', icon: 'bell', needs: 'settings.manage' },
-  { to: 'trash', label: 'Trash', icon: 'trash', needs: 'settings.manage' },
-  { to: 'settings', label: 'Settings', icon: 'settings', needs: 'event.edit' },
+  { to: '', label: 'Overview', icon: 'home', end: true, group: 'General' },
+  { to: 'invitation', label: 'Invitation', icon: 'mail', needs: 'invitation.view', group: 'General' },
+  { to: 'photos', label: 'Photo Drive', icon: 'photo', needs: 'assets.read', group: 'Media' },
+  { to: 'processing', label: 'Processing', icon: 'activity', needs: 'assets.read', group: 'Media' },
+  { to: 'people', label: 'AI Delivery', icon: 'user', needs: 'ai.rescan', group: 'Media' },
+  { to: 'albums', label: 'Albums', icon: 'folder', needs: 'assets.read', group: 'Media' },
+  { to: 'collections', label: 'Collections', icon: 'panel', needs: 'assets.read', group: 'Media' },
+  { to: 'highlights', label: 'Highlights', icon: 'star', needs: 'assets.visibility', group: 'Media' },
+  { to: 'design', label: 'Gallery design', icon: 'brand', needs: 'design.manage', group: 'Guest experience' },
+  { to: 'sharing', label: 'Sharing', icon: 'qr', needs: 'sharing.manage', group: 'Guest experience' },
+  { to: 'preview', label: 'Guest preview', icon: 'eye', needs: 'sharing.manage', group: 'Guest experience' },
+  { to: 'proofing', label: 'Proofing', icon: 'check', needs: 'proofing.view', group: 'Guest experience' },
+  { to: 'sponsors', label: 'Sponsors & branding', icon: 'brand', needs: 'sponsors.manage', group: 'Guest experience' },
+  { to: 'analytics', label: 'Analytics', icon: 'activity', needs: 'analytics.view', group: 'Insights & admin' },
+  { to: 'leads', label: 'Leads', icon: 'tag', needs: 'leads.manage', group: 'Insights & admin' },
+  { to: 'team', label: 'Team & Clients', icon: 'users', needs: 'event.view', group: 'Insights & admin' },
+  { to: 'activity', label: 'Activity', icon: 'clock', needs: 'activity.view', group: 'Insights & admin' },
+  { to: 'requests', label: 'Requests', icon: 'bell', needs: 'assets.visibility', group: 'Insights & admin' },
+  { to: 'trash', label: 'Trash', icon: 'trash', needs: 'assets.trash', group: 'Insights & admin' },
+  { to: 'settings', label: 'Settings', icon: 'settings', needs: 'event.edit', group: 'Insights & admin' },
 ]
 
 export default function EventLayout() {
   const { eventId = '' } = useParams()
   const event = useEvent(eventId)
-  const writer = can(event.data ?? {}, 'settings.manage')
-  const trashCount = useTrashCount(writer ? eventId : '').data ?? 0
-  const requestCount = useRemovalCount(writer ? eventId : '').data ?? 0
+  const canTrash = can(event.data ?? {}, 'assets.trash')
+  const canVis = can(event.data ?? {}, 'assets.visibility')
+  const trashCount = useTrashCount(canTrash ? eventId : '').data ?? 0
+  const requestCount = useRemovalCount(canVis ? eventId : '').data ?? 0
   if (event.isPending) return <PageSpinner />
   if (event.error || !event.data)
     return (
@@ -100,21 +101,26 @@ export default function EventLayout() {
       )}
       <div className="control-center">
         <nav aria-label="Event sections" className="control-nav">
-          {items.map((t) => (
-            <NavLink key={t.label} to={t.to} end={t.end} className={({ isActive }) => cn(isActive && 'is-active')}>
-              <Icon name={t.icon} />
-              {t.label}
-              {t.label === 'Requests' && requestCount > 0 && (
-                <span className="ml-auto rounded-full bg-amber-100 px-1.5 text-xs text-amber-900" aria-label={`${requestCount} removal requests waiting`}>
-                  {requestCount}
-                </span>
+          {items.map((t, idx) => (
+            <div key={t.label} className="contents">
+              {(idx === 0 || items[idx - 1]?.group !== t.group) && (
+                <p className="control-nav-group">{t.group}</p>
               )}
-              {t.label === 'Trash' && trashCount > 0 && (
-                <span className="ml-auto rounded-full bg-line px-1.5 text-xs" aria-label={`${trashCount} in the trash`}>
-                  {trashCount}
-                </span>
-              )}
-            </NavLink>
+              <NavLink to={t.to} end={t.end} className={({ isActive }) => cn(isActive && 'is-active')}>
+                <Icon name={t.icon} />
+                <span>{t.label}</span>
+                {t.label === 'Requests' && requestCount > 0 && (
+                  <span className="ml-auto rounded-full bg-amber-100 px-1.5 text-xs text-amber-900" aria-label={`${requestCount} removal requests waiting`}>
+                    {requestCount}
+                  </span>
+                )}
+                {t.label === 'Trash' && trashCount > 0 && (
+                  <span className="ml-auto rounded-full bg-line px-1.5 text-xs" aria-label={`${trashCount} in the trash`}>
+                    {trashCount}
+                  </span>
+                )}
+              </NavLink>
+            </div>
           ))}
         </nav>
         <div className="control-body event-content">

@@ -20,10 +20,13 @@ class BadLogo(ValueError):
     """The upload is not a usable logo."""
 
 
-def process_logo(raw: bytes, *, max_edge: int = SPONSOR_LOGO_EDGE) -> bytes:
+def process_logo(raw: bytes, *, max_edge: int = SPONSOR_LOGO_EDGE, allow_ico: bool = False) -> bytes:
+    allowed = LOGO_FORMATS | {"ICO"} if allow_ico else LOGO_FORMATS
     try:
         with Image.open(io.BytesIO(raw)) as im:
-            if im.format not in LOGO_FORMATS or getattr(im, "n_frames", 1) != 1:
+            if im.format not in allowed:
+                raise BadLogo("format")
+            if im.format != "ICO" and getattr(im, "n_frames", 1) != 1:
                 raise BadLogo("format")
             if im.width * im.height > get_settings().max_decoded_pixels:
                 raise BadLogo("size")

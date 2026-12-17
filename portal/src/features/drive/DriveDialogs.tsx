@@ -191,7 +191,7 @@ function CollectForm({ collections, busy, error, onClose, onSubmit }: CollectPro
       </div>
       <label className="block text-sm font-medium">
         Collection
-        <select value={id} onChange={(e) => setId(e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-surface px-3 text-[15px] font-normal">
+        <select value={id} onChange={(e) => setId(e.target.value)} className="select-control mt-1 h-11 w-full rounded-lg border border-line-strong bg-surface pl-3 pr-9 text-[15px] font-normal">
           {pickable.map((c) => (
             <option key={c.id} value={c.id}>
               {c.title}

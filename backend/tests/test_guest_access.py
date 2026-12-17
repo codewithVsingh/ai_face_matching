@@ -103,7 +103,7 @@ def test_the_token_is_shown_once_and_never_listed_again(client, owner):
 def test_unknown_revoked_and_expired_links_are_indistinguishable(client, owner, make_client, db):
     ev = new_event(client)
     revoked = create_grant(client, ev["id"])
-    assert client.delete(f"/api/grants/{revoked['id']}").status_code == 204
+    assert client.post(f"/api/grants/{revoked['id']}/revoke", json={"confirm_text": "REVOKE"}).status_code == 204
     expired = create_grant(client, ev["id"])
     db.execute(
         text("UPDATE access_grant SET expires_at = now() - interval '1 minute' WHERE id = :i"),
@@ -133,7 +133,7 @@ def test_revoking_a_link_cuts_off_sessions_immediately_and_deletes_their_data(
     assert g.put(f"/api/guest/favorites/{a}").status_code == 204
     assert g.get("/api/guest/assets").status_code == 200
 
-    assert client.delete(f"/api/grants/{grant['id']}").status_code == 204
+    assert client.post(f"/api/grants/{grant['id']}/revoke", json={"confirm_text": "REVOKE"}).status_code == 204
     for url in ("/api/guest/session", "/api/guest/assets", f"/api/guest/assets/{a}/thumb"):
         assert g.get(url).status_code == 401, url
     assert enter(make_client(), grant).status_code == 404
@@ -327,7 +327,7 @@ def test_grant_management_is_tenant_scoped(client, owner, make_client, process):
     register(other)  # a different organization
     assert other.get(f"/api/events/{ev['id']}/grants").status_code == 404
     assert other.post(f"/api/events/{ev['id']}/grants", json={"kind": "invite"}).status_code == 404
-    assert other.delete(f"/api/grants/{grant['id']}").status_code == 404
+    assert other.post(f"/api/grants/{grant['id']}/revoke", json={"confirm_text": "REVOKE"}).status_code == 404
     assert other.get(f"/api/events/{ev['id']}/guest-activity").status_code == 404
     assert other.patch(f"/api/assets/{a}", json={"hidden": True}).status_code == 404
     assert make_client().get(f"/api/events/{ev['id']}/grants").status_code == 401  # no login
@@ -423,11 +423,11 @@ def test_grants_list_shows_state_and_active_sessions(client, owner, make_client)
     ev = new_event(client)
     keep, drop = create_grant(client, ev["id"], label="keep"), create_grant(client, ev["id"])
     _guest(make_client, keep), _guest(make_client, keep)
-    client.delete(f"/api/grants/{drop['id']}")
+    client.post(f"/api/grants/{drop['id']}/revoke", json={"confirm_text": "REVOKE"})
     rows = {g["id"]: g for g in client.get(f"/api/events/{ev['id']}/grants").json()}
     assert rows[keep["id"]]["active_sessions"] == 2 and rows[keep["id"]]["revoked_at"] is None
     assert rows[drop["id"]]["revoked_at"] is not None
-    assert client.delete(f"/api/grants/{drop['id']}").status_code == 204  # revoking twice is fine
+    assert client.post(f"/api/grants/{drop['id']}/revoke", json={"confirm_text": "REVOKE"}).status_code == 204  # revoking twice is fine
 
 
 def test_guest_activity_counts_without_identifying_anyone(client, owner, make_client):
@@ -448,7 +448,7 @@ def test_access_decisions_are_audited_without_secrets(client, owner, make_client
     grant = create_grant(client, ev["id"])
     enter(make_client(), "z" * 43)
     revoked = create_grant(client, ev["id"])
-    client.delete(f"/api/grants/{revoked['id']}")
+    client.post(f"/api/grants/{revoked['id']}/revoke", json={"confirm_text": "REVOKE"})
     enter(make_client(), revoked)
     enter(make_client(), grant)
     rows = db.execute(
@@ -472,3 +472,151 @@ def test_guest_session_hours_setting_is_honoured(client, owner, make_client, mon
     g = _guest(make_client, create_grant(client, ev["id"]))
     expires = datetime.fromisoformat(g.get("/api/guest/session").json()["expires_at"])
     assert expires - datetime.now(UTC) <= timedelta(hours=1, seconds=5)
+
+
+def test_grant_patch_toggles_download_and_require_otp(client, owner, make_client, process):
+    ev = new_event(client)
+    add_photo(client, ev["id"], [0])
+    process()
+    grant = create_grant(client, ev["id"], label="Family")
+    assert grant["can_download"] is False and grant["require_otp"] is False
+
+    r = client.patch(f"/api/grants/{grant['id']}", json={"can_download": True, "require_otp": True})
+    assert r.status_code == 200, r.text
+    assert r.json()["can_download"] is True and r.json()["require_otp"] is True
+
+    g = make_client()
+    assert enter(g, grant).status_code == 401
+
+
+def test_require_otp_requests_dev_test_otp_and_rejects_wrong_code(client, owner, make_client, db):
+    ev = new_event(client)
+    grant = create_grant(client, ev["id"], label="OTP link", require_otp=True)
+    assert grant["require_otp"] is True
+
+    g = make_client()
+    r = enter(g, grant)
+    assert r.status_code == 401 and r.json()["detail"]["code"] == "otp_required"
+
+    req = g.post(
+        "/api/guest/otp/request",
+        json={"token": grant["token"], "contact": " Asha@Example.com "},
+    )
+    assert req.status_code == 200, req.text
+    chal = req.json()
+    assert (chal["channel"], chal["contact"]) == ("email", "asha@example.com") and len(chal["test_otp"]) == 6
+
+    bad = g.post(
+        "/api/guest/enter",
+        json={
+            "token": grant["token"],
+            "contact": chal["contact"],
+            "otp_code": "000000" if chal["test_otp"] != "000000" else "999999",
+            "challenge_token": chal["challenge_token"],
+        },
+    )
+    assert bad.status_code == 401 and bad.json()["detail"]["code"] == "wrong_otp"
+
+    ok = g.post(
+        "/api/guest/enter",
+        json={
+            "token": grant["token"],
+            "contact": chal["contact"],
+            "otp_code": chal["test_otp"],
+            "challenge_token": chal["challenge_token"],
+        },
+    )
+    assert ok.status_code == 200, ok.text
+    row = db.execute(
+        text("SELECT contact_channel, contact_value, otp_verified_at IS NOT NULL FROM guest_session ORDER BY created_at DESC LIMIT 1")
+    ).one()
+    assert tuple(row) == ("email", None, True)  # the address itself is not kept
+
+
+def test_reveal_grant_share_reopens_without_revoking_and_rejects_legacy_unrecoverable(
+    client, owner, make_client, db
+):
+    ev = new_event(client)
+    grant = create_grant(client, ev["id"], label="Printed standee")
+    listed = client.get(f"/api/events/{ev['id']}/grants").json()
+    assert listed[0]["can_reopen"] is True
+    assert listed[0]["created_by_name"] == owner["display_name"]
+
+    revealed = client.get(f"/api/grants/{grant['id']}/share")
+    assert revealed.status_code == 200, revealed.text
+    assert revealed.json()["token"] == grant["token"]
+    assert revealed.json()["url"] == grant["url"]
+
+    # guest session stays valid after revealing
+    g = make_client()
+    assert enter(g, grant).status_code == 200
+
+    # reveal was audited without leaking secrets
+    row = db.execute(
+        text("SELECT action, actor_user_id::text, meta::text FROM audit_event WHERE action = 'grant.reveal'")
+    ).one()
+    assert row[0] == "grant.reveal" and row[1] == owner["id"]
+    assert grant["token"] not in row[2]
+
+    # legacy random token hash cannot be reconstructed
+    db.execute(
+        text("UPDATE access_grant SET token_hash = :h WHERE id = :i"),
+        {"h": sha("legacy-random-token"), "i": grant["id"]},
+    )
+    db.commit()
+    assert client.get(f"/api/events/{ev['id']}/grants").json()[0]["can_reopen"] is False
+    assert client.get(f"/api/grants/{grant['id']}/share").status_code == 409
+
+
+def test_verified_revoke_and_replace_require_confirmation_or_otp_and_track_actor(
+    client, owner, make_client, db
+):
+    ev = new_event(client)
+    g1 = create_grant(client, ev["id"], label="Venue QR")
+    g2 = create_grant(client, ev["id"], label="VIP QR")
+
+    # missing confirmation is rejected on replace and post-revoke
+    assert client.post(f"/api/grants/{g1['id']}/replace", json={}).status_code == 422
+    assert (
+        client.post(f"/api/grants/{g1['id']}/revoke", json={"confirm_text": "wrong"}).status_code
+        == 422
+    )
+
+    # typed confirmation revokes with actor + reason tracking
+    r_rev = client.post(
+        f"/api/grants/{g1['id']}/revoke",
+        json={"confirm_text": "REVOKE", "reason": "Printed wrong venue date"},
+    )
+    assert r_rev.status_code == 204, r_rev.text
+
+    # account OTP verifies replace
+    otp_req = client.post(f"/api/grants/{g2['id']}/action-otp", json={"action": "replace"})
+    assert otp_req.status_code == 200, otp_req.text
+    chal = otp_req.json()
+    assert len(chal["test_otp"]) == 6
+
+    bad_rep = client.post(
+        f"/api/grants/{g2['id']}/replace",
+        json={"otp_code": "000000" if chal["test_otp"] != "000000" else "999999", "challenge_token": chal["challenge_token"]},
+    )
+    assert bad_rep.status_code == 401
+
+    ok_rep = client.post(
+        f"/api/grants/{g2['id']}/replace",
+        json={
+            "otp_code": chal["test_otp"],
+            "challenge_token": chal["challenge_token"],
+            "reason": "Rotating VIP QR",
+        },
+    )
+    assert ok_rep.status_code == 201, ok_rep.text
+    fresh = ok_rep.json()
+
+    rows = {g["id"]: g for g in client.get(f"/api/events/{ev['id']}/grants").json()}
+    assert rows[g1["id"]]["revoked_by_name"] == owner["display_name"]
+    assert rows[g1["id"]]["revoke_reason"] == "Printed wrong venue date"
+    assert rows[g2["id"]]["revoked_by_name"] == owner["display_name"]
+    assert rows[g2["id"]]["revoke_reason"] == "Rotating VIP QR"
+    assert rows[g2["id"]]["replaced_by_id"] == fresh["id"]
+
+

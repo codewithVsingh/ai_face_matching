@@ -72,9 +72,12 @@ def test_only_owner_may_switch_face_search(client, make_client, owner, db):
     ev = new_event(client)
     pg = make_client()
     pg_me = register(pg)
-    # make the second user a plain photographer in the first user's organization
+    # make the second user a photographer with event.edit (not ai.face_toggle)
     db.execute(
-        text("INSERT INTO membership (org_id, user_id, role) VALUES (:o, :u, 'photographer')"),
+        text(
+            "INSERT INTO membership (org_id, user_id, role, permissions) "
+            "VALUES (:o, :u, 'photographer', '[\"event.edit\"]'::jsonb)"
+        ),
         {"o": ev["org_id"], "u": pg_me["id"]},
     )
     db.commit()
@@ -83,12 +86,40 @@ def test_only_owner_may_switch_face_search(client, make_client, owner, db):
     )  # photographers can work on the event...
     assert pg.patch(f"/api/events/{ev['id']}", json={"name": "renamed"}).status_code == 200
     assert (
-        pg.patch(f"/api/events/{ev['id']}", json={"face_search_enabled": True}).status_code == 404
+        pg.patch(f"/api/events/{ev['id']}", json={"face_search_enabled": True}).status_code == 403
     )  # ...not flip biometrics
     assert (
         client.patch(f"/api/events/{ev['id']}", json={"face_search_enabled": True}).status_code
         == 200
     )
+
+
+def test_event_creator_photographer_can_toggle_face_search_and_sees_owner_names(
+    client, make_client, owner, db
+):
+    owner_me = client.get("/api/auth/me").json()
+    ev = new_event(client)
+    pg = make_client()
+    pg_me = register(pg)
+    db.execute(
+        text(
+            "INSERT INTO membership (org_id, user_id, role, permissions) "
+            "VALUES (:o, :u, 'photographer', '[\"events.create\", \"ai.face_toggle\"]'::jsonb)"
+        ),
+        {"o": ev["org_id"], "u": pg_me["id"]},
+    )
+    db.commit()
+    # Non-creator photographer sees who the studio owners are
+    other_ev = pg.get(f"/api/events/{ev['id']}", headers={"X-Workspace-Id": ev["org_id"]}).json()
+    assert owner_me["display_name"] in other_ev["owner_names"]
+
+    # Photographer granted events.create + ai.face_toggle creates their own event -> can enable face matching on it
+    own_ev = pg.post(
+        "/api/events", json={"name": "Pg Event", "org_id": ev["org_id"]}
+    ).json()
+    assert own_ev["can_manage_face_search"] is True
+    res = pg.patch(f"/api/events/{own_ev['id']}", json={"face_search_enabled": True})
+    assert res.status_code == 200 and res.json()["face_search_enabled"] is True
 
 
 # ---- albums -----------------------------------------------------------------------------------

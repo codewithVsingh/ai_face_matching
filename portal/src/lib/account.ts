@@ -1,10 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
 import { account } from '../api/photographer'
+import type { UsageFilter } from '../api/photographer'
 
-export function useAccountUsage() {
+export function useAccountUsage(filter: UsageFilter = {}) {
+  const hasFilter = Object.values(filter).some(Boolean)
   return useQuery({
-    queryKey: ['account-usage'],
-    queryFn: account.usage,
+    queryKey: hasFilter ? ['account-usage', filter] : ['account-usage'],
+    queryFn: () => account.usage(filter),
     staleTime: 15_000,
     refetchInterval: 30_000,
   })
