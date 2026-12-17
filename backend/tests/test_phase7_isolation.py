@@ -25,6 +25,13 @@ PUBLIC_STAFF = {
     ("GET", "/api/invitations/{token}"),  # public on purpose: the secret token is the credential
     ("POST", "/api/auth/logout"),  # always succeeds: ends the presented session, if any
     ("GET", "/healthz"),
+    # Phase 22: the signed payment webhook (the HMAC signature is the credential; an unsigned or forged call
+    # is refused) and the three e-mail-link endpoints (a signed, expiring token in the body is the
+    # credential; asking for a reset answers the same for every address).
+    ("POST", "/api/billing/webhook/{provider}"),
+    ("POST", "/api/auth/verify-email"),
+    ("POST", "/api/auth/forgot-password"),
+    ("POST", "/api/auth/reset-password"),
     # Phase 17: an invitation page is public on purpose. The derived link token in the path is the
     # credential (unknown, forged, replaced and switched-off links all answer the same 404), a reply is
     # changed only with its own edit token, and the e-mail links each carry a signed token.

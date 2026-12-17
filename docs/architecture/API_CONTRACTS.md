@@ -495,3 +495,16 @@ Full contract: `PORTFOLIO_CONTRACT.md`. Summary:
 | `POST /api/portfolio/{slug}/enquiry` | public, rate-limited | same body, consent, notice version and honeypot as `/api/enquire/{token}`; creates a CRM lead with source `portfolio` |
 
 Rate-limit keys `portfolio.view` 240/min, `.file` 900/min, `.sitemap` 30/min, `.enquiry` 5/h per IP, `.enquiry_page` 60/h per portfolio, `.enquiry_address` 3/day per e-mail address, `.edit` 120/min. Audit actions `portfolio.draft_saved`, `portfolio.settings_changed`, `portfolio.published`, `portfolio.unpublished` (ids and counts only).
+## Phase 22 - billing, platform administration, account mail, approval queue (migration 0022)
+
+Full billing contract: `docs/architecture/BILLING_CONTRACT.md`. Summary of what is new:
+
+* **Workspace billing** `/api/workspaces/{org}/billing`: `GET ""`, `GET|PUT /profile`, `POST /checkout` (201; `{invoice, checkout: {kind: none|simulated|live, order_ref, key_id?}}`), `POST /simulate/{invoice}` (fake gateway only), `POST /cancel`, `POST /resume`, `POST /passes/{id}/activate`, `GET /invoices` (light rows with `description`, no `lines`), `GET /invoices/{id}`. Permissions `billing.view` / `billing.manage`.
+* **Webhook** `POST /api/billing/webhook/{provider}` (public, signature first, idempotent on `(provider, event_id)`, always a small JSON answer).
+* **Limit errors**: `402 {"detail": {"code": "plan_limit", "message", "what": "frames|events|seats", "limit", "used"}}`; `423 {"detail": {"code": "workspace_suspended", ...}}`; checkout without a gateway `503 payments_not_configured`.
+* **Platform administration** `/api/admin/*` (404 unless the caller has the platform flag; every mutation needs `reason`): `overview`, `workspaces` (list, detail), `workspaces/{org}/plan|limits|extend|passes|suspend|unsuspend|record-payment`, `invoices` (list), `invoices/{id}/mark-paid|credit-note`, `plans` (list, `PUT /plans/{key}`), `settings` (get, put), `webhooks`.
+* **Account mail** `/api/auth`: `POST /verify-email/send`, `POST /verify-email`, `POST /forgot-password` (always the same answer), `POST /reset-password` (204). `GET /api/auth/me` now carries `email_verified` and `is_platform_admin`. Registration sends a confirmation mail.
+* **Approval queue** `/api/events/{id}`: `GET /review`, `POST /review/approve`, `POST /review/reject`; `PATCH /api/events/{id}` accepts `review_new_uploads`; event items carry `review_new_uploads` and `pending_review`.
+* **Poster design** `GET|PUT /api/events/{id}/poster-design` (strict model, fonts from the bundled list, background must be one of the event's own ready photos; the link's secret is never part of it).
+* **AI Delivery summary** gains `updating` (photos waiting for an automatic re-scan).
+* Restoring a *rejected* photo from Trash returns it to the approval queue (hidden), never live.

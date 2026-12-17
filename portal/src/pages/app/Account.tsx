@@ -16,6 +16,7 @@ import {
   TextField,
   useToast,
 } from '../../components/ui'
+import { EmailStatus } from '../../features/account/EmailConfirmation'
 import { initials } from '../../lib/account'
 import { formatDateTime } from '../../lib/format'
 import { useMe } from '../../lib/session'
@@ -89,6 +90,7 @@ export function Profile() {
             readOnly
             hint="Your sign-in address. Email changes aren’t available in this version."
           />
+          <EmailStatus />
           {save.error && <Alert>{save.error.message}</Alert>}
           <Button type="submit" loading={save.isPending} disabled={!name.trim() || name.trim() === me.data?.display_name}>
             Save profile
@@ -247,6 +249,7 @@ const CATEGORY_LABELS: Record<string, { title: string; hint: string }> = {
   uploads: { title: 'Uploads', hint: 'Photos that were quarantined or could not be processed.' },
   system: { title: 'System', hint: 'Notices about your workspace or the service.' },
   guests: { title: 'Guest requests', hint: 'A guest asks for a photo to be removed.' },
+  billing: { title: 'Plan and billing', hint: 'Payments, renewals and plan changes. E-mail goes only to a confirmed address.' },
 }
 
 const FAILURE_WORDS: Record<string, string> = {

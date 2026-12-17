@@ -167,6 +167,21 @@ class Settings(BaseSettings):
     # volume gone). The worker moves them into the register; until then they count as records.
     register_spool_dir: Path = REPO_ROOT / "register_spool"
 
+    # ---- Phase 22: billing -------------------------------------------------------------------
+    # Which payment gateway checkout uses. "none" = online payment is not switched on (the portal
+    # says so; a platform administrator can record an offline payment). "fake" is a SIMULATED
+    # gateway for development and tests and is refused outside env=dev/test. "razorpay" is written to
+    # Razorpay's documented API but has never been called (live NOT RUN, owner authorization needed).
+    billing_provider: str = Field(default="none", pattern="^(none|fake|razorpay)$")
+    razorpay_key_id: str = ""
+    razorpay_key_secret: str = ""  # never log or return
+    razorpay_webhook_secret: str = ""  # never log or return
+    fake_gateway_secret: str = "dev-only-fake-gateway-secret"
+    # the plan a NEW workspace starts on ("founders" = no limits: used by the general test suite)
+    new_workspace_plan: str = "pinhole"
+    gst_rate_percent: int = Field(default=18, ge=0, le=40)
+    billing_order_ttl_hours: int = Field(default=24, ge=1)
+
     @field_validator("storage_root", "models_dir", "register_dir", "register_spool_dir")
     @classmethod
     def _anchor_to_repo_root(cls, v: Path) -> Path:

@@ -304,6 +304,38 @@ def _cmd_register(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_admin(args: argparse.Namespace) -> int:
+    """Phase 22: who is a platform administrator. This is the ONLY way to grant or revoke the flag; it
+    is never reachable through the API or the portal. An administrator sees counts and business facts
+    about workspaces, never photos, faces or guests."""
+    from sqlalchemy import select
+
+    from app.audit import audit
+    from app.db import SessionLocal
+    from app.models import User
+
+    with SessionLocal() as db:
+        if args.action == "list":
+            rows = db.scalars(select(User).where(User.is_platform_admin.is_(True)).order_by(User.email))
+            _json({"admins": [u.email for u in rows]})
+            return 0
+        email = (args.email or "").strip().lower()
+        user = db.scalar(select(User).where(User.email == email)) if email else None
+        if user is None:
+            print("error: no account with that e-mail address", file=sys.stderr)
+            return 1
+        want = args.action == "grant"
+        if user.is_platform_admin != want:
+            user.is_platform_admin = want
+            audit(
+                db, "admin.granted" if want else "admin.revoked", actor=None,
+                object_type="user", object_id=user.id, via="command_line",
+            )
+            db.commit()
+        _json({"email": user.email, "is_platform_admin": user.is_platform_admin})
+    return 0
+
+
 def _cmd_queue(args: argparse.Namespace) -> int:
     from app import storageops
     from app.db import SessionLocal
@@ -415,6 +447,11 @@ def main(argv: list[str] | None = None) -> int:
     rg_.add_argument("action", choices=["status", "verify", "reconcile", "backfill", "ack-missing"])
     rg_.add_argument("--yes", action="store_true")
     rg_.set_defaults(fn=_cmd_register)
+
+    ad_ = sub.add_parser("admin", help="platform administrators (command line only)")
+    ad_.add_argument("action", choices=["grant", "revoke", "list"])
+    ad_.add_argument("--email")
+    ad_.set_defaults(fn=_cmd_admin)
 
     q = sub.add_parser("queue", help="processing queue statistics")
     q.add_argument("action", choices=["stats"])

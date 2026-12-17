@@ -353,7 +353,14 @@ def sitemap(request: Request, db: DbSession) -> Response:
     enforce(db, "portfolio.sitemap", client_ip(request))
     base = str(request.base_url).rstrip("/")
     rows = db.scalars(
-        select(Portfolio).where(Portfolio.live.is_(True), Portfolio.indexable.is_(True)).order_by(Portfolio.slug)
+        select(Portfolio)
+        .join(Organization, Organization.id == Portfolio.org_id)
+        .where(
+            Portfolio.live.is_(True),
+            Portfolio.indexable.is_(True),
+            Organization.suspended_at.is_(None),
+        )
+        .order_by(Portfolio.slug)
     ).all()
     urls = "".join(
         f"<url><loc>{escape(base)}/p/{escape(r.slug)}</loc>"

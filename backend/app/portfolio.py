@@ -401,6 +401,6 @@ def live_by_slug(db: Session, slug: str) -> tuple[Portfolio, Organization, dict,
         return None
     content = parse(row.published.get("content"))
     org = db.get(Organization, row.org_id)
-    if content is None or org is None:
-        return None
+    if content is None or org is None or org.suspended_at is not None:
+        return None  # a suspended workspace's page is offline (Phase 22); nothing is deleted
     return row, org, row.published.get("studio") or {}, content

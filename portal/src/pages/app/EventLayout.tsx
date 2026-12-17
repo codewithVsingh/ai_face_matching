@@ -20,6 +20,7 @@ const ITEMS: Item[] = [
   { to: 'albums', label: 'Albums', icon: 'folder', needs: 'assets.read', group: 'Media' },
   { to: 'collections', label: 'Collections', icon: 'panel', needs: 'assets.read', group: 'Media' },
   { to: 'highlights', label: 'Highlights', icon: 'star', needs: 'assets.visibility', group: 'Media' },
+  { to: 'review', label: 'Needs approval', icon: 'check', needs: 'uploads.review', group: 'Media' },
   { to: 'design', label: 'Gallery design', icon: 'brand', needs: 'design.manage', group: 'Guest experience' },
   { to: 'sharing', label: 'Sharing', icon: 'qr', needs: 'sharing.manage', group: 'Guest experience' },
   { to: 'preview', label: 'Guest preview', icon: 'eye', needs: 'sharing.manage', group: 'Guest experience' },
@@ -112,6 +113,11 @@ export default function EventLayout() {
                 {t.label === 'Requests' && requestCount > 0 && (
                   <span className="ml-auto rounded-full bg-amber-100 px-1.5 text-xs text-amber-900" aria-label={`${requestCount} removal requests waiting`}>
                     {requestCount}
+                  </span>
+                )}
+                {t.label === 'Needs approval' && (ev.pending_review ?? 0) > 0 && (
+                  <span className="ml-auto rounded-full bg-amber-100 px-1.5 text-xs text-amber-900" aria-label={`${ev.pending_review} photos waiting for approval`}>
+                    {ev.pending_review}
                   </span>
                 )}
                 {t.label === 'Trash' && trashCount > 0 && (

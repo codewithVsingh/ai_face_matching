@@ -12,6 +12,8 @@ export type PosterContent = {
   accent: string
   /** what the QR code holds */
   url: string
+  /** CSS font stack for all poster text (a bundled open-licence family, or the system stack) */
+  fontStack?: string
 }
 export type PosterImage = { source: CanvasImageSource; width: number; height: number }
 export type PosterAssets = { photo: PosterImage | null; logo: PosterImage | null }
@@ -45,14 +47,14 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, maxW: number, maxLine
 }
 
 /** Stack the lines top to bottom inside `rect`, shrinking the type a little if it does not fit. */
-function flow(ctx: CanvasRenderingContext2D, items: Line[], rect: Rect) {
+function flow(ctx: CanvasRenderingContext2D, items: Line[], rect: Rect, font: string) {
   const live = items.filter((i) => i.text.trim())
   let scale = 1
   let laid: { lines: string[]; it: Line; size: number }[] = []
   for (; scale >= 0.5; scale -= 0.05) {
     laid = live.map((it) => {
       const size = it.size * scale
-      ctx.font = `${it.weight} ${size}px ${FONT}`
+      ctx.font = `${it.weight} ${size}px ${font}`
       return { lines: wrap(ctx, it.text, rect.w, it.maxLines), it, size }
     })
     const total = laid.reduce((n, l, i) => n + l.lines.length * l.size * 1.2 + (i ? l.it.gap * scale : 0), 0)
@@ -63,7 +65,7 @@ function flow(ctx: CanvasRenderingContext2D, items: Line[], rect: Rect) {
   ctx.textBaseline = 'top'
   laid.forEach((l, i) => {
     if (i) y += l.it.gap * scale
-    ctx.font = `${l.it.weight} ${l.size}px ${FONT}`
+    ctx.font = `${l.it.weight} ${l.size}px ${font}`
     ctx.fillStyle = l.it.color
     for (const line of l.lines) {
       ctx.fillText(line, rect.x + rect.w / 2, y)
@@ -82,12 +84,25 @@ function cover(ctx: CanvasRenderingContext2D, img: PosterImage, r: Rect) {
 /** Draws the poster. Returns false when the canvas has no 2d context (tests without a canvas). */
 export function drawPoster(canvas: HTMLCanvasElement, opts: PosterOptions, c: PosterContent, assets: PosterAssets): boolean {
   const l = computeLayout(opts)
+  const font = c.fontStack || FONT
   canvas.width = l.w
   canvas.height = l.h
   const ctx = canvas.getContext('2d')
   if (!ctx) return false
   ctx.fillStyle = l.background === 'accent' ? c.accent : '#ffffff'
   ctx.fillRect(0, 0, l.w, l.h)
+
+  if (l.band) {
+    ctx.fillStyle = c.accent
+    ctx.fillRect(l.band.x, l.band.y, l.band.w, l.band.h)
+  }
+  if (l.border) {
+    const b = l.border
+    const inset = Math.round(l.w * 0.035)
+    ctx.strokeStyle = c.accent
+    ctx.lineWidth = b
+    ctx.strokeRect(inset + b / 2, inset + b / 2, l.w - 2 * inset - b, l.h - 2 * inset - b)
+  }
 
   if (l.header) {
     if (l.header.kind === 'photo' && assets.photo) {
@@ -112,10 +127,10 @@ export function drawPoster(canvas: HTMLCanvasElement, opts: PosterOptions, c: Po
   const name: Line = { text: c.eventName, size: l.font.name, weight: 700, color: ink, maxLines: 2, gap: l.font.name * 0.6 }
   const meta: Line = { text: c.meta, size: l.font.meta, weight: 500, color: muted, maxLines: 1, gap: l.font.meta * 0.4 }
   if (l.nameBelowQr) {
-    flow(ctx, [headline, sub], l.text)
-    flow(ctx, [{ ...name, gap: 0 }, meta], underQr(l))
+    flow(ctx, [headline, sub], l.text, font)
+    flow(ctx, [{ ...name, gap: 0 }, meta], underQr(l), font)
   } else {
-    flow(ctx, [headline, sub, name, meta], l.text)
+    flow(ctx, [headline, sub, name, meta], l.text, font)
   }
 
   // the QR code: white plate, integer module size, no smoothing, dark on light whatever the accent is
@@ -140,7 +155,7 @@ export function drawPoster(canvas: HTMLCanvasElement, opts: PosterOptions, c: Po
 
   if (l.footer && (c.studioName || assets.logo)) {
     const f = l.footer
-    ctx.font = `600 ${l.font.footer}px ${FONT}`
+    ctx.font = `600 ${l.font.footer}px ${font}`
     const textW = c.studioName ? ctx.measureText(c.studioName).width : 0
     const logoH = f.h * 0.8
     const logoW = assets.logo ? (assets.logo.width / assets.logo.height) * logoH : 0

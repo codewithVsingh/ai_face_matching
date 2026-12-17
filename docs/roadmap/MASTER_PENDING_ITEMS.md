@@ -34,7 +34,7 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | P9-2 | **Groq un-parked 2026-12-15 on the owner's approval** (key line active in `.env.local`; one small synthetic request succeeded). The Free-plan status itself is the owner's statement; budgets stay at the Free-plan limits (8/min, 80/day, 6,000 tokens/min, 150,000 tokens/day, 10/day per workspace, 2/min per user). Two unplanned generic requests were made in Phase 09 and two small test requests on 2026-12-15 | Low | - | Med | owner, now |
 | P9-4 | No bulk assignment, per-event custom roles, time-limited assignment (assignment notices now also have an optional e-mail copy, Phase 14) | Low | - |
 | P8-5 | **Partly done in Phase 14**: notifications have an optional e-mail copy per category (in-app + e-mail only). No WhatsApp, SMS, digest or push (decided: not built) | Low | - |
-| P8-6 | **Billing and plans.** Subscription page shows real usage and quota only; no plans, prices, invoices or payment | High for commercial | 22 |
+| P8-6 | **Closed in Phase 22** (billing engine with a simulated gateway only; see P22-1 to P22-15 for what is left: no live payment, ladder not gated, add-ons limited) | closed | - |
 | P8-7 | **Closed in Phase 19**: Galleries (Phase 15) and the Studio CRM (Phase 19) are real modules; no disabled "Soon" item remains in the sidebar | closed | - |
 | P8-8 | Workspace deletion, ownership transfer UI and workspace rename history are not built (the last owner cannot leave; create is limited to 10 owned workspaces) | Low | 09 |
 | P8-9 | Account-level e-mail change and account deletion are not available | Med | 09 / privacy workflow |
@@ -81,7 +81,7 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | P11-5 | Real-phone test of the guest portal, selfie camera and install is not done (D6) | Med | owner |
 | P11-6 | Highlights are limited to 60, managed by workspace writers only (not collaborators or organisers) | Low | - |
 | P11-7 | Face discovery was not exercised with real faces in the browser walkthrough (synthetic photos have none); backend discovery tests unchanged. **Still true in Phase 12** (see P12-1) | Low | 13 |
-| P11-8 | Collaborator uploads become visible to guests as soon as they are processed (existing policy); publishing a *hidden* photo is now writer-only, but there is no "needs approval" queue for new uploads. **Re-phased again in Phase 17 (your decision: no carry-overs); target 20, my proposal. Phase 20 did not build it and did not say so; re-phased to Phase 22 by your decision in Phase 21** | Low | 22 |
+| P11-8 | **Closed in Phase 22**: per-event "Approve new uploads first"; collaborator and organizer uploads wait hidden in **Needs approval** (approve, reject to Trash; restoring a rejected photo returns it to the queue, never live). Needs `uploads.review` (grant-based; owner by default) | closed | - |
 | P11-9 | HEIC/RAW: **done in Phase 20 as scoped** (see P6-B03 and C-11). Groq stays optional and parked (P9-2) | - | - |
 
 ## B4. New in Phase 12 (known limits)
@@ -92,7 +92,7 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | P12-2 | **Labelled accuracy is a small, biased sample**: 21 people / 210 faces, labelled from automatic groups (so same-person misses are under-counted) and nothing from large-scale photos below 80 px (so the `min_face_px` comparison is empty); thresholds (`match_threshold` 0.363, `people_threshold` 0.45, quality gate) stay unchanged until you decide. Findings to review once labelled: head-turn and low-confidence rules drop more faces than the size rule; only 48% of faces were kept in the densest event | High | owner |
 | P12-3 | 371 HEIC files (87% of one event folder) and one video were not evaluated. **Phase 20:** the desktop app can read HEIC only with a locally installed decoder (D17b); none is installed here, so that folder is still not evaluated, and video is not handled | Med | D17 |
 | P12-4 | Thresholds are shown read-only in AI Delivery; there is no per-event tuning and none is planned until D1 is labelled | Low | after D1 |
-| P12-5 | No automatic re-scan when the model or quality gate changes (the photographer uses "Re-scan everything"); the cap is 2,000 photos per request. **Targeted at Phase 20, which neither built nor mentioned it; re-phased to Phase 22 by your decision in Phase 21** | Low | 22 |
+| P12-5 | **Closed in Phase 22**: the worker re-scans photos indexed with other models or another quality gate (100 per event per pass, audited, AI Delivery says "being scanned again"). Photos indexed before Phase 22 carry no gate fingerprint and are not treated as stale until next scanned (P22-9) | closed | - |
 | P12-6 | **Closed in Phase 18** (date range and per-link numbers are on the Analytics tab; staff previews no longer count). Still true: excluding from face matching is one photo at a time on the AI Delivery page (the Photo Drive remains the place for bulk work) | Low | done |
 | P12-7 | **Closed in Phase 18**: the hint now needs at least 20 real searches (`enough_data`), shows the measured share and links to Analytics. It is still advisory, not an accuracy measure (D1) | Low | done |
 | P12-8 | Evaluation scripts are run by hand; their outputs (`data/eval/`) contain embeddings and file paths of real people's photos and are gitignored: keep them on this PC | Med | owner |
@@ -102,7 +102,7 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | ID | Item | Sev | Phase |
 |---|---|---|---|
 | P13-1 | **A QR code cannot be made for an old link** (the secret is hashed and shown once, by design). The photographer uses *Replace & QR*, which ends the old link and signs its guests out. Revisit only if reprinting proves painful (an encrypted-secret option was considered and rejected for now) | Low | - |
-| P13-2 | Poster designs are provisional: three templates, system fonts, no uploaded backgrounds, no saved per-event design; the story size is PNG only. **Re-phased in Phase 15:** the gallery design work did not touch posters. **Re-phased again in Phase 17 (your decision: no carry-overs); target 21, my proposal; Phase 21 was the portfolio only, so re-phased to Phase 22 by your decision** | Low | 22 |
+| P13-2 | **Closed in Phase 22**: three more poster designs (Framed, Colour stripe, Minimal), the bundled fonts, a background from the event's own photos, a saved design per event and a JPEG for the phone-story size. Still no uploaded backgrounds or logo variants | closed | - |
 | P13-3 | **Printed poster not scanned with a real phone**; print colour and size on paper unverified (QR decodes in software from every design and size) | Med | owner (D6) |
 | P13-4 | **Partly closed in Phase 18**: each link's visits, searches and downloads are now durable and a QR scan is told apart from a pasted link (`?s=qr` inside the QR). Still true: one link printed many times counts together; use a separate link (and QR) per place | Low | with P18-3 |
 | P13-5 | The QR holds the full-length link (dense at small sizes); a short-link redirect service would need a new public route and is not planned | Low | - |
@@ -113,7 +113,7 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 
 | ID | Item | Sev | Phase |
 |---|---|---|---|
-| P14-2 | **Account e-mail addresses are not verified** (no verification flow exists), so an invitation or notification e-mail can go to an address nobody confirmed. Mail content therefore stays minimal (no photo data, no reasons, no names of guests). Password reset by e-mail and e-mail verification are not built | Med | 22 / 09 |
+| P14-2 | **Closed in Phase 22**: e-mail confirmation and password reset (signed, expiring, single-use links; same answer for every address; reset signs out everywhere). Billing mail goes only to confirmed addresses. Delivery still needs an SMTP provider (D10) | closed | - |
 | P14-3 | No bounce or complaint handling: a refused recipient marks the message failed (code only) and nothing more; no suppression list for repeated hard bounces | Med | 23 |
 | P14-4 | **A database restored from an older backup could bring back an alert address that was unsubscribed or deleted** (the deletion register has no `guest_unsubscribed` kind; it would be a small addition to `reconcile`). Subscriptions only live while the event does | Med | 23 (with D8) |
 | P14-5 | The return link in an alert e-mail is as sensitive as the gallery link itself (anyone who gets the e-mail can open the gallery); a password-protected link still asks for the password. The guest page says so | Low | - |
@@ -205,7 +205,7 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | P19-1 | **Documents are records, not tax invoices.** No statutory invoice fields, no tax-return export, numbering is gapless per workspace but unchecked against any national rule. Needs an accountant (**D16**) | High for commercial | before launch |
 | P19-2 | A contract "agreement" is a typed name, a time and a SHA-256 of the exact text; **not a certified e-signature** (no identity check, no IP or device kept by design) | Med | by design; D16 |
 | P19-3 | **Nothing is e-mailed**: documents, reminders and follow-ups are shared by copying the link or message (D10). Follow-up and overdue reminders are in-app notifications | Med | with D10 |
-| P19-4 | **No online payment**: payments and refunds are recorded by hand and nothing implies money moved electronically | High for commercial | 22 |
+| P19-4 | **No online payment**: payments and refunds are recorded by hand and nothing implies money moved electronically | High for commercial | 23+ |
 | P19-5 | One currency per workspace, locked once a document or expense exists; no conversion, no recurring or multi-currency invoices | Low | - |
 | P19-6 | After **Erase details**, issued documents and payments keep the client's name as issued (and any name typed into a title); **event names are not rewritten**; the erase cannot be undone | Med | D16 |
 | P19-7 | A document or enquiry link has no password or expiry: anyone holding it can open it. Replace link switches the old one off. Links are derived from the server key (as share links, X-3) | Med | - |
@@ -246,11 +246,36 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | P21-5 | Photos are shown as web-size copies with **no watermark** and no per-photo caption or alt text (screen readers hear "Title, photo 3 of 6") | Low | - |
 | P21-6 | There is deliberately **no visit counter or analytics** on the page (it would be tracking); the studio cannot see how many people looked | Low | - |
 | P21-7 | A new enquiry reaches the studio as a CRM lead and an in-app notification only; no e-mail is sent (D10) | Med | D10 |
-| P21-8 | The browser walkthrough used 11 photos; a 300-photo portfolio was tested for server cost (one query) but **not for browser load time** | Low | 22 |
+| P21-8 | **Closed in Phase 22** (measured on a development server): a 300-photo portfolio (6 galleries of 50) loaded in a fresh browser in 1.2 s to the load event and 2.9 s to network idle, 32 images first and the rest lazily on scroll, 1.5 MB before scrolling, no cookies. Not measured over a real network or from the production host | closed | - |
 | P21-9 | The sitemap builds its addresses from the host the request came to; behind a proxy it needs the correct forwarded host | Low | 23 |
 | P21-10 | The server checks that a chosen photo belongs to the workspace and may be shown, **not that the member who chose it can open its event** (the picker only lists events the member can open). Only the owner and members the owner granted `portfolio.manage` can choose | Low | - |
 | P21-11 | Changing the address stops the old one at once (no redirect); a studio that already shared it must send the new one | Low | - |
 | P21-12 | The enquiry form is the CRM's plain form (no spam service beyond the hidden field and rate limits) | Low | - |
+
+## B15. New in Phase 22 (known limits)
+
+| # | Limit | Sev | Phase |
+|---|---|---|---|
+| P22-1 | **No payment has ever been made.** The Razorpay adapter is written to the provider's documented API and tested only with a fake gateway and signed test webhooks; **live: NOT RUN, owner authorisation required**. The default provider is `none` (checkout answers "not configured"); `fake` is refused in production. First real payment = a Phase 23 step with the owner's own test keys | High for commercial | 23 |
+| P22-2 | **The plan ladder, prices, cycle discounts, pass sizes, add-on prices, GST 18% and the 7 grace days are drafts** from the market-research file, not settled terms (**D19**) | High for commercial | D19 |
+| P22-3 | **Invoices are not tax-certified.** Layout draft; not reviewed by a chartered accountant; supplier details are empty until the owner sets them in the admin console; no server-made PDF (print from the browser); no e-invoicing (IRN) | High for commercial | D19 |
+| P22-4 | **Only three limits are enforced**: Frames, live events, team seats. The rest of the feature ladder (watermark removal, branded gallery, proofing and CRM tiers, portfolio, desktop uploader) is **not gated by plan** | Med | D19 |
+| P22-5 | **Add-ons**: only Extra Frames and Studio seat exist. Original Vault, Keepsake Extension, Sponsor Strip, own domain and Darkroom ordering are **not built and not listed** | Med | D19 |
+| P22-6 | **No recurring payment**: each period is paid by hand (checkout again); there is no UPI autopay or card-on-file mandate. A plan lapses into grace after its period, then to Pinhole limits | Med | 23+ |
+| P22-7 | **No refunds through a gateway.** An administrator issues a credit note (the record); returning money happens outside the system. A credit note does not change the plan automatically | Med | 23+ |
+| P22-8 | **An ended Event Pass hides nothing**: its event's photos count against the plan again, and if the plan is full new uploads are refused. Whether guests should lose the gallery at pass end is a product decision | Med | D19 |
+| P22-9 | Photos indexed before Phase 22 have no quality-gate fingerprint and are **not** treated as stale (nothing to compare); they get one the next time they are scanned. The re-scan sweep runs every 10 minutes | Low | - |
+| P22-10 | **Up to 10 free Pinhole workspaces per studio account** (the Phase 8 creation limit) is a way to multiply free limits; no abuse control beyond that | Med | D19 |
+| P22-11 | **Abandoned uploads hold Frames until they expire** (upload sessions in flight count); a failed browser upload frees its place when the session expires, not at once | Low | - |
+| P22-12 | The platform administrator console has no re-authentication prompt or second approver (reason + audit + owner-visible Activity only); admins are granted from the server command line only | Med | 23 |
+| P22-13 | Billing and account mail is delivered only when an SMTP provider is configured (**D10**); until then the portal says so and the in-app bell is the only notice. One reminder per period, no dunning series | Med | D10 |
+| P22-14 | An administrator override replaces the whole limit (add-ons are not added on top); the console labels it "Set limits". The monthly revenue figure in the admin overview is an estimate from catalogue prices, not accounting | Low | - |
+| P22-15 | The approval queue covers collaborator and organizer uploads only (photographers and admins publish directly); rejecting needs no confirmation (it goes to Trash and can be restored, into the queue). Pending photos still count as Frames | Low | - |
+
+## C-13. Closed in Phase 22
+
+- **Subscription, billing and platform administration**: plans and Frames, enforced limits (Frames, live events, seats), Event Passes, add-ons, GST invoices and credit notes, a simulated gateway with signed webhooks, the subscription lifecycle, a platform administration console with audit, suspension and offline payment records, e-mail confirmation and password reset (see `docs/architecture/BILLING_CONTRACT.md`).
+- **P8-6, P11-8, P12-5, P13-2, P14-2, P21-8** closed as described in their rows. **P19-4 stays open.** Migration **0022** applied to `afm`.
 
 ## C-12. Closed in Phase 21
 

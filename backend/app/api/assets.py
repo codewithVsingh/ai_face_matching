@@ -28,8 +28,9 @@ from pydantic import BaseModel
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 
-from app import collections, drive, jobs, profiling, storageops, tombstones, uploads, usage
+from app import collections, drive, jobs, profiling, review, storageops, tombstones, uploads, usage
 from app.audit import audit
+from app.billing import entitlements
 from app.config import get_settings
 from app.deps import (
     OWNER_ONLY,
@@ -337,6 +338,11 @@ def _upload_asset(
     if short is not None:
         tmp.unlink(missing_ok=True)
         raise _quota_exceeded(short)
+    try:  # Phase 22: the plan's Frames (checked again under the lock below)
+        entitlements.check_upload(db, db.get(Organization, org_id), event)
+    except entitlements.PlanLimit as exc:
+        tmp.unlink(missing_ok=True)
+        raise exc.http() from None
     db.rollback()  # no lock and no idle connection while the object is written
     lap = profiling.lap_to("quota_precheck_db", lap)
 
@@ -359,6 +365,10 @@ def _upload_asset(
             short is not None
         ):  # lost a race for the last bytes: the handler below removes the object
             raise _quota_exceeded(short)
+        try:
+            entitlements.check_upload(db, db.get(Organization, org_id), event)
+        except entitlements.PlanLimit as exc:
+            raise exc.http() from None
         asset = MediaAsset(
             id=asset_id,
             org_id=event.org_id,
@@ -371,6 +381,7 @@ def _upload_asset(
             sha256=digest,
             uploaded_by=user.id,
         )
+        review.hold_if_needed(db, event, asset, user.id)  # Phase 22: the approval queue
         db.add(asset)
         db.flush()
         db.add(
@@ -613,6 +624,9 @@ def set_hidden(db, asset: MediaAsset, hidden: bool, actor: uuid.UUID) -> None:
     elif not hidden:
         asset.hidden_at = None
         asset.hidden_by_trash = False
+        if asset.review_state == "pending":  # showing a held photo IS approving it (Phase 22)
+            asset.review_state, asset.reviewed_by = "approved", actor
+            asset.reviewed_at = datetime.now(UTC)
     audit(
         db,
         "asset.hide" if hidden else "asset.unhide",
@@ -654,6 +668,10 @@ def restore_one(db, asset: MediaAsset, actor: uuid.UUID) -> bool:
     asset.deleted_at, asset.deleted_by = None, None
     if asset.hidden_by_trash:
         asset.hidden_at, asset.hidden_by_trash = None, False
+    if asset.review_state == "rejected":
+        # a rejected photo never goes live by being restored: it waits in the approval queue again
+        asset.review_state, asset.reviewed_by, asset.reviewed_at = "pending", None, None
+        asset.hidden_at = datetime.now(UTC)
     event = db.get(Event, asset.event_id)
     if asset.status in ("uploaded", "processing"):
         # trashed before (or while) it was processed: the worker stood down, so queue it again

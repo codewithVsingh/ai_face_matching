@@ -34,6 +34,25 @@ def notification(title: str, body: str | None, link: str | None):
     return title, "\n\n".join(lines) + SIGNATURE
 
 
+def verify_email(name: str, url: str, hours: int):
+    return (
+        "Confirm your e-mail address",
+        f"Hello {name},\n\nOpen this link to confirm this e-mail address for your EventLens account "
+        f"(it works once and expires in {hours} hours):\n{url}\n\n"
+        "If you did not create an EventLens account, you can ignore this e-mail." + SIGNATURE,
+    )
+
+
+def password_reset(url: str, minutes: int):
+    return (
+        "Reset your EventLens password",
+        f"Someone (hopefully you) asked to reset the password of this EventLens account.\n\n"
+        f"Open this link to choose a new password (it works once and expires in {minutes} "
+        f"minutes):\n{url}\n\n"
+        "If this was not you, ignore this e-mail: your password stays as it is." + SIGNATURE,
+    )
+
+
 def test_message(workspace: str):
     return (
         "Test e-mail from EventLens",

@@ -21,6 +21,7 @@ from sqlalchemy import func, select
 
 from app import permissions, team
 from app.audit import audit
+from app.billing import service as billing_service
 from app.config import get_settings
 from app.deps import CurrentUser, DbSession, load_membership
 from app.models import Membership, Organization, User, WorkspaceInvitation
@@ -353,6 +354,7 @@ def create_workspace(body: WorkspaceCreate, user: CurrentUser, db: DbSession) ->
     db.add(org)
     db.flush()
     db.add(Membership(org_id=org.id, user_id=user.id, role="owner"))
+    billing_service.start_workspace_plan(db, org)  # Phase 22: a new workspace starts on Pinhole
     audit(
         db,
         "workspace.create",

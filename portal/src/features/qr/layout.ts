@@ -1,7 +1,7 @@
 /** QR Studio layout: paper sizes, templates and where everything goes. Pure functions, no canvas. */
 
 export type SizeKey = 'a4' | 'a5' | 'a6' | 'sticker' | 'story'
-export type TemplateKey = 'photo' | 'focus' | 'color'
+export type TemplateKey = 'photo' | 'focus' | 'color' | 'frame' | 'stripe' | 'minimal'
 
 const DPI = 300
 const px = (mm: number) => Math.round((mm / 25.4) * DPI)
@@ -18,6 +18,9 @@ export const TEMPLATES: Record<TemplateKey, { label: string; hint: string }> = {
   photo: { label: 'Photo top', hint: 'Cover photo, names and a QR code' },
   focus: { label: 'QR focus', hint: 'A big, plain QR code that scans from far away' },
   color: { label: 'Colour block', hint: 'Your brand colour with a white QR card' },
+  frame: { label: 'Framed', hint: 'A white page with a colour border and a big QR code' },
+  stripe: { label: 'Colour stripe', hint: 'A band of your colour runs behind the QR code' },
+  minimal: { label: 'Minimal', hint: 'A lot of white, a thin line of colour and a quiet QR code' },
 }
 
 export type Rect = { x: number; y: number; w: number; h: number }
@@ -44,6 +47,10 @@ export type Layout = {
   headlineOnAccent: boolean
   /** true: headline and subline above the QR code, event name and meta under it */
   nameBelowQr: boolean
+  /** a full-width band of the accent colour drawn behind the QR plate (stripe design) */
+  band?: Rect | null
+  /** stroke width of an accent border inset from the page edge, px (frame design); 0 or absent = none */
+  border?: number
 }
 
 export function computeLayout(o: PosterOptions): Layout {
@@ -51,20 +58,26 @@ export function computeLayout(o: PosterOptions): Layout {
   const square = h / w < 1.2
   const footerH = o.showStudio ? Math.round(h * (square ? 0.07 : 0.05)) : 0
   const margin = Math.round(w * 0.07)
-  const footer: Rect | null = o.showStudio ? { x: margin, y: h - footerH - Math.round(h * 0.015), w: w - 2 * margin, h: footerH } : null
-  const bottom = footer ? footer.y : h - Math.round(h * 0.03)
+  // the framed design draws a border inset from the page edge: everything stays inside it
+  const frameB = o.template === 'frame' ? Math.max(10, Math.round(w * 0.014)) : 0
+  const edge = o.template === 'frame' ? Math.round(w * 0.035) + frameB + Math.round(h * 0.012) : 0
+  const footer: Rect | null = o.showStudio ? { x: margin, y: h - footerH - Math.max(Math.round(h * 0.015), edge), w: w - 2 * margin, h: footerH } : null
+  const bottom = footer ? footer.y : h - Math.max(Math.round(h * 0.03), edge)
 
   if (square) {
     // sticker: headline, QR, name - no photo
-    const qrSize = Math.round(w * 0.56)
+    const qrSize = Math.round(w * (o.template === 'frame' ? 0.5 : 0.56)) // the framed sticker needs room under the code
     const headTop = Math.round(h * 0.06)
     const qr: Rect = { x: Math.round((w - qrSize) / 2), y: Math.round(h * 0.25), w: qrSize, h: qrSize }
     const onAccent = o.template === 'color'
+    const bandPad = Math.round(h * 0.008)
     return {
       w,
       h,
       background: onAccent ? 'accent' : 'white',
-      header: o.template === 'focus' || o.template === 'photo' ? { x: 0, y: 0, w, h: Math.round(h * 0.025), kind: 'bar' } : null,
+      header: o.template === 'focus' || o.template === 'photo' || o.template === 'minimal' ? { x: 0, y: 0, w, h: Math.round(h * (o.template === 'minimal' ? 0.01 : 0.025)), kind: 'bar' } : null,
+      band: o.template === 'stripe' ? { x: 0, y: qr.y - bandPad, w, h: qr.h + 2 * bandPad } : null,
+      border: frameB,
       qr,
       text: { x: margin, y: headTop, w: w - 2 * margin, h: qr.y - headTop - Math.round(h * 0.01) },
       footer,
@@ -109,6 +122,71 @@ export function computeLayout(o: PosterOptions): Layout {
       text: { x: margin, y: textTop, w: w - 2 * margin, h: qr.y - textTop - Math.round(h * 0.015) },
       footer,
       font: { headline: w * 0.085, sub: w * 0.038, name: w * 0.05, meta: w * 0.034, footer: w * 0.03 },
+      textColor: 'ink',
+      headlineOnAccent: false,
+      nameBelowQr: true,
+    }
+  }
+
+  if (o.template === 'frame') {
+    const qrSize = Math.round(Math.min(w * 0.66, h * 0.4))
+    const textTop = Math.round(h * 0.1)
+    const qr: Rect = { x: Math.round((w - qrSize) / 2), y: Math.round(h * 0.35), w: qrSize, h: qrSize }
+    const inner = Math.round(w * 0.12)
+    return {
+      w,
+      h,
+      background: 'white',
+      header: null,
+      border: frameB,
+      band: null,
+      qr,
+      text: { x: inner, y: textTop, w: w - 2 * inner, h: qr.y - textTop - Math.round(h * 0.015) },
+      footer,
+      font: { headline: w * 0.082, sub: w * 0.038, name: w * 0.05, meta: w * 0.034, footer: w * 0.03 },
+      textColor: 'ink',
+      headlineOnAccent: false,
+      nameBelowQr: true,
+    }
+  }
+
+  if (o.template === 'stripe') {
+    const qrSize = Math.round(Math.min(w * 0.6, h * 0.36))
+    const pad = Math.round(h * 0.025)
+    const textTop = Math.round(h * 0.07)
+    const qr: Rect = { x: Math.round((w - qrSize) / 2), y: Math.round(h * 0.36), w: qrSize, h: qrSize }
+    return {
+      w,
+      h,
+      background: 'white',
+      header: null,
+      border: 0,
+      band: { x: 0, y: qr.y - pad, w, h: qr.h + 2 * pad },
+      qr,
+      text: { x: margin, y: textTop, w: w - 2 * margin, h: qr.y - pad - textTop - Math.round(h * 0.01) },
+      footer,
+      font: { headline: w * 0.085, sub: w * 0.038, name: w * 0.05, meta: w * 0.034, footer: w * 0.03 },
+      textColor: 'ink',
+      headlineOnAccent: false,
+      nameBelowQr: true,
+    }
+  }
+
+  if (o.template === 'minimal') {
+    const qrSize = Math.round(Math.min(w * 0.5, h * 0.3))
+    const textTop = Math.round(h * 0.12)
+    const qr: Rect = { x: Math.round((w - qrSize) / 2), y: Math.round(h * 0.38), w: qrSize, h: qrSize }
+    return {
+      w,
+      h,
+      background: 'white',
+      header: { x: 0, y: 0, w, h: Math.round(h * 0.008), kind: 'bar' },
+      border: 0,
+      band: null,
+      qr,
+      text: { x: Math.round(w * 0.12), y: textTop, w: w - 2 * Math.round(w * 0.12), h: qr.y - textTop - Math.round(h * 0.02) },
+      footer,
+      font: { headline: w * 0.07, sub: w * 0.036, name: w * 0.046, meta: w * 0.032, footer: w * 0.03 },
       textColor: 'ink',
       headlineOnAccent: false,
       nameBelowQr: true,

@@ -27,6 +27,11 @@ os.environ.setdefault("AFM_REGISTER_SPOOL_DIR", tempfile.mkdtemp(prefix="afm-tes
 # scanning tests switch it on themselves and need no scanner daemon).
 os.environ["AFM_MATCH_THRESHOLD"] = "0.40"
 os.environ["AFM_MALWARE_SCAN_MODE"] = "off"
+# Phase 22: new workspaces start on Pinhole (2 live events, 2,000 Frames). The general suite makes
+# many events and photos per workspace, so it runs as a founding workspace (no limits); the billing
+# tests switch the plan on themselves. `none`: no payment gateway unless a test asks for the fake one.
+os.environ["AFM_NEW_WORKSPACE_PLAN"] = "founders"
+os.environ["AFM_BILLING_PROVIDER"] = "none"
 
 from alembic import command
 from app.config import get_settings

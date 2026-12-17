@@ -6,6 +6,10 @@ import { GuestLayout } from './components/layout/GuestLayout'
 import { ToastProvider } from './components/ui'
 import { queryClient, RequireAuth, RequireGuest } from './lib/session'
 import { Login, Register } from './pages/Auth'
+import { ForgotPassword, ResetPassword, VerifyEmail } from './pages/AccountLinks'
+import AdminLayout from './pages/admin/AdminLayout'
+import { AdminHome, AdminInvoices, AdminPlans, AdminSettings, AdminWebhooks, AdminWorkspace } from './pages/admin/AdminPages'
+import InvoicePage from './pages/app/InvoicePage'
 import EventAlbums from './pages/app/EventAlbums'
 import EventAnalytics from './pages/app/EventAnalytics'
 import EventAnalyticsReport from './pages/app/EventAnalyticsReport'
@@ -45,6 +49,7 @@ import EventProofing from './pages/app/EventProofing'
 import ProofingDetail from './pages/app/ProofingDetail'
 import ProofingReview from './pages/app/ProofingReview'
 import EventRequests from './pages/app/EventRequests'
+import EventReview from './pages/app/EventReview'
 import EventTrash from './pages/app/EventTrash'
 import EventSettings from './pages/app/EventSettings'
 import EventSharing from './pages/app/EventSharing'
@@ -100,6 +105,9 @@ export function AppRoutes() {
       <Route element={<AuthLayout />}>
         <Route path="login" element={<Login />} />
         <Route path="register" element={<Register />} />
+        <Route path="forgot-password" element={<ForgotPassword />} />
+        <Route path="reset-password" element={<ResetPassword />} />
+        <Route path="verify-email" element={<VerifyEmail />} />
         <Route path="invite/:token" element={<InviteAccept />} />
         <Route path="*" element={<NotFound />} />
       </Route>
@@ -111,6 +119,23 @@ export function AppRoutes() {
           </RequireAuth>
         }
       />
+
+      {/* the platform operator's console: its own layout, and the same 'not found' page for everyone who is not an administrator */}
+      <Route
+        path="admin"
+        element={
+          <RequireAuth>
+            <AdminLayout />
+          </RequireAuth>
+        }
+      >
+        <Route index element={<AdminHome />} />
+        <Route path="workspaces/:orgId" element={<AdminWorkspace />} />
+        <Route path="plans" element={<AdminPlans />} />
+        <Route path="invoices" element={<AdminInvoices />} />
+        <Route path="settings" element={<AdminSettings />} />
+        <Route path="webhooks" element={<AdminWebhooks />} />
+      </Route>
 
       <Route
         path="app"
@@ -128,6 +153,7 @@ export function AppRoutes() {
         <Route path="brand" element={<Brand />} />
         <Route path="portfolio" element={<Portfolio />} />
         <Route path="subscription" element={<Subscription />} />
+        <Route path="subscription/invoices/:invoiceId" element={<InvoicePage />} />
         <Route path="help" element={<Help />} />
         <Route path="notifications" element={<Notifications />} />
         <Route path="activity" element={<Activity />} />
@@ -164,6 +190,7 @@ export function AppRoutes() {
           <Route path="highlights" element={<EventHighlights />} />
           <Route path="preview" element={<EventGuestPreview />} />
           <Route path="requests" element={<EventRequests />} />
+          <Route path="review" element={<EventReview />} />
           <Route path="trash" element={<EventTrash />} />
           <Route path="settings" element={<EventSettings />} />
         </Route>

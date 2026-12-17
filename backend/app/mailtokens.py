@@ -12,6 +12,7 @@ import base64
 import hashlib
 import hmac
 import uuid
+from datetime import UTC, datetime
 
 from app.config import get_settings
 
@@ -36,6 +37,8 @@ PURPOSES = (
     "lead_unsub",
     "enquiry",
     "doc",
+    "verify",
+    "reset",
 )
 
 
@@ -78,6 +81,34 @@ def verify(purpose: str, token: str, extra: str = "") -> uuid.UUID | None:
     except (ValueError, TypeError):
         return None
     return obj_id if hmac.compare_digest(given, _mac(purpose, obj_id, extra)) else None
+
+
+def sign_timed(
+    purpose: str, obj_id: uuid.UUID, ttl_seconds: int, extra: str = "", now: datetime | None = None
+) -> str:
+    """A token that also expires: `<id>.<expiry>.<MAC>` where the MAC covers the expiry and `extra`.
+    Phase 22: `verify` (extra = the e-mail address being confirmed, so changing the address kills it)
+    and `reset` (extra = a fingerprint of the current password hash, so it works once)."""
+    if purpose not in PURPOSES:
+        raise ValueError("unknown token purpose")
+    exp = int((now or datetime.now(UTC)).timestamp()) + ttl_seconds
+    return f"{_b64(obj_id.bytes)}.{exp}.{_b64(_mac(purpose, obj_id, f'{exp}|{extra}'))}"
+
+
+def verify_timed(
+    purpose: str, token: str, extra: str = "", now: datetime | None = None
+) -> uuid.UUID | None:
+    try:
+        id_part, exp_part, mac_part = token.split(".", 2)
+        obj_id = uuid.UUID(bytes=_unb64(id_part))
+        exp = int(exp_part)
+        given = _unb64(mac_part)
+    except (ValueError, TypeError):
+        return None
+    if exp < int((now or datetime.now(UTC)).timestamp()):
+        return None
+    ok = hmac.compare_digest(given, _mac(purpose, obj_id, f"{exp}|{extra}"))
+    return obj_id if ok else None
 
 
 def grant_token(grant_id: uuid.UUID) -> str:

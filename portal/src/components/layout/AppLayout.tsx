@@ -8,6 +8,7 @@ import { initials, useAccountUsage } from '../../lib/account'
 import { forgetWorkspace, useActiveWorkspace } from '../../lib/workspace'
 import { Button, Icon, Logo, Menu, SoonBadge } from '../ui'
 import type { IconName } from '../ui'
+import { UnverifiedBanner } from '../../features/account/EmailConfirmation'
 import { NotificationBell } from './NotificationBell'
 import { WorkspaceSwitcher } from './WorkspaceSwitcher'
 
@@ -357,6 +358,7 @@ export function AppLayout() {
         {open && <div className="shell-scrim" onClick={() => setOpen(false)} aria-hidden="true" />}
         <div className="shell-body">
           <main id="main" className="workspace-main">
+            <UnverifiedBanner />
             <Outlet />
           </main>
           <footer className="workspace-footer">

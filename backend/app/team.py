@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 
 from app import mailer, mailtext, notifications, outbox, permissions
 from app.audit import audit
+from app.billing import entitlements
 from app.config import get_settings
 from app.models import (
     Event,
@@ -128,6 +129,11 @@ def invite(
         )
         .values(revoked_at=datetime.now(UTC))
     )
+    try:  # Phase 22: the plan's team seats (an open invitation holds a seat)
+        entitlements.check_new_seat(db, db.get(Organization, org_id))
+    except entitlements.PlanLimit as exc:
+        db.rollback()
+        raise exc.http() from None
     token = new_token()
     inv = WorkspaceInvitation(
         org_id=org_id,

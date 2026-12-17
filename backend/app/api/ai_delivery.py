@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from app import delivery
+from app import rescan as auto_rescan
 from app.audit import audit
 from app.deps import CurrentUser, DbSession, load_event
 from app.models import MediaAsset
@@ -46,6 +47,7 @@ class SummaryOut(BaseModel):
     states: dict[str, int]
     faces: int
     models: str
+    updating: int = 0  # photos scanned with earlier settings that are being scanned again (Phase 22)
     thresholds: dict[str, float | int]
     guests: GuestResults
 
@@ -106,6 +108,7 @@ def summary(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> SummaryOut
         states=c,
         faces=faces,
         models=_models(db, event.id) if enabled else "",
+        updating=auto_rescan.stale_count(db, event.id) if enabled else 0,
         thresholds=delivery.thresholds(),
         guests=GuestResults(**delivery.guest_results(db, event)),
     )

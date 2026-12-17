@@ -5,6 +5,7 @@ import { assets, events, workspacesApi } from '../../api/photographer'
 import { Alert, Button, Card, CheckField, Icon, PageHeader, PermissionDenied, PhoneField, SelectField, TextAreaField, TextField, useToast } from '../../components/ui'
 import { DescriptionAssist } from '../../features/ai/AiAssist'
 import { CUSTOM_TYPE, EVENT_TYPES } from '../../lib/events'
+import { PlanLimitNotice, planLimitOf } from '../../lib/plan'
 import { useActiveWorkspace } from '../../lib/workspace'
 
 const ASSIGNABLE = ['photographer', 'collaborator', 'organizer']
@@ -202,7 +203,7 @@ export default function NewEvent() {
             )}
           </Card>
         )}
-        {create.error && <Alert className="mt-4">{create.error.message}</Alert>}
+        {create.error && (planLimitOf(create.error) ? <PlanLimitNotice error={create.error} className="mt-4" /> : <Alert className="mt-4">{create.error.message}</Alert>)}
         <div className="mt-5 flex flex-wrap justify-between gap-2">
           <Button variant="ghost" onClick={() => (step === 2 ? setStep(1) : navigate('/app/events'))}>
             {step === 2 ? 'Back' : 'Cancel'}

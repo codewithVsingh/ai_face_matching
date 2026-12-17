@@ -8,13 +8,16 @@ from sqlalchemy.orm import Session
 
 from app.api import (
     account,
+    account_mail,
     account_settings,
     activity,
+    admin,
     ai,
     ai_delivery,
     albums,
     assets,
     auth,
+    billing,
     collections,
     crm_core,
     crm_docs,
@@ -26,6 +29,7 @@ from app.api import (
     drive,
     email_status,
     event_exports,
+    event_review,
     event_team,
     events,
     grants,
@@ -152,6 +156,11 @@ app.include_router(workspaces.public_router)
 app.include_router(notifications.router)
 app.include_router(account_settings.router)
 app.include_router(email_status.router)
+app.include_router(event_review.router)
+app.include_router(billing.router)
+app.include_router(billing.webhook_router)
+app.include_router(account_mail.router)
+app.include_router(admin.router)
 
 DbSession = Annotated[Session, Depends(get_db)]
 

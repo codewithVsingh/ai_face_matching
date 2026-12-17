@@ -29,7 +29,7 @@ CATEGORIES: dict[str, tuple[str, ...]] = {
     "downloads": ("export.", "guest.export."),
     "people": ("people.",),
     "team": ("team.", "workspace.", "user.", "device.", "event.assign", "event.unassign"),
-    "studio": ("crm.", "portfolio."),
+    "studio": ("crm.", "portfolio.", "billing.", "admin."),
 }
 
 
@@ -158,7 +158,7 @@ def activity(
                 id=a.id,
                 created_at=a.created_at,
                 action=a.action,
-                actor=actor,
+                actor="Platform support" if a.action.startswith("admin.") else actor,
                 event_id=a.event_id,
                 event_name=event_name,
                 object_type=a.object_type,

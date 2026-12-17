@@ -12,7 +12,7 @@ import { ACCOUNT_TYPES } from '../lib/profile'
 import { useMe } from '../lib/session'
 import { forgetWorkspace, switchWorkspace } from '../lib/workspace'
 
-function Shell({
+export function Shell({
   title,
   subtitle,
   children,
@@ -95,6 +95,11 @@ export function Login() {
         <Button type="submit" size="lg" className="w-full" loading={login.isPending}>
           Sign in
         </Button>
+        <p className="text-center text-sm">
+          <Link to="/forgot-password" className="text-brand-700 underline">
+            Forgot your password?
+          </Link>
+        </p>
       </form>
     </Shell>
   )

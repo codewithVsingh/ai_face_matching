@@ -24,6 +24,7 @@ CATEGORIES = {
     "proofing": "Client selections",
     "rsvp": "RSVP replies",
     "crm": "Studio CRM",
+    "billing": "Plan and billing",
 }
 # E-mail copies: on unless the person turns them off, except the noisy category (upload problems).
 EMAIL_DEFAULTS = {
@@ -34,6 +35,7 @@ EMAIL_DEFAULTS = {
     "proofing": True,
     "rsvp": False,  # a popular invitation would otherwise fill the inbox
     "crm": True,
+    "billing": True,
 }
 EMAIL_MIN_GAP_SECONDS = 60  # one e-mail per person per category per minute; the rest stay in-app
 
@@ -75,7 +77,9 @@ def notify(
         )
         n += 1
         category = category_of(kind)
-        if wants_email(user, category) and mailer.configured():
+        # plan and billing mail goes only to an address its owner has confirmed (P14-2)
+        confirmed = category != "billing" or user.email_verified_at is not None
+        if confirmed and wants_email(user, category) and mailer.configured():
             subject, text = mailtext.notification(title, body, link)
             outbox.enqueue(
                 db,
@@ -84,7 +88,8 @@ def notify(
                 subject=subject,
                 body=text,
                 org_id=org_id,
-                min_gap_seconds=EMAIL_MIN_GAP_SECONDS,
+                # a receipt is a record of money, each names its own invoice: never merged or dropped
+                min_gap_seconds=None if category == "billing" else EMAIL_MIN_GAP_SECONDS,
             )
     return n
 

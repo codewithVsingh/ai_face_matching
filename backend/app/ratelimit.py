@@ -101,6 +101,18 @@ DEFAULT_LIMITS: dict[str, tuple[int, int]] = {
     "portfolio.enquiry_page": (60, 3600),  # ... and per portfolio, so one page cannot be flooded
     "portfolio.enquiry_address": (3, 86400),  # ... and per e-mail address
     "portfolio.edit": (120, 60),  # editing the portfolio, per user
+    # Phase 22: billing, platform administration, account mail
+    "billing.edit": (60, 60),  # plan, passes, billing details, per user
+    "billing.webhook": (600, 60),  # payment-gateway webhooks, per client IP
+    "billing.invoice": (60, 60),  # opening invoices, per user
+    "admin.read": (240, 60),  # platform administration, per user
+    "admin.write": (60, 60),
+    "auth.forgot": (10, 3600),  # asking for a reset link, per client IP
+    "auth.forgot_address": (3, 3600),  # ... and per e-mail address
+    "auth.reset": (20, 3600),  # using a reset link, per client IP (stops guessing)
+    "auth.verify": (30, 3600),  # using a verification link, per client IP
+    "auth.verify_send": (5, 3600),  # sending the verification mail again, per user
+    "review.act": (120, 60),  # approving or rejecting uploads, per user
     # Phase 20: the desktop uploader. A pairing code is typed by a person; a linked computer is busy
     "device.create": (20, 3600),  # new pairing codes, per user
     "device.pair": (10, 3600),  # redeeming a code, per client IP (stops guessing)

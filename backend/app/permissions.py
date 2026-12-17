@@ -96,6 +96,11 @@ PERMISSION_GROUPS: list[dict] = [
                 "description": "Soft-trash photos and restore them from Trash (permanent deletion stays Owner-only).",
             },
             {
+                "key": "uploads.review",
+                "label": "Approve new uploads",
+                "description": "Approve or reject photos that collaborators and organizers upload to events that ask for review first.",
+            },
+            {
                 "key": "exports",
                 "label": "Download originals & export ZIPs",
                 "description": "Download original files and create studio ZIP exports.",
@@ -269,6 +274,22 @@ PERMISSION_GROUPS: list[dict] = [
         ],
     },
     {
+        "id": "billing",
+        "label": "Subscription & billing",
+        "items": [
+            {
+                "key": "billing.view",
+                "label": "View the plan, usage & invoices",
+                "description": "See the workspace's plan, limits, usage, Event Passes and invoices.",
+            },
+            {
+                "key": "billing.manage",
+                "label": "Change the plan & pay",
+                "description": "Choose or renew a plan, buy Event Passes and add-ons, cancel at the end of the period, and edit the billing details on invoices.",
+            },
+        ],
+    },
+    {
         "id": "admin",
         "label": "Workspace Administration",
         "items": [
@@ -347,13 +368,24 @@ WORKSPACE_CAPABILITIES: frozenset[str] = frozenset(
         "finance.view",
         "finance.manage",
         "portfolio.manage",
+        "billing.view",
+        "billing.manage",
     }
 )
 
 # The studio CRM is business-wide (clients, money) and so is the public portfolio (which photos the
 # studio shows to the world): event-scoped roles can never hold them, even if a key were stored for them.
 CRM_PERMISSIONS: frozenset[str] = frozenset(
-    {"crm.view", "crm.manage", "finance.view", "finance.manage", "portfolio.manage"}
+    {
+        "crm.view",
+        "crm.manage",
+        "finance.view",
+        "finance.manage",
+        "portfolio.manage",
+        "billing.view",
+        "billing.manage",
+        "uploads.review",
+    }
 )
 
 # Role assignment matrix: only Studio Owner can invite/manage Admins or Owners or permissions;

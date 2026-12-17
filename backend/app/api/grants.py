@@ -12,6 +12,7 @@ from sqlalchemy import delete, func, select, update
 
 from app import alerts, analytics, exports, guest_otp, register, tombstones
 from app.audit import audit
+from app.billing import entitlements
 from app.config import get_settings
 from app.deps import (
     WRITE_ROLES,
@@ -31,6 +32,7 @@ from app.models import (
     ConsentRecord,
     GuestMatch,
     GuestSession,
+    Organization,
     ProofClient,
     Proofing,
     User,
@@ -188,6 +190,15 @@ def build_grant(
     return grant, token
 
 
+def _not_suspended(db, org_id: uuid.UUID) -> None:
+    org = db.get(Organization, org_id)
+    if org is not None:
+        try:
+            entitlements.require_not_suspended(org)
+        except entitlements.PlanLimit as exc:
+            raise exc.http() from None
+
+
 @router.post(
     "/events/{event_id}/grants", response_model=GrantCreated, status_code=status.HTTP_201_CREATED
 )
@@ -203,6 +214,7 @@ def create_grant(
     settings = get_settings()
     if event.state != "active":
         raise HTTPException(status.HTTP_409_CONFLICT, "Event is archived")
+    _not_suspended(db, event.org_id)  # Phase 22: a suspended workspace makes no new links
     if body.expires_at is not None:
         if body.expires_at.tzinfo is None:
             raise HTTPException(
@@ -596,6 +608,7 @@ def replace_grant(
     event = load_event(db, user, old.event_id, need="links.replace")
     if event.state != "active":
         raise HTTPException(status.HTTP_409_CONFLICT, "Event is archived")
+    _not_suspended(db, event.org_id)
     verified_by = _verify_critical_action(user, old, "REPLACE", body)
     now = datetime.now(UTC)
     expires = old.expires_at

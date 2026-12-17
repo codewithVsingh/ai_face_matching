@@ -328,10 +328,11 @@ def test_preferences_expose_the_e_mail_choices_and_their_defaults(client, owner,
         "proofing": True,  # Phase 16: a client submitted their selection
         "rsvp": False,  # Phase 17: a popular invitation would fill the inbox
         "crm": True,  # Phase 19: studio staff want to hear about new enquiries and late invoices
+        "billing": True,  # Phase 22: receipts, failed payments, a suspended workspace (confirmed addresses only)
     }
     # the portal lists the keys and shows the labels: an object (code -> label), never a list
     assert isinstance(p["categories"], dict)
-    assert set(p["categories"]) == {"team", "uploads", "system", "guests", "proofing", "rsvp", "crm"}
+    assert set(p["categories"]) == {"team", "uploads", "system", "guests", "proofing", "rsvp", "crm", "billing"}
     assert all(isinstance(label, str) and label for label in p["categories"].values())
     assert _prefs(client, email={"uploads": True})["email"]["uploads"] is True
     assert (
@@ -350,7 +351,8 @@ def test_a_team_notification_is_copied_by_e_mail_unless_switched_off(make_client
         json={"email": other_info["email"], "role": "photographer"},
     ).json()
     other.post(f"/api/invitations/{inv['token']}/accept")  # -> "team.joined" to owner + admin
-    mailbox.deliver()
+    while mailbox.deliver():  # since Phase 22 each registration queues a confirmation mail too: send them all
+        pass
     assert any("joined" in m["Subject"] for m in mailbox.to(info["email"]))
     before = len(mailbox.to(info["email"]))
     _prefs(admin, email={"team": False})
@@ -361,7 +363,8 @@ def test_a_team_notification_is_copied_by_e_mail_unless_switched_off(make_client
         json={"email": third_info["email"], "role": "photographer"},
     ).json()
     third.post(f"/api/invitations/{inv['token']}/accept")
-    mailbox.deliver(now=datetime.now(UTC) + timedelta(minutes=5))
+    while mailbox.deliver(now=datetime.now(UTC) + timedelta(minutes=5)):
+        pass
     assert len(mailbox.to(info["email"])) == before  # opted out of the copy ...
     n = admin.get("/api/notifications").json()
     assert any(i["kind"] == "team.joined" for i in n["items"])  # ... but the in-app one remains

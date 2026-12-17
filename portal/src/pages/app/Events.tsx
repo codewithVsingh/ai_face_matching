@@ -24,6 +24,7 @@ import { useAccountUsage } from '../../lib/account'
 import { can as eventCan, dateRange, eventStatus, eventTypeLabel } from '../../lib/events'
 import type { EventStatus } from '../../lib/events'
 import { formatBytes, formatDate } from '../../lib/format'
+import { PlanLimitNotice, planLimitOf } from '../../lib/plan'
 import { useActiveWorkspace } from '../../lib/workspace'
 import { EventCover, StatusBadge } from '../../features/events/EventBits'
 
@@ -197,7 +198,7 @@ export default function Events() {
       )}
       {list.isPending && <PageSpinner />}
       {list.error && <Alert>{list.error.message}</Alert>}
-      {setState.error && <Alert className="mb-4">{setState.error.message}</Alert>}
+      {setState.error && (planLimitOf(setState.error) ? <PlanLimitNotice error={setState.error} className="mb-4" /> : <Alert className="mb-4">{setState.error.message}</Alert>)}
       {canWrite && list.data?.length === 0 && (
         <EmptyState title="No events yet" action={<Link to="/app/events/new" className={buttonClass('primary')}>Create your first event</Link>}>
           An event holds the photos you upload, the albums, your team and the links you share with guests.

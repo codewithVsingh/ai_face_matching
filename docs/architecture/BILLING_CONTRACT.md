@@ -1,0 +1,122 @@
+# Billing, plans and platform administration - contract (Phase 22)
+
+Status: built and tested locally. **No real payment has ever been made or attempted.** The gateway is
+`none` by default; `fake` is for development and tests; `razorpay` is written to the provider's
+documented API and has never been called. All plan names, prices, limits, GST wording and grace
+periods are **drafts (open decision D19)** and can be changed in the admin console.
+
+## 1. Vocabulary
+
+| Word | Meaning |
+|---|---|
+| **Frame** | One live photo. The billing unit. |
+| **Frame Bank** | Ready / uploaded / processing, non-deleted photos in **active** events, plus uploads in flight, that are **not** under an active Event Pass. Archiving an event returns its Frames; moving a photo to Trash returns it. |
+| **Plan** | A row of the catalogue: Pinhole (free), Lens, Prime, Zoom, Wide, Panorama (paid), Darkroom (custom, no public price), Founders (legacy, unlimited). |
+| **Founding workspace** | A workspace with **no subscription row**. It has no limits and nothing about it changes. Every workspace that existed before migration 0022 is one. |
+| **Cycle** | `monthly`, `quarterly` (10% off), `half_yearly` (20% off), `annual` (30% off). Prices are stored in paise, **before GST**. |
+| **Event Pass** | Single (3,000 Frames), packs of 5 / 15 / 40, Plus (10,000 Frames). Bought, then **started on one event** (within 12 months of purchase); the event then has its own Frames for 90 days and the plan does not pay for them. |
+| **Add-on** | Extra Frames (packs of 10,000) or Studio seats, prorated to the end of the current period. Only these two exist. |
+
+## 2. Entitlements (`app/billing/entitlements.py`)
+
+`effective(db, org)` = plan limits, replaced by the administrator's **overrides** (an override is the
+whole limit; add-ons are then neither added nor reported), plus add-ons, for a workspace with a
+subscription. No row = unlimited. A lapsed (`expired`, `canceled`) subscription is treated as Pinhole.
+
+Where limits are enforced (each answers **402 `plan_limit`**, detail `{code, message, what, limit, used}`):
+
+| Entry point | Limit |
+|---|---|
+| `uploads.create_session` (browser upload, desktop uploader, direct upload) | Frames |
+| `POST /api/events`, event restore / unarchive | live events |
+| Team invitation create and accept | seats (members + open invitations) |
+
+A **suspended** workspace answers **423 `workspace_suspended`** to the same writes plus new share links;
+its public portfolio answers 404 and leaves the sitemap. **Billing never deletes or hides data.** An
+expired, past-due or suspended workspace can still view and download everything. The byte quota is a
+separate storage safety and is unchanged.
+
+Permissions: `billing.view`, `billing.manage` (owner-first, grantable to admin, never held by
+collaborator or organizer). Without `billing.view` the Subscription page shows a usage-only view.
+
+## 3. Lifecycle (`app/billing/lifecycle.py`, worker step every 10 minutes)
+
+`active` -> period end -> `past_due` (grace days, default 7, platform setting) -> `expired` (Pinhole
+limits). Cancel-at-period-end ends the plan at the period end without grace. One reminder is sent per
+period; unpaid orders older than the stale window are voided. Event Pass windows end on their own date.
+The sweep never touches photos.
+
+## 4. Gateway (`app/billing/gateway.py`)
+
+| Provider | Behaviour |
+|---|---|
+| `none` (default) | Checkout answers `503 payments_not_configured`; the portal says so. |
+| `fake` | Development and tests only; **refused when the environment is production**. Checkout kind `simulated`; the portal shows "SIMULATED - no money moves" and the invoice says so. |
+| `razorpay` | Active only when all three keys are set. HMAC-SHA256 over the raw body, constant-time compare on `X-Razorpay-Signature`. **Never called in tests; live: NOT RUN, owner authorisation required.** |
+
+Checkout: `POST /api/workspaces/{org}/billing/checkout` -> `{invoice, checkout: {kind, order_ref, key_id?}}`.
+An order is an **unnumbered `open` invoice**; it is numbered only when paid. Webhook:
+`POST /api/billing/webhook/{provider}` (public; signature first; idempotent through `payment_event
+(provider, event_id)`; wrong amount = not applied; unknown event = 200 ignored). Only ids and amounts are
+stored. **No card data is ever stored or seen**: checkout is gateway-hosted.
+
+## 5. Invoices (`app/billing/invoices.py`)
+
+* Number `EL/INV/2026-27/000001` per Indian financial year (April start), gap-free under an advisory
+  lock; credit notes use series `CN`. Printable page in the portal; **no server-made PDF**.
+* Tax: 18% (platform setting). Same state as the supplier -> CGST + SGST (an odd paisa goes to SGST);
+  otherwise IGST. State comes from the first two characters of a **checksum-valid GSTIN** or the chosen
+  state. The customer's billing profile is copied into the invoice when it is created; **an issued
+  invoice is frozen**: it is voided and credited by a credit note, never edited.
+* Until the supplier's name, GSTIN and address are set (admin console) every invoice says it is **a
+  layout draft, not reviewed by a chartered accountant and not a certified tax invoice (D19)**. A
+  simulated invoice also says no money moved.
+
+## 6. API
+
+Workspace (`/api/workspaces/{org}/billing`, `billing.view` unless noted): `GET ""` (plan, limits, usage,
+passes, gateway, `can_manage`), `GET|PUT /profile` (put: manage), `POST /checkout` (manage; kinds
+`subscription`, `addon`, `pass`), `POST /simulate/{invoice}` (fake only), `POST /cancel`, `POST /resume`,
+`POST /passes/{id}/activate`, `GET /invoices` (light rows: no line items or addresses, plus a one-line
+`description`), `GET /invoices/{id}`. Public: `POST /api/billing/webhook/{provider}`.
+
+Platform administration (`/api/admin`, **404 for anyone without the flag**): `GET /overview`,
+`GET /workspaces`, `GET /workspaces/{org}`, `POST /workspaces/{org}/{plan|limits|extend|passes|suspend|unsuspend|record-payment}`,
+`POST /invoices/{id}/{mark-paid|credit-note}`, `GET /invoices`, `GET /plans`, `PUT /plans/{key}`,
+`GET|PUT /settings`, `GET /webhooks`. **Every mutation needs a `reason` (3+ characters), is audited as
+`admin.*`, is rate limited, and is shown to the workspace owner in Activity as "Platform support".**
+
+Account mail (`/api/auth`): `POST /verify-email/send`, `POST /verify-email`, `POST /forgot-password`
+(same answer for every address), `POST /reset-password` (204; signs out everywhere).
+
+Approval queue and poster (`/api/events/{id}`): `GET /review`, `POST /review/approve`,
+`POST /review/reject`, `GET|PUT /poster-design`.
+
+## 7. Platform administrator
+
+`app_user.is_platform_admin` is set **only** by `python -m app.cli admin grant|revoke|list --email ...`
+on the server; there is no API to set it. The flag opens `/api/admin/*` and **nothing else**: it does not
+make the person a member of any workspace, and a test asserts `load_membership` is unchanged. The console
+shows **counts only** (plan, state, Frames, events, seats, photo count, owner e-mail); never photos,
+faces, guests, clients, CRM or portfolio content. There is no re-authentication prompt (reason + audit
+only).
+
+## 8. Account mail
+
+Timed tokens (`mailtokens.sign_timed / verify_timed`): the expiry is inside the MAC; verify tokens are
+bound to the e-mail address (48 hours), reset tokens to the current password hash so a link works **once**
+(1 hour). Links carry the token in the `#fragment` and the portal removes it from the address bar. Billing
+mail (and billing notifications by e-mail) goes only to a **verified** address; the bell still tells the
+owner. Receipts are never merged or dropped by the one-mail-per-minute gap. Delivery works only once an
+SMTP provider is configured (D10); until then the portal says so.
+
+## 9. Not built (also in `MASTER_PENDING_ITEMS.md`)
+
+Live Razorpay or any real payment; recurring mandates (UPI autopay / cards on file) - each period is
+paid by hand; refunds through a gateway (a credit note is the record; money is returned outside the
+system); gating of the feature ladder by plan (only Frames, live events and seats are enforced);
+Original Vault, Keepsake Extension, Sponsor Strip, own-domain and Darkroom ordering; online payment of
+a studio's client invoices (P19-4: needs each studio's own gateway account); server-made invoice PDFs;
+certified GST invoicing; dunning beyond one reminder; hiding galleries when an Event Pass ends (the pass stops
+shielding its event, so the event's photos count against the plan again; if the plan is full, new uploads
+are refused, and nothing is hidden or deleted).

@@ -17,8 +17,9 @@ from pydantic import (
 )
 from sqlalchemy import and_, delete, func, or_, select, update
 
-from app import alerts, delivery, exports, jobs, permissions, tombstones, watermark
+from app import alerts, delivery, exports, jobs, permissions, tombstones, usage, watermark
 from app.audit import audit
+from app.billing import entitlements
 from app.deps import (
     OWNER_ONLY,
     WRITE_ROLES,
@@ -123,6 +124,8 @@ class EventPatch(EventDetails):
     # text stamped over the photos guests see (never over originals); null or blank = no watermark
     watermark_text: str | None = None
     cover_asset_id: uuid.UUID | None = None  # null = remove the cover
+    # Phase 22 (P11-8): hold collaborators' and organisers' new photos for approval
+    review_new_uploads: bool | None = None
 
 
 class EventDelete(BaseModel):
@@ -153,6 +156,9 @@ class EventOut(BaseModel):
     cover_url: str | None = None
     guest_paused: bool = False  # Phase 18: guests are held out (staff previews still work)
     guest_pause_note: str | None = None
+    review_new_uploads: bool = False  # Phase 22
+    pending_review: int = 0  # photos waiting for approval (shown to members who may approve)
+    poster_design: dict | None = None  # Phase 22: the saved QR poster design (writers only)
     album_count: int = 0
     # published = active and reachable through at least one live guest link (derived, never stored)
     published: bool = False
@@ -243,6 +249,17 @@ def _enrich(
             .group_by(AuditEvent.event_id)
         ).all()
     )
+    pending = dict(
+        db.execute(
+            select(MediaAsset.event_id, func.count())
+            .where(
+                MediaAsset.event_id.in_(ids),
+                MediaAsset.review_state == "pending",
+                MediaAsset.deleted_at.is_(None),
+            )
+            .group_by(MediaAsset.event_id)
+        ).all()
+    )
     covers = {e.cover_asset_id for e, _ in rows if e.cover_asset_id}
     org_ids = {e.org_id for e, _ in rows}
     owners_by_org: dict[uuid.UUID, list[str]] = {}
@@ -300,6 +317,11 @@ def _enrich(
                 else None,
                 guest_paused=e.guest_paused_at is not None,
                 guest_pause_note=e.guest_pause_note,
+                review_new_uploads=e.review_new_uploads,
+                pending_review=pending.get(e.id, 0)
+                if permissions.has_perm(role, granted, "uploads.review")
+                else 0,
+                poster_design=e.poster_design if role in WRITE_ROLES else None,
                 album_count=albums.get(e.id, 0),
                 published=e.state == "active" and e.id in live,
                 last_activity_at=active_at.get(e.id) or e.created_at,
@@ -394,6 +416,11 @@ def create_event(
     assignees = list(dict.fromkeys(body.assign_user_ids))
     for uid in assignees:  # validate first: nothing is created when an assignee is not allowed
         _check_assignee(db, org_id, uid)
+    try:  # Phase 22: the plan's live-event limit, and a suspended workspace
+        entitlements.check_new_event(db, usage.lock_org(db, org_id))
+    except entitlements.PlanLimit as exc:
+        db.rollback()
+        raise exc.http() from None
     event = Event(
         name=body.name.strip(),
         event_date=body.event_date,
@@ -446,7 +473,7 @@ def get_event(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> EventOut
     return _one(db, user, event)
 
 
-_RESTRICTED = {"state", "watermark_text", "face_search_enabled"}
+_RESTRICTED = {"state", "watermark_text", "face_search_enabled", "review_new_uploads"}
 
 
 @router.patch("/{event_id}", response_model=EventOut)
@@ -466,7 +493,7 @@ def update_event(
         require_event_perm(db, user, event, "ai.face_toggle")
     if set(changes.keys()) - {"face_search_enabled"}:
         require_event_perm(db, user, event, "event.edit")
-    if "state" in changes or "watermark_text" in changes:
+    if "state" in changes or "watermark_text" in changes or "review_new_uploads" in changes:
         caller_m = event_membership(db, user, event)
         if caller_m is not None and caller_m.role in permissions.EVENT_SCOPED_ROLES:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Your role does not allow this.")
@@ -490,6 +517,20 @@ def update_event(
         _set_cover(db, event, changes["cover_asset_id"])
     if "watermark_text" in changes:
         _set_watermark(db, event, changes["watermark_text"], user.id)
+    if changes.get("review_new_uploads") is not None and (
+        changes["review_new_uploads"] != event.review_new_uploads
+    ):
+        event.review_new_uploads = changes["review_new_uploads"]
+        audit(
+            db,
+            "event.review_setting",
+            org_id=event.org_id,
+            event_id=event.id,
+            actor=user.id,
+            object_type="event",
+            object_id=event.id,
+            on=event.review_new_uploads,
+        )
     leftovers: list[uuid.UUID] = []
     if changes.get("state") is not None:
         leftovers = _set_state(db, event, changes["state"], user.id)
@@ -555,6 +596,12 @@ def _set_state(db, event: Event, new_state: str, actor: uuid.UUID) -> list[uuid.
     time. Download ZIPs are removed too."""
     if event.state == new_state:
         return []
+    if new_state == "active":  # Phase 22: a reopened event is a live event again
+        try:
+            entitlements.check_new_event(db, usage.lock_org(db, event.org_id), restoring=True)
+        except entitlements.PlanLimit as exc:
+            db.rollback()
+            raise exc.http() from None
     # this UPDATE takes the event row lock first, so an in-flight indexing job finishes before the
     # cleanup below, and any job that starts later sees the new state and stores nothing
     db.execute(update(Event).where(Event.id == event.id).values(state=new_state))
@@ -588,7 +635,9 @@ def _purge_face_data(db, event_id: uuid.UUID) -> None:
     db.execute(
         update(MediaAsset)
         .where(MediaAsset.event_id == event_id)
-        .values(faces_detected=None, faces_indexed=None, face_index_models=None)
+        .values(
+            faces_detected=None, faces_indexed=None, face_index_models=None, face_index_gate=None
+        )
     )
     db.execute(
         delete(ProcessingJob).where(

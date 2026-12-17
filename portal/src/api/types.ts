@@ -20,6 +20,10 @@ export type Me = {
   account_type?: AccountType | null
   can_create_workspace?: boolean
   timezone?: string | null
+  /** Phase 22: has the sign-in address been confirmed? (absent on older servers) */
+  email_verified?: boolean
+  /** Phase 22: set only from the server command line; opens the platform administration console */
+  is_platform_admin?: boolean
 }
 
 export type Workspace = {
@@ -193,6 +197,10 @@ export type EventItem = {
   kind?: 'event' | 'gallery'
   /** text stamped over the photos guests see; null = none */
   watermark_text: string | null
+  /** Phase 22: photos uploaded by collaborators and organizers wait for approval first */
+  review_new_uploads?: boolean
+  /** Phase 22: how many photos wait for approval (counted for members who may approve) */
+  pending_review?: number
   created_at: string
   asset_count: number
   /** Phase 9 additions (absent from older servers) */
@@ -659,6 +667,8 @@ export type DeliverySummary = {
   states: Record<DeliveryState, number>
   faces: number
   models: string
+  /** Phase 22: photos scanned with earlier settings that are being scanned again */
+  updating?: number
   thresholds: { match_threshold: number; people_threshold: number; min_face_px: number; min_det_score: number; max_yaw_ratio: number; min_sharpness: number }
   guests: { searches: number; searches_with_results: number; searches_without_results: number; consents_given: number; consents_withdrawn: number; enough_data?: boolean }
 }

@@ -57,6 +57,18 @@ def current_user(request: Request, db: DbSession) -> User:
 
 CurrentUser = Annotated[User, Depends(current_user)]
 
+
+def platform_admin(user: CurrentUser) -> User:
+    """The platform operator. Anyone else gets the same 404 as for a page that does not exist. The flag
+    is set only from the server command line; it opens the admin API and NOTHING else (no photos, no
+    guests, no CRM, no workspace route: `load_membership` does not look at it)."""
+    if not user.is_platform_admin:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found")
+    return user
+
+
+PlatformAdmin = Annotated[User, Depends(platform_admin)]
+
 WORKSPACE_HEADER = "X-Workspace-Id"
 
 

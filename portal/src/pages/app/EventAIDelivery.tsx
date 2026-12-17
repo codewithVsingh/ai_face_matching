@@ -122,6 +122,11 @@ function Overview({ event, s, onAttention }: { event: EventItem; s: DeliverySumm
               </span>
             </div>
             <p className="mt-2 max-w-xl text-[15px]">{v.text}</p>
+            {(s.updating ?? 0) > 0 && (
+              <p className="mt-2 max-w-xl text-sm text-muted" role="status" data-testid="updating-note">
+                {plural(s.updating ?? 0, 'photo')} {(s.updating ?? 0) === 1 ? 'was' : 'were'} scanned with earlier settings and {(s.updating ?? 0) === 1 ? 'is' : 'are'} being scanned again automatically. You do not need to do anything.
+              </p>
+            )}
           </div>
           <div className="flex flex-wrap gap-2">
             <Button onClick={() => rescan.mutate('needs_attention')} loading={rescan.isPending && rescan.variables === 'needs_attention'} disabled={needs === 0}>

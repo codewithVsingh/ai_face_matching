@@ -243,3 +243,15 @@ Privacy: neither table holds a photo, face, embedding or search reference. The d
 * `crm_lead.source` check gains `portfolio` (downgrade first rewrites those rows to `other`, keeping `source_detail`).
 
 Privacy: no face, embedding, selfie or visitor identifier is stored; enquiries are ordinary CRM leads under the CRM's retention and erase rules.
+## Phase 22 - billing, platform administration, approval queue (migration 0022, additive; applied to `afm` on 2026-12-17 after a verified backup `backups/afm_20261217_1618_rev0021_pre0022.dump`, restored into a scratch database first; upgrade, downgrade and upgrade proved there)
+
+* `plan` (catalogue, key primary; `kind` free|paid|custom|legacy; `frame_limit`, `live_event_limit`, `seat_limit` nullable = unlimited; `prices` JSONB paise per cycle; `sort`; `active`). Seeded with eight rows; the application re-seeds missing rows when it finds the table empty.
+* `subscription` (`org_id` primary -> `organization` cascade; `plan_key`, `cycle`, `state` active|past_due|expired|canceled, period start/end, `grace_until`, `cancel_at_period_end`, `complimentary`, `overrides` JSONB, `extra_frames`, `extra_seats`, provider fields). **No row = founding workspace, unlimited.**
+* `event_pass` (workspace, SKU kind, frames, `valid_days`, `bought_at`, `activate_by`, `event_id`, `activated_at`, `expires_at`, invoice).
+* `billing_profile` (legal name, GSTIN, address, state code, billing e-mail), `platform_setting` (one row: supplier name, GSTIN, address, SAC, footer, grace days, GST percent).
+* `billing_invoice` (series INV|CN, number unique per series, state open|paid|void, kind, `lines` JSONB with the price at the time, subtotal, CGST/SGST/IGST/total paise, customer and supplier snapshots, provider ids, `paid_method`, `credit_note_of`, `reason`). Issued rows are never updated except for void/credit linkage.
+* `payment_event` (webhook inbox: `provider`, `event_id` unique together, kind, order ref, amount, state). **Ids and amounts only.**
+* `app_user.email_verified_at`, `app_user.is_platform_admin` (default false; set only from the server command line), `organization.suspended_at` + `suspended_reason`.
+* `media_asset.review_state` (pending|approved|rejected, NULL = never reviewed), `reviewed_by`, `reviewed_at`, `face_index_gate` (fingerprint of the quality gate used when the photo was indexed); `event.review_new_uploads` (default false), `event.poster_design` JSONB.
+
+Privacy: no card data, no face data and no photo content in any billing table; the admin console reads counts, plan state and the owner's e-mail address only.

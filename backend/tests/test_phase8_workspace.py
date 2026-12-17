@@ -577,6 +577,7 @@ def test_preferences_persist_and_validate_and_support_status_is_honest(client, m
         "proofing": True,  # Phase 16: a client submitted their selection
         "rsvp": True,  # Phase 17: new RSVP replies (in-app on; the e-mail copy is off by default)
         "crm": True,  # Phase 19: new enquiries, follow-ups due, client answers, late invoices
+        "billing": True,  # Phase 22: payments, renewals and plan changes
     }
     r = client.patch(
         "/api/account/preferences",

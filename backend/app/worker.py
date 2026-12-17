@@ -31,11 +31,13 @@ from app import (
     outbox,
     profiling,
     removals,
+    rescan,
     scanning,
     tombstones,
     uploads,
 )
 from app.audit import audit
+from app.billing import lifecycle as billing_lifecycle
 from app.config import get_settings
 from app.crm import sweep as crm_sweep
 from app.db import SessionLocal
@@ -380,6 +382,7 @@ class Pipeline:
         asset.faces_detected = len(results)
         asset.faces_indexed = indexed
         asset.face_index_models = f"{keys['detector']}+{keys['embedder']}"
+        asset.face_index_gate = rescan.current_gate()  # Phase 22 (P12-5)
 
 
 def run_one(session_factory: sessionmaker, pipeline: Pipeline, worker_id: str) -> bool:
@@ -605,6 +608,14 @@ def main(argv: list[str] | None = None) -> int:
             )
             _guarded(
                 "mail housekeeping", lambda: _with_db(lambda db, _s: outbox.sweep(db), storage)
+            )
+            _guarded(
+                "plan periods and unpaid orders",
+                lambda: _with_db(lambda db, _s: billing_lifecycle.sweep(db), storage),
+            )
+            _guarded(
+                "automatic re-scan after a settings change",
+                lambda: _with_db(lambda db, _s: rescan.sweep(db), storage),
             )
             _guarded(
                 "removal request tidy-up",

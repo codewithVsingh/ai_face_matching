@@ -1,7 +1,13 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { posterApi } from '../../api/billing'
+import type { PosterDesign, PosterFontId } from '../../api/billing'
+import { assets as assetsApi } from '../../api/photographer'
 import type { EventItem } from '../../api/types'
 import { Alert, Button, CheckField, Dialog, SelectField, TextAreaField, TextField, useToast } from '../../components/ui'
 import { formatDate } from '../../lib/format'
+import { FONTS, loadFont } from '../gallery/fonts'
+import type { FontId } from '../gallery/fonts'
 import { useWorkspaceProfile } from '../../lib/workspace'
 import { canvasBlob, drawPoster, loadImage } from './drawPoster'
 import type { PosterAssets } from './drawPoster'
@@ -51,16 +57,48 @@ function Studio({ created, event, purpose, startMessage }: { created: QrLink; ev
   const accent = picked ?? safeAccent(profile?.brand_color)
   const [message, setMessage] = useState(() => startMessage ?? defaultMessage(event.name, url))
   const [assets, setAssets] = useState<PosterAssets>({ photo: null, logo: null })
+  const [font, setFont] = useState<PosterFontId>('system')
+  const [bg, setBg] = useState<string | null>(null) // one of this event's own photos, for the photo design
+  const qc = useQueryClient()
+  // Phase 22 (P13-2): the design the studio saved last time comes back the next time (galleries only; the invitation card has its own words)
+  const saved = useQuery({ queryKey: ['poster-design', event.id], queryFn: () => posterApi.get(event.id), enabled: !invitation })
+  const hydrated = useRef(false)
+  useEffect(() => {
+    const d = saved.data?.design
+    if (!d || hydrated.current) return
+    hydrated.current = true
+    setTemplate(d.template)
+    setSize(d.size)
+    setHeadline(d.headline || defaultHeadline())
+    setSubline(d.subline)
+    setPicked(d.accent ? safeAccent(d.accent) : null)
+    setFont(d.font)
+    setShowPhoto(d.show_photo)
+    setShowStudio(d.show_studio)
+    setShowDate(d.show_date)
+    setShowPlace(d.show_place)
+    setBg(d.background_asset_id)
+  }, [saved.data])
+  const design: PosterDesign = { template, size, headline, subline, accent: picked, font, show_photo: showPhoto, show_studio: showStudio, show_date: showDate, show_place: showPlace, background_asset_id: bg }
+  const saveDesign = useMutation({
+    mutationFn: () => posterApi.save(event.id, design),
+    onSuccess: () => {
+      toast.show('Design saved. It will be here next time.', 'success')
+      void qc.invalidateQueries({ queryKey: ['poster-design', event.id] })
+    },
+    onError: (e) => toast.show(e.message, 'error'),
+  })
 
   useEffect(() => {
     let live = true
-    void Promise.all([loadImage(event.cover_url?.replace(/\/thumb$/, '/preview')), loadImage(profile?.logo_url)]).then(([photo, logo]) => {
+    const photoUrl = bg ? `/api/assets/${bg}/preview` : event.cover_url?.replace(/\/thumb$/, '/preview')
+    void Promise.all([loadImage(photoUrl), loadImage(profile?.logo_url)]).then(([photo, logo]) => {
       if (live) setAssets({ photo, logo })
     })
     return () => {
       live = false
     }
-  }, [event.cover_url, profile?.logo_url])
+  }, [event.cover_url, profile?.logo_url, bg])
 
   const meta = [showDate ? formatDate(event.event_date) : '', showPlace ? (event.location ?? '') : ''].filter(Boolean).join(' · ')
   const studioName = showStudio ? (profile?.name ?? '') : ''
@@ -68,17 +106,20 @@ function Studio({ created, event, purpose, startMessage }: { created: QrLink; ev
   const content = useMemo(
     // only the code inside the poster carries ?s=qr, so a scan is told apart from a pasted link in the visit numbers;
     // the link people copy or send stays plain
-    () => ({ headline, subline, eventName: event.name, meta, studioName, accent, url: `${url}?s=qr` }),
-    [headline, subline, event.name, meta, studioName, accent, url],
+    () => ({ headline, subline, eventName: event.name, meta, studioName, accent, url: `${url}?s=qr`, fontStack: font === 'system' ? undefined : FONTS[font as FontId].stack }),
+    [headline, subline, event.name, meta, studioName, accent, url, font],
   )
   const drawn = useMemo(() => ({ ...assets, logo: showStudio ? assets.logo : null }), [assets, showStudio])
 
   useEffect(() => {
     const t = setTimeout(() => {
-      if (canvas.current) drawPoster(canvas.current, options, content, drawn)
+      // a bundled font is downloaded first (once); until then, or if that fails, the system font is drawn
+      void (font === 'system' ? Promise.resolve() : loadFont(font as FontId).then(() => document.fonts?.load(`700 40px ${FONTS[font as FontId].stack}`))).finally(() => {
+        if (canvas.current) drawPoster(canvas.current, options, content, drawn)
+      })
     }, 150)
     return () => clearTimeout(t)
-  }, [options, content, drawn])
+  }, [options, content, drawn, font])
 
   const stem = `${fileStem(event.name)}-qr-${template}-${size}`
   const redraw = () => {
@@ -90,6 +131,12 @@ function Studio({ created, event, purpose, startMessage }: { created: QrLink; ev
     const c = redraw()
     const b = c && (await canvasBlob(c, 'image/png'))
     if (b) save(b, `${stem}.png`)
+    else toast.show('Could not create the image in this browser.', 'error')
+  }
+  const jpeg = async () => {
+    const c = redraw()
+    const b = c && (await canvasBlob(c, 'image/jpeg'))
+    if (b) save(b, `${stem}.jpg`)
     else toast.show('Could not create the image in this browser.', 'error')
   }
   const pdf = async () => {
@@ -140,12 +187,21 @@ function Studio({ created, event, purpose, startMessage }: { created: QrLink; ev
         <TextField label="Line under it" value={subline} maxLength={100} onChange={(e) => setSubline(e.target.value)} />
         <div className="grid grid-cols-2 gap-x-3 gap-y-1">
           {template === 'photo' && size !== 'sticker' && (
-            <CheckField label="Cover photo" checked={showPhoto && !!event.cover_url} disabled={!event.cover_url} onChange={(e) => setShowPhoto(e.target.checked)} />
+            <CheckField label={bg ? 'Photo at the top' : 'Cover photo'} checked={showPhoto && (!!event.cover_url || !!bg)} disabled={!event.cover_url && !bg} onChange={(e) => setShowPhoto(e.target.checked)} />
           )}
           <CheckField label="Date" checked={showDate} disabled={!event.event_date} onChange={(e) => setShowDate(e.target.checked)} />
           <CheckField label="Place" checked={showPlace} disabled={!event.location} onChange={(e) => setShowPlace(e.target.checked)} />
           <CheckField label="Studio name and logo" checked={showStudio} onChange={(e) => setShowStudio(e.target.checked)} />
         </div>
+        <SelectField label="Lettering" value={font} onChange={(e) => setFont(e.target.value as PosterFontId)} hint="Open-licence fonts bundled with the portal; nothing is fetched from another site.">
+          <option value="system">Standard</option>
+          {(Object.keys(FONTS) as FontId[]).map((k) => (
+            <option key={k} value={k}>
+              {FONTS[k].label}
+            </option>
+          ))}
+        </SelectField>
+        {template === 'photo' && size !== 'sticker' && <PhotoChoice eventId={event.id} value={bg} hasCover={!!event.cover_url} onChange={(id) => { setBg(id); if (id) setShowPhoto(true) }} />}
         <label className="flex items-center gap-3 text-sm font-medium">
           Colour
           <input
@@ -159,6 +215,16 @@ function Studio({ created, event, purpose, startMessage }: { created: QrLink; ev
         </label>
         <div className="flex flex-wrap gap-2">
           <Button onClick={() => void png()}>Download PNG</Button>
+          {size === 'story' && (
+            <Button variant="secondary" onClick={() => void jpeg()}>
+              Download JPEG
+            </Button>
+          )}
+          {!invitation && (
+            <Button variant="ghost" loading={saveDesign.isPending} onClick={() => saveDesign.mutate()}>
+              Save this design
+            </Button>
+          )}
           <Button variant="secondary" onClick={() => void pdf()} disabled={!SIZES[size].mm} title={SIZES[size].mm ? undefined : 'The phone story size is screen-only'}>
             Download PDF
           </Button>
@@ -194,6 +260,49 @@ function Studio({ created, event, purpose, startMessage }: { created: QrLink; ev
           <p className="text-xs text-muted">WhatsApp and your mail app open with this text filled in; nothing is sent through EventLens.</p>
         </div>
       </div>
+    </div>
+  )
+}
+
+/** Pick the poster's top photo from this event's own photos (nothing is uploaded; only a photo id is saved). */
+function PhotoChoice({ eventId, value, hasCover, onChange }: { eventId: string; value: string | null; hasCover: boolean; onChange: (id: string | null) => void }) {
+  const [open, setOpen] = useState(false)
+  const q = useQuery({
+    queryKey: ['poster-photos', eventId],
+    queryFn: () => assetsApi.page(eventId, {}, 0, 24, { sort: 'uploaded', dir: 'desc' }),
+    enabled: open,
+  })
+  const ready = (q.data?.items ?? []).filter((a) => a.status === 'ready' && !a.hidden)
+  return (
+    <div>
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <Button size="sm" variant="secondary" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+          {value ? 'Change the photo' : 'Choose a photo'}
+        </Button>
+        {value && hasCover && (
+          <Button size="sm" variant="ghost" onClick={() => onChange(null)}>
+            Use the cover photo
+          </Button>
+        )}
+        {value && !hasCover && (
+          <Button size="sm" variant="ghost" onClick={() => onChange(null)}>
+            Remove
+          </Button>
+        )}
+      </div>
+      {open && (
+        <ul role="list" className="mt-2 grid max-h-48 grid-cols-4 gap-1.5 overflow-y-auto">
+          {q.isPending && <li className="col-span-4 text-sm text-muted">Loading…</li>}
+          {ready.map((a) => (
+            <li key={a.id}>
+              <button type="button" onClick={() => { onChange(a.id); setOpen(false) }} aria-label={`Use ${a.original_filename}`} className={`block aspect-square w-full overflow-hidden rounded border-2 ${value === a.id ? 'border-brand-600' : 'border-transparent'}`}>
+                <img src={a.thumb_url} alt="" loading="lazy" className="size-full object-cover" />
+              </button>
+            </li>
+          ))}
+          {q.data && ready.length === 0 && <li className="col-span-4 text-sm text-muted">No photos yet.</li>}
+        </ul>
+      )}
     </div>
   )
 }

@@ -138,7 +138,7 @@ export const events = {
     api<EventItem>('/api/events', { method: 'POST', json: b }),
   patch: (
     id: string,
-    b: Partial<Pick<EventItem, 'name' | 'event_date' | 'state' | 'face_search_enabled' | 'watermark_text'>> &
+    b: Partial<Pick<EventItem, 'name' | 'event_date' | 'state' | 'face_search_enabled' | 'watermark_text' | 'review_new_uploads'>> &
       EventDetailsInput & { cover_asset_id?: string | null },
   ) => api<EventItem>(`/api/events/${id}`, { method: 'PATCH', json: b }),
   /** Delete for good: needs an archived event and its exact name. */

@@ -102,6 +102,10 @@ class Organization(Base):
     logo_content_type: Mapped[str | None] = mapped_column(sa.Text)
     logo_sha256: Mapped[str | None] = mapped_column(sa.Text)
     logo_updated_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    # Phase 22: a platform administrator can suspend a workspace (no new uploads, events, links;
+    # the public portfolio goes offline). Nothing is deleted or hidden from the owner.
+    suspended_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    suspended_reason: Mapped[str | None] = mapped_column(sa.Text)
     created_at: Mapped[datetime] = created()
     __table_args__ = (
         CheckConstraint("length(trim(name)) > 0", name="name_not_blank"),
@@ -122,6 +126,10 @@ class User(Base):
     is_active: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("true"))
     account_type: Mapped[str | None] = mapped_column(sa.Text)  # chosen at registration (Phase 8)
     preferences: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    # Phase 22: set when the person opened the signed link sent to this address (P14-2). The
+    # platform-admin flag is set only from the server command line, never through the API.
+    email_verified_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    is_platform_admin: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("false"))
     created_at: Mapped[datetime] = created()
     __table_args__ = (
         UniqueConstraint("email"),
@@ -248,6 +256,11 @@ class Event(Base):
     # still work). The note is shown to guests, so it is plain text the host wrote for them.
     guest_paused_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     guest_pause_note: Mapped[str | None] = mapped_column(sa.Text)
+    # Phase 22 (P11-8): when set, photos uploaded by collaborators and organisers wait hidden for a
+    # writer's approval. A product setting per event, not a feature flag.
+    review_new_uploads: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("false"))
+    # Phase 22 (P13-2): the saved QR poster design (strict JSON, see app.poster_design)
+    poster_design: Mapped[dict | None] = mapped_column(JSONB)
     __table_args__ = (
         UniqueConstraint("id", "org_id", name="uq_event_id_org_id"),  # target for composite FKs
         CheckConstraint(_in("state", ("active", "archived")), name="state_valid"),
@@ -421,8 +434,20 @@ class MediaAsset(Base):
     # Phase 10: the photographer's own favourite flag (not the guests' favourites) and descriptive tags
     favorite: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("false"))
     tags: Mapped[list[str]] = mapped_column(ARRAY(sa.Text), server_default=text("'{}'"))
+    # Phase 22 (P11-8): NULL = never needed review; pending photos are also hidden (hidden_at)
+    review_state: Mapped[str | None] = mapped_column(sa.Text)
+    reviewed_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("app_user.id", ondelete="SET NULL")
+    )
+    reviewed_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    # Phase 22 (P12-5): fingerprint of the quality gate used when the faces were indexed
+    face_index_gate: Mapped[str | None] = mapped_column(sa.Text)
     created_at: Mapped[datetime] = created()
     __table_args__ = (
+        CheckConstraint(
+            "review_state IS NULL OR review_state IN ('pending', 'approved', 'rejected')",
+            name="review_state_valid",
+        ),
         Index("ix_media_asset_tags", "tags", postgresql_using="gin"),
         ForeignKeyConstraint(
             ["event_id", "org_id"], ["event.id", "event.org_id"], ondelete="CASCADE"
@@ -2347,4 +2372,236 @@ class Portfolio(Base):
         CheckConstraint(
             "custom_domain IS NULL OR custom_domain = lower(custom_domain)", name="domain_lower"
         ),
+    )
+
+
+# ---------------------------------------------------------------------------------------------
+# Phase 22: subscription, billing and platform administration
+# ---------------------------------------------------------------------------------------------
+PLAN_KINDS = ("free", "paid", "custom", "legacy")
+BILLING_CYCLES = ("monthly", "quarterly", "half_yearly", "annual")
+SUBSCRIPTION_STATES = ("active", "past_due", "expired", "canceled")
+INVOICE_SERIES = ("INV", "CN")  # tax invoice, credit note
+INVOICE_KINDS = ("subscription", "event_pass", "addon", "manual", "credit_note")
+INVOICE_STATES = ("open", "paid", "void")
+PASS_KINDS = ("single", "plus")
+PAYMENT_EVENT_STATES = ("received", "applied", "ignored", "failed")
+
+
+class Plan(Base):
+    """The plan catalogue. NULL limit = unlimited. Prices are whole paise before GST, per billing
+    cycle, and are copied into an invoice when it is made (editing a price never changes an invoice).
+    The seeded values are DRAFTS from the owner's market research (open decision D19)."""
+
+    __tablename__ = "plan"
+    key: Mapped[str] = mapped_column(sa.Text, primary_key=True)
+    name: Mapped[str] = mapped_column(sa.Text)
+    kind: Mapped[str] = mapped_column(sa.Text)
+    frame_limit: Mapped[int | None] = mapped_column(sa.Integer)
+    live_event_limit: Mapped[int | None] = mapped_column(sa.Integer)
+    seat_limit: Mapped[int | None] = mapped_column(sa.Integer)
+    prices: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    sort: Mapped[int] = mapped_column(sa.Integer, server_default=text("0"))
+    active: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("true"))
+    updated_at: Mapped[datetime] = created()
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("app_user.id", ondelete="SET NULL")
+    )
+    __table_args__ = (
+        CheckConstraint(_in("kind", PLAN_KINDS), name="kind_valid"),
+        CheckConstraint(
+            "(frame_limit IS NULL OR frame_limit >= 0) AND (live_event_limit IS NULL OR "
+            "live_event_limit >= 0) AND (seat_limit IS NULL OR seat_limit >= 1)",
+            name="limits_valid",
+        ),
+    )
+
+
+class Subscription(Base):
+    """One per workspace. A workspace WITHOUT a row is a founding workspace: no limits (the 'founders'
+    plan). Billing never deletes or hides anything: an expired or suspended workspace can still view
+    and download, it just cannot add."""
+
+    __tablename__ = "subscription"
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("organization.id", ondelete="CASCADE"), primary_key=True
+    )
+    plan_key: Mapped[str] = mapped_column(sa.ForeignKey("plan.key"))
+    cycle: Mapped[str | None] = mapped_column(sa.Text)  # NULL on a free or complimentary plan
+    state: Mapped[str] = mapped_column(sa.Text, server_default="active")
+    period_start: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    period_end: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    grace_until: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    cancel_at_period_end: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("false"))
+    # admin-set limits that replace the plan's (keys: frames, events, seats, storage_bytes)
+    overrides: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    extra_frames: Mapped[int] = mapped_column(sa.Integer, server_default=text("0"))
+    extra_seats: Mapped[int] = mapped_column(sa.Integer, server_default=text("0"))
+    complimentary: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("false"))
+    renewal_reminded_for: Mapped[date | None] = mapped_column(sa.Date)  # the period end already reminded about
+    provider: Mapped[str | None] = mapped_column(sa.Text)
+    provider_ref: Mapped[str | None] = mapped_column(sa.Text)
+    created_at: Mapped[datetime] = created()
+    updated_at: Mapped[datetime] = created()
+    __table_args__ = (
+        CheckConstraint(_in("state", SUBSCRIPTION_STATES), name="state_valid"),
+        CheckConstraint(
+            "cycle IS NULL OR " + _in("cycle", BILLING_CYCLES), name="cycle_valid"
+        ),
+        CheckConstraint("extra_frames >= 0 AND extra_seats >= 0", name="extras_non_negative"),
+    )
+
+
+class EventPass(Base):
+    """A one-off pass for one event: its own Frame allowance and a live window, no subscription."""
+
+    __tablename__ = "event_pass"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("organization.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(sa.Text)
+    frames: Mapped[int] = mapped_column(sa.Integer)
+    valid_days: Mapped[int] = mapped_column(sa.Integer)
+    bought_at: Mapped[datetime] = created()
+    activate_by: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))
+    event_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("event.id", ondelete="SET NULL")
+    )
+    activated_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    expires_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    invoice_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid)
+    granted_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("app_user.id", ondelete="SET NULL")
+    )
+    __table_args__ = (
+        CheckConstraint(_in("kind", PASS_KINDS), name="kind_valid"),
+        CheckConstraint("frames > 0 AND valid_days > 0", name="size_positive"),
+        CheckConstraint(
+            "event_id IS NULL OR activated_at IS NOT NULL",
+            name="activation_consistent",
+        ),
+        Index("ix_event_pass_org_id", "org_id"),
+        Index("ix_event_pass_event_id", "event_id"),
+    )
+
+
+class BillingProfile(Base):
+    """What goes on a workspace's invoices. The GSTIN is a business identifier, never a person's."""
+
+    __tablename__ = "billing_profile"
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("organization.id", ondelete="CASCADE"), primary_key=True
+    )
+    legal_name: Mapped[str | None] = mapped_column(sa.Text)
+    gstin: Mapped[str | None] = mapped_column(sa.Text)
+    address: Mapped[str | None] = mapped_column(sa.Text)
+    state_code: Mapped[str | None] = mapped_column(sa.Text)  # two digits, as in a GSTIN
+    billing_email: Mapped[str | None] = mapped_column(sa.Text)
+    updated_at: Mapped[datetime] = created()
+    __table_args__ = (
+        CheckConstraint(
+            "gstin IS NULL OR gstin ~ '^[0-9]{2}[A-Z0-9]{10}[0-9]{1}[A-Z0-9]{1}[A-Z0-9]{1}$'",
+            name="gstin_format",
+        ),
+        CheckConstraint("state_code IS NULL OR state_code ~ '^[0-9]{2}$'", name="state_code_format"),
+    )
+
+
+class PlatformSetting(Base):
+    """The platform operator's own invoicing details and billing rules (a single row)."""
+
+    __tablename__ = "platform_setting"
+    id: Mapped[int] = mapped_column(sa.Integer, primary_key=True)
+    supplier_name: Mapped[str | None] = mapped_column(sa.Text)
+    supplier_gstin: Mapped[str | None] = mapped_column(sa.Text)
+    supplier_address: Mapped[str | None] = mapped_column(sa.Text)
+    supplier_state_code: Mapped[str | None] = mapped_column(sa.Text)
+    sac_code: Mapped[str | None] = mapped_column(sa.Text)
+    invoice_footer: Mapped[str | None] = mapped_column(sa.Text)
+    grace_days: Mapped[int] = mapped_column(sa.Integer, server_default=text("7"))
+    updated_at: Mapped[datetime] = created()
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("app_user.id", ondelete="SET NULL")
+    )
+    __table_args__ = (
+        CheckConstraint("id = 1", name="single_row"),
+        CheckConstraint("grace_days BETWEEN 0 AND 60", name="grace_days_range"),
+    )
+
+
+class BillingInvoice(Base):
+    """A platform invoice (or credit note) to a workspace. While `open` it is only an order awaiting
+    payment and has no number; the number is assigned when it is paid (so numbers have no gaps),
+    after which the invoice is frozen: a mistake is fixed with a credit note, never an edit. Amounts
+    are whole paise. NOT a certified tax invoice until the supplier details are set (D19)."""
+
+    __tablename__ = "billing_invoice"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("organization.id", ondelete="CASCADE"))
+    series: Mapped[str] = mapped_column(sa.Text, server_default="INV")
+    fy: Mapped[str | None] = mapped_column(sa.Text)  # "2026-27"
+    seq: Mapped[int | None] = mapped_column(sa.Integer)
+    number: Mapped[str | None] = mapped_column(sa.Text)
+    kind: Mapped[str] = mapped_column(sa.Text)
+    state: Mapped[str] = mapped_column(sa.Text, server_default="open")
+    lines: Mapped[list] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    subtotal_paise: Mapped[int] = mapped_column(sa.BigInteger)
+    cgst_paise: Mapped[int] = mapped_column(sa.BigInteger, server_default=text("0"))
+    sgst_paise: Mapped[int] = mapped_column(sa.BigInteger, server_default=text("0"))
+    igst_paise: Mapped[int] = mapped_column(sa.BigInteger, server_default=text("0"))
+    total_paise: Mapped[int] = mapped_column(sa.BigInteger)
+    customer: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    supplier: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    credit_note_of: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("billing_invoice.id", ondelete="RESTRICT")
+    )
+    # what paying it does: {"type": "subscription", "plan": ..., "cycle": ...} or {"type": "pass", ...}
+    purchase: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    provider: Mapped[str | None] = mapped_column(sa.Text)
+    provider_order_ref: Mapped[str | None] = mapped_column(sa.Text)
+    provider_payment_ref: Mapped[str | None] = mapped_column(sa.Text)
+    paid_method: Mapped[str | None] = mapped_column(sa.Text)  # gateway | offline
+    paid_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    voided_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    reason: Mapped[str | None] = mapped_column(sa.Text)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("app_user.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = created()
+    __table_args__ = (
+        CheckConstraint(_in("series", INVOICE_SERIES), name="series_valid"),
+        CheckConstraint(_in("kind", INVOICE_KINDS), name="kind_valid"),
+        CheckConstraint(_in("state", INVOICE_STATES), name="state_valid"),
+        CheckConstraint("subtotal_paise >= 0 AND total_paise >= 0", name="amounts_non_negative"),
+        CheckConstraint(
+            "total_paise = subtotal_paise + cgst_paise + sgst_paise + igst_paise",
+            name="total_adds_up",
+        ),
+        CheckConstraint("(state = 'paid') = (number IS NOT NULL)", name="number_iff_paid"),
+        UniqueConstraint("series", "fy", "seq", name="uq_billing_invoice_series_fy_seq"),
+        UniqueConstraint("number", name="uq_billing_invoice_number"),
+        Index("ix_billing_invoice_org_id_created_at", "org_id", "created_at"),
+        Index("ix_billing_invoice_provider_order_ref", "provider", "provider_order_ref"),
+    )
+
+
+class PaymentEvent(Base):
+    """A payment-gateway webhook, kept by id only (no card data, no personal data). (provider,
+    event_id) is unique, so a replayed webhook is recognised and changes nothing."""
+
+    __tablename__ = "payment_event"
+    id: Mapped[uuid.UUID] = pk()
+    provider: Mapped[str] = mapped_column(sa.Text)
+    event_id: Mapped[str] = mapped_column(sa.Text)
+    kind: Mapped[str] = mapped_column(sa.Text)
+    org_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("organization.id", ondelete="SET NULL")
+    )
+    ref: Mapped[str | None] = mapped_column(sa.Text)
+    amount_paise: Mapped[int | None] = mapped_column(sa.BigInteger)
+    state: Mapped[str] = mapped_column(sa.Text, server_default="received")
+    note: Mapped[str | None] = mapped_column(sa.Text)
+    received_at: Mapped[datetime] = created()
+    __table_args__ = (
+        CheckConstraint(_in("state", PAYMENT_EVENT_STATES), name="state_valid"),
+        UniqueConstraint("provider", "event_id", name="uq_payment_event_provider_event"),
     )

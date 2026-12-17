@@ -73,6 +73,8 @@ const FALLBACK: Record<string, string[]> = {
     'finance.view',
     'finance.manage',
     'portfolio.manage',
+    'billing.view',
+    'billing.manage',
   ],
   admin: ['workspace.view', 'storage.view'],
   photographer: ['workspace.view', 'storage.view'],

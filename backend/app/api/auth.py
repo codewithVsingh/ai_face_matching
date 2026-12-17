@@ -11,7 +11,9 @@ from sqlalchemy.exc import IntegrityError
 
 from app import devices, permissions, team
 from app import register as deletion_register
+from app.api.account_mail import send_verification
 from app.audit import audit
+from app.billing import service as billing_service
 from app.config import get_settings
 from app.deps import SESSION_COOKIE, CurrentUser, DbSession
 from app.models import Membership, Organization, User, UserSession
@@ -58,6 +60,8 @@ class MeOut(BaseModel):
     account_type: str | None = None
     can_create_workspace: bool = False
     timezone: str | None = None
+    email_verified: bool = False
+    is_platform_admin: bool = False
 
 
 def _start_session(
@@ -108,6 +112,8 @@ def _me(db, user: User) -> MeOut:
         account_type=user.account_type,
         can_create_workspace=permissions.can_create_workspace(user.account_type),
         timezone=(user.preferences or {}).get("timezone"),
+        email_verified=user.email_verified_at is not None,
+        is_platform_admin=user.is_platform_admin,
         memberships=[
             MembershipOut(
                 org_id=o.id,
@@ -175,6 +181,10 @@ def register(body: RegisterIn, request: Request, response: Response, db: DbSessi
         team.accept(db, invitation, user)
     else:
         db.add(Membership(org_id=org.id, user_id=user.id, role="owner"))
+        db.flush()
+        billing_service.start_workspace_plan(db, org)  # Phase 22: a new workspace starts on Pinhole
+    db.flush()
+    send_verification(db, user)  # P14-2: a confirmation link (queued only when mail is configured)
     _start_session(db, response, user.id, request)
     audit(
         db,

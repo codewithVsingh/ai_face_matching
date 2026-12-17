@@ -35,8 +35,9 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import imagepolicy, jobs, profiling, usage
+from app import imagepolicy, jobs, profiling, review, usage
 from app.audit import audit
+from app.billing import entitlements
 from app.config import get_settings
 from app.models import (
     MAX_FOLDER_DEPTH,
@@ -256,6 +257,14 @@ def initiate(
     if again is not None:
         db.rollback()
         return again, False
+
+    try:  # Phase 22: the plan's Frames, a suspended workspace
+        entitlements.check_upload(db, org, event)
+    except entitlements.PlanLimit as exc:
+        db.rollback()
+        raise UploadError(
+            423 if exc.code == "workspace_suspended" else 402, exc.code, exc.message, **exc.extra
+        ) from None
 
     active = db.execute(
         select(func.count(), func.coalesce(func.sum(UploadSession.declared_size), 0)).where(
@@ -747,6 +756,7 @@ def _finalize(
                 exif_orientation=facts.exif_orientation,
                 image_format=facts.format,
             )
+            review.hold_if_needed(db, db.get(Event, session.event_id), asset, session.created_by)
             db.add(asset)
             db.flush()
             db.add(

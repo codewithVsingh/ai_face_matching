@@ -45,6 +45,7 @@ export default function EventSettings() {
       {writer && (
         <>
       <WatermarkCard event={event} />
+      <ReviewCard event={event} />
 
       <Card>
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -279,6 +280,36 @@ function WatermarkCard({ event }: { event: EventItem }) {
         </Link>
         .
       </p>
+    </Card>
+  )
+}
+
+/** Phase 22 (P11-8): hold photos from collaborators and organizers until someone approves them. */
+function ReviewCard({ event }: { event: EventItem }) {
+  const qc = useQueryClient()
+  const toast = useToast()
+  const on = event.review_new_uploads === true
+  const save = useMutation({
+    mutationFn: (v: boolean) => events.patch(event.id, { review_new_uploads: v }),
+    onSuccess: (ev) => {
+      qc.setQueryData(['event', event.id], ev)
+      qc.invalidateQueries({ queryKey: ['events'] })
+      toast.show(ev.review_new_uploads ? 'New uploads from collaborators and organizers now wait for approval.' : 'New uploads go live straight away.', 'success')
+    },
+  })
+  return (
+    <Card>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="max-w-xl">
+          <h2 className="font-display text-xl font-semibold">Approve new uploads first</h2>
+          <p className="mt-1 text-[15px] text-muted">
+            Photos that collaborators and organizers upload stay hidden from guests until someone with the right approves them under
+            “Needs approval”. Your own and your photographers’ uploads are never held. Turning this on does not hide photos that are already shown.
+          </p>
+        </div>
+        <Switch checked={on} onChange={(v) => save.mutate(v)} label="Approve new uploads first" statusText={on ? 'On' : 'Off'} disabled={save.isPending} />
+      </div>
+      {save.error && <Alert className="mt-3">{save.error.message}</Alert>}
     </Card>
   )
 }

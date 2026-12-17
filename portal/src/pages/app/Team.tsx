@@ -24,6 +24,7 @@ import {
 } from '../../components/ui'
 import { initials } from '../../lib/account'
 import { formatDate } from '../../lib/format'
+import { PlanLimitNotice, planLimitOf } from '../../lib/plan'
 import { forgetWorkspace, useActiveWorkspace } from '../../lib/workspace'
 
 const ROLE_ORDER: Role[] = ['owner', 'admin', 'photographer', 'collaborator', 'organizer']
@@ -346,7 +347,7 @@ function InviteDialog({
               )}
             </div>
           )}
-          {invite.error && <Alert>{invite.error.message}</Alert>}
+          {invite.error && (planLimitOf(invite.error) ? <PlanLimitNotice error={invite.error} /> : <Alert>{invite.error.message}</Alert>)}
         </form>
       )}
     </Dialog>
