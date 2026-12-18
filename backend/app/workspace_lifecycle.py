@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from app import mailer, mailtext, notifications, outbox, tombstones
 from app import register as deletion_register
 from app.audit import audit
+from app.billing import autopay
 from app.db import Base
 from app.models import (
     UPLOAD_ACTIVE_STATES,
@@ -39,7 +40,8 @@ GRACE_DAYS = 14
 # Kept when a workspace is deleted: the platform's own accounting, the proof of what was deleted and
 # the activity log (ids only).
 KEPT_TABLES = frozenset(
-    {"audit_event", "billing_invoice", "billing_profile", "deletion_tombstone", "payment_event"}
+    {"audit_event", "billing_invoice", "billing_profile", "deletion_tombstone", "payment_event",
+     "gateway_refund", "gateway_subscription"}
 )
 
 
@@ -133,6 +135,9 @@ def request_deletion(db: Session, org: Organization, actor: User) -> datetime:
         now = datetime.now(UTC)
         org.deletion_requested_at, org.deletion_due_at = now, now + timedelta(days=GRACE_DAYS)
         org.deletion_requested_by = actor.id
+        # no further automatic charges, at once (keeping the workspace means setting it up again)
+        autopay.stop(db, org.id)
+        autopay.flush_cancels(db, org.id)
         day = f"{org.deletion_due_at:%d %B %Y}"
         _tell_owners(
             db, org, "workspace.deletion_scheduled",

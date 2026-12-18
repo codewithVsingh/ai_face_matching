@@ -17,6 +17,7 @@ from sqlalchemy import select
 
 from app import mailtokens, notifications
 from app.audit import audit
+from app.billing import studio as studio_pay
 from app.closed import workspace_closed
 from app.crm import docs as crmdocs
 from app.crm import intake
@@ -186,6 +187,8 @@ class PublicDoc(BaseModel):
     paid_minor: int | None = None
     balance_minor: int | None = None
     payment_instructions: str | None = None
+    # set when the studio's own payment account can take what is still owed
+    online_pay: dict | None = None
 
 
 def _public(db, d: CrmDoc) -> PublicDoc:
@@ -207,6 +210,9 @@ def _public(db, d: CrmDoc) -> PublicDoc:
         out.status = crmdocs.invoice_status(d, paid)
         out.paid_minor, out.balance_minor = paid, d.total_minor - paid
         out.payment_instructions = d.payment_instructions or None
+        payable = studio_pay.can_pay(db, d)
+        if payable:
+            out.online_pay = {"simulated": payable[1].name == "fake"}
     return out
 
 

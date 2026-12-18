@@ -6,6 +6,7 @@ import type { PublicDoc } from '../../api/crm'
 import { ApiError } from '../../api/http'
 import { Alert, Button, CheckField, PageSpinner, TextAreaField, TextField } from '../../components/ui'
 import { DocumentView } from '../../features/crm/DocumentView'
+import { PayNow } from '../../features/crm/PayNow'
 import { APP_NAME } from '../../lib/brand'
 import { formatDateTime } from '../../lib/format'
 import { PublicNotice } from './EnquiryPage'
@@ -128,6 +129,7 @@ export default function DocumentPage() {
         }}
       >
         <Decision token={token} d={d} />
+        <PayNow token={token} d={d} />
       </DocumentView>
       <p className="no-print text-center text-sm text-muted">Shared privately by {d.studio_name}. Only people with this link can open it.</p>
     </main>

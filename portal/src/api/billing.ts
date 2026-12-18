@@ -57,6 +57,9 @@ export type BillingOverview = {
   addons: { frames: { unit: number; month_paise: number }; seats: { unit: number; month_paise: number } }
   gst_percent: number
   gateway: GatewayState
+  /** 22.4: automatic payment of the plan */
+  autopay?: AutopayState
+  autopay_ask_above_paise?: number
   billing_profile_complete: boolean
   supplier_certified: boolean
   can_manage: boolean
@@ -121,7 +124,7 @@ export type InvoiceRow = Omit<Invoice, 'lines' | 'customer' | 'supplier'> & { de
 export type BillingProfile = { legal_name: string | null; gstin: string | null; address: string | null; state_code: string | null; billing_email: string | null }
 
 export type CheckoutBody =
-  | { kind: 'subscription'; plan: string; cycle: CycleKey; extra_frames?: number; extra_seats?: number }
+  | { kind: 'subscription'; plan: string; cycle: CycleKey; extra_frames?: number; extra_seats?: number; autopay?: boolean }
   | { kind: 'addon'; addon: 'frames' | 'seats'; qty: number }
   | { kind: 'pass'; sku: string }
 
@@ -183,11 +186,33 @@ export type AdminInvoiceDetail = Invoice & {
   org_name: string | null
   collected_by_email?: string | null
   collected_by_name?: string | null
+  /** 22.4 */
+  credited_paise?: number
+  refundable_paise?: number
+  refunds?: { amount_paise: number; state: 'pending' | 'processed' | 'failed'; created_at: string }[]
 }
 
 export type CheckoutOut = {
   invoice: Invoice
-  checkout: { kind: 'simulated' | 'razorpay'; order_ref: string; key_id?: string }
+  checkout: CheckoutWindow
+}
+
+export type CheckoutWindow = {
+  kind: 'simulated' | 'razorpay'
+  /** a one-off payment has an order; automatic payment has a subscription */
+  order_ref?: string
+  subscription_ref?: string
+  key_id?: string
+  amount_paise?: number
+}
+
+export type AutopayState = {
+  state: 'off' | 'active' | 'retrying' | 'halted'
+  amount_paise: number | null
+  cycle: CycleKey | null
+  plan_key: string | null
+  next_charge_at: string | null
+  simulated: boolean
 }
 
 const base = (org: string) => `/api/workspaces/${org}/billing`
@@ -199,6 +224,12 @@ export const billingApi = {
   checkout: (org: string, b: CheckoutBody) => api<CheckoutOut>(`${base(org)}/checkout`, { method: 'POST', json: b }),
   simulate: (org: string, invoiceId: string, outcome: 'paid' | 'failed') =>
     api<{ result: string; invoice: Invoice }>(`${base(org)}/simulate/${invoiceId}`, { method: 'POST', json: { outcome } }),
+  confirm: (org: string, b: { invoice_id?: string; subscription_ref?: string; payment_ref: string; signature: string }) =>
+    api<{ state: 'paid' | 'waiting' | 'authorised'; invoice?: Invoice }>(`${base(org)}/checkout/confirm`, { method: 'POST', json: b }),
+  autopayOn: (org: string) => api<{ checkout: CheckoutWindow; first_charge_at: string }>(`${base(org)}/autopay/on`, { method: 'POST' }),
+  autopayOff: (org: string) => api<AutopayState>(`${base(org)}/autopay/off`, { method: 'POST' }),
+  autopaySimulate: (org: string, event: 'authenticated' | 'charged' | 'halted', subscriptionRef?: string) =>
+    api<{ result: string }>(`${base(org)}/autopay/simulate`, { method: 'POST', json: { event, subscription_ref: subscriptionRef } }),
   cancel: (org: string) => api<{ cancel_at_period_end: boolean }>(`${base(org)}/cancel`, { method: 'POST' }),
   resume: (org: string) => api<{ cancel_at_period_end: boolean }>(`${base(org)}/resume`, { method: 'POST' }),
   activatePass: (org: string, passId: string, eventId: string) =>
@@ -523,7 +554,10 @@ export const adminApi = {
   recordPayment: (id: string, b: RecordPaymentBody) => post<AdminInvoiceDetail>(`/workspaces/${id}/record-payment`, b),
   markPaid: (invoiceId: string, b: MarkPaidBody) => post<AdminInvoiceDetail>(`/invoices/${invoiceId}/mark-paid`, b),
   voidInvoice: (invoiceId: string, reason: string) => post<AdminInvoiceDetail>(`/invoices/${invoiceId}/void`, { reason }),
-  creditNote: (invoiceId: string, reason: string) => post<AdminInvoiceDetail>(`/invoices/${invoiceId}/credit-note`, { reason }),
+  creditNote: (invoiceId: string, reason: string, amountPaise?: number) =>
+    post<AdminInvoiceDetail>(`/invoices/${invoiceId}/credit-note`, { reason, ...(amountPaise ? { amount_paise: amountPaise } : {}) }),
+  refundInvoice: (invoiceId: string, reason: string, amountPaise?: number) =>
+    post<{ state: 'pending' | 'processed' | 'failed'; amount_paise: number }>(`/invoices/${invoiceId}/refund`, { reason, ...(amountPaise ? { amount_paise: amountPaise } : {}) }),
   invoice: (invoiceId: string) => api<AdminInvoiceDetail>(`${A}/invoices/${invoiceId}`),
   invoices: (params?: string | { org_id?: string; q?: string; state?: string; channel?: string; kind?: string; offset?: number; limit?: number }, offsetArg = 0) => {
     const p =

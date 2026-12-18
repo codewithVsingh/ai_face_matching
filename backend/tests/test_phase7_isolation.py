@@ -72,6 +72,14 @@ PUBLIC_STAFF = {
     ("GET", "/api/doc/{token}"),
     ("GET", "/api/doc/{token}/logo"),
     ("POST", "/api/doc/{token}/decision"),
+    # 22.4: paying an invoice from that same private link (only while the studio's account can take it;
+    # a result counts only with the gateway's signature), and the studio gateway's webhook, where the
+    # HMAC signature made with that studio's secret is the credential. Staff routes for the account and
+    # for refunds are swept above like every other workspace route.
+    ("POST", "/api/doc/{token}/pay"),
+    ("POST", "/api/doc/{token}/pay/confirm"),
+    ("POST", "/api/doc/{token}/pay/simulate"),
+    ("POST", "/api/billing/studio/{hook_id}"),
     # Phase 20: the desktop app. These are not cookie-session routes: the credential is the per-computer
     # key (`Authorization: Bearer`), which `device_context` re-checks on every call and which no other
     # route accepts. Their workspace and event isolation is tested in test_phase20_devices.py and

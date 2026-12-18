@@ -276,3 +276,10 @@ Privacy: no card data, no face data and no photo content in any billing table; t
 * `guest_subscription`: `email` now nullable, plus `push_endpoint`, `push_p256dh`, `push_auth`.
 * `app_user.phone`, `phone_verified_at`; `plan.message_allowance` (seeded: pinhole 0, lens 100, prime 300, zoom 500, wide 1000, panorama 2000; others no limit); `proof_client.phone`, `reminded_at`; `proofing.auto_remind`, `deadline_notice_at`.
 * Downgrade deletes queued non-e-mail messages and browser-only guest alert sign-ups.
+
+## Phase 22.4 - payments (migration `0027`, additive)
+
+* New `gateway_subscription` (a mandate), `gateway_plan` (the gateway's plan per price), `gateway_refund` (platform and studio refunds), `studio_gateway` (one per workspace; secrets encrypted), `studio_order` (a client's order).
+* `subscription.dunning_step`; `payment.gateway_ref` (unique per workspace) and payment method `online`.
+* A workspace deletion keeps `gateway_refund` and `gateway_subscription` (money records) and removes the studio's keys and orders.
+* Downgrade turns `online` payments into `other`.

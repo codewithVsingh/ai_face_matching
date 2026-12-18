@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
+import { openRazorpay } from '../../lib/razorpay'
 import { billingApi } from '../../api/billing'
 import type { BillingOverview, BillingProfile, CheckoutBody, CheckoutOut, CycleKey, Invoice, PassOut, PlanOut } from '../../api/billing'
 import { events as eventsApi } from '../../api/photographer'
-import { Alert, Badge, Button, Card, Dialog, Pager, SelectField, TextAreaField, TextField, useClientPagination, useToast } from '../../components/ui'
+import { Alert, Badge, Button, Card, CheckField, Dialog, Pager, SelectField, TextAreaField, TextField, useClientPagination, useToast } from '../../components/ui'
 import { cn, formatDate } from '../../lib/format'
 import { limitText, planLimitOf, rupees } from '../../lib/plan'
 import { CYCLE_LABEL, invoiceStateText, passStateText, paymentMethodSummary, percent, perMonth, saving } from './billingModel'
@@ -87,17 +88,13 @@ export function GatewayNotice({ o }: { o: BillingOverview }) {
         Online payment is not switched on for this platform yet, so plans cannot be bought here. Your platform administrator can record a payment made another way (a bank transfer, for example).
       </Alert>
     )
-  return (
-    <Alert tone="warn" className="mb-4">
-      The payment service is set up on the server, but the live checkout is not part of this version of the portal. Plans cannot be bought online yet.
-    </Alert>
-  )
+  return null
 }
 
 // ---- plans ------------------------------------------------------------------------------------------------
 export function PlanCards({ o, onChoose }: { o: BillingOverview; onChoose: (plan: PlanOut, cycle: CycleKey) => void }) {
   const [cycle, setCycle] = useState<CycleKey>(o.current.cycle ?? 'annual')
-  const canBuy = o.can_manage && !o.current.suspended && o.gateway.mode !== 'live'
+  const canBuy = o.can_manage && !o.current.suspended
   return (
     <section aria-labelledby="plans-h" className="mt-8">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -195,11 +192,28 @@ export function CheckoutDialog({ org, o, body, label, onClose }: { org: string; 
   const toast = useToast()
   const [order, setOrder] = useState<CheckoutOut | null>(null)
   const [result, setResult] = useState<string | null>(null)
+  const [automatic, setAutomatic] = useState(false)
   useEffect(() => {
     setOrder(null)
     setResult(null)
+    setAutomatic(false)
   }, [body])
   const create = useMutation({ mutationFn: (b: CheckoutBody) => billingApi.checkout(org, b), onSuccess: (r) => setOrder(r) })
+  const windowPay = useMutation({
+    mutationFn: async () => {
+      const w = order!.checkout
+      const done = await openRazorpay({
+        key: w.key_id!, name: 'EventLens', description: label,
+        ...(w.subscription_ref ? { subscription_id: w.subscription_ref } : { order_id: w.order_ref }),
+      })
+      return done ? billingApi.confirm(org, { invoice_id: order!.invoice.id, ...done }) : null
+    },
+    onSuccess: (r) => {
+      if (!r) return
+      setResult(r.state === 'paid' ? 'applied' : 'waiting')
+      void qc.invalidateQueries({ queryKey: billingKey(org) })
+    },
+  })
   const sim = useMutation({
     mutationFn: (outcome: 'paid' | 'failed') => billingApi.simulate(org, order!.invoice.id, outcome),
     onSuccess: (r) => {
@@ -219,8 +233,16 @@ export function CheckoutDialog({ org, o, body, label, onClose }: { org: string; 
           {!o.billing_profile_complete && (
             <Alert tone="neutral">Add your billing details (name, GST number) on this page first if you want them on the invoice. They cannot be added to an invoice afterwards.</Alert>
           )}
+          {body?.kind === 'subscription' && (
+            <CheckField
+              label="Pay automatically from now on"
+              hint="Charged again at the end of each period, at the same price, until you turn it off here."
+              checked={automatic}
+              onChange={(e) => setAutomatic(e.target.checked)}
+            />
+          )}
           {create.error && <Alert tone={limit ? 'warn' : 'bad'}>{create.error.message}</Alert>}
-          <Button loading={create.isPending} disabled={!body} onClick={() => body && create.mutate(body)}>
+          <Button loading={create.isPending} disabled={!body} onClick={() => body && create.mutate(automatic && body.kind === 'subscription' ? { ...body, autopay: true } : body)}>
             Continue
           </Button>
         </div>
@@ -228,6 +250,9 @@ export function CheckoutDialog({ org, o, body, label, onClose }: { org: string; 
       {order && !result && (
         <div className="space-y-3">
           <InvoiceTotals inv={order.invoice} />
+          {order.checkout.subscription_ref && order.invoice.total_paise > (o.autopay_ask_above_paise ?? Infinity) && (
+            <Alert tone="neutral">For an amount this large your bank asks you to approve every automatic charge, and UPI autopay cannot be used.</Alert>
+          )}
           {order.checkout.kind === 'simulated' ? (
             <>
               <Alert tone="warn"><strong>SIMULATED: no money moves.</strong> This is a practice payment service for testing. Choose what the “payment” should do.</Alert>
@@ -238,14 +263,22 @@ export function CheckoutDialog({ org, o, body, label, onClose }: { org: string; 
               </div>
             </>
           ) : (
-            <Alert tone="warn">The live payment page is not part of this version, so this order cannot be paid here. It will be cancelled automatically.</Alert>
+            <>
+              <p className="text-sm text-muted">The payment window belongs to Razorpay: your card or bank details go to them, not to this site.</p>
+              {windowPay.error && <Alert>{windowPay.error.message}</Alert>}
+              <Button loading={windowPay.isPending} onClick={() => windowPay.mutate()}>
+                Pay with Razorpay
+              </Button>
+            </>
           )}
         </div>
       )}
       {order && result && (
         <div className="space-y-3">
           {result === 'applied' || result === 'duplicate' ? (
-            <Alert tone="good">Paid. Invoice {sim.data?.invoice.number ?? ''} was issued and your plan is updated. <Link to="/app/subscription" className="underline" onClick={onClose}>Back to Subscription</Link></Alert>
+            <Alert tone="good">Paid. Invoice {sim.data?.invoice.number ?? windowPay.data?.invoice?.number ?? ''} was issued and your plan is updated. <Link to="/app/subscription" className="underline" onClick={onClose}>Back to Subscription</Link></Alert>
+          ) : result === 'waiting' ? (
+            <Alert tone="neutral">Your payment is being confirmed. The plan and invoice appear here in a few minutes; do not pay again.</Alert>
           ) : (
             <Alert tone="warn">The payment did not go through, so nothing was changed. You can try again from the plans below.</Alert>
           )}
@@ -303,7 +336,7 @@ export function PassesPanel({ org, o, onBuy }: { org: string; o: BillingOverview
               <p className="flex-1 text-xs text-muted">
                 {s.count > 1 ? `${s.count} passes, ` : ''}{s.frames.toLocaleString('en-IN')} Frames each, live {s.valid_days} days
               </p>
-              <Button className="mt-3" size="sm" variant="secondary" disabled={!canBuy || o.gateway.mode === 'live'} onClick={() => onBuy(s.sku, s.label)}>
+              <Button className="mt-3" size="sm" variant="secondary" disabled={!canBuy} onClick={() => onBuy(s.sku, s.label)}>
                 Buy
               </Button>
             </Card>

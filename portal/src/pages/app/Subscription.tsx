@@ -2,13 +2,14 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { billingApi } from '../../api/billing'
-import type { CheckoutBody, CycleKey, PlanOut } from '../../api/billing'
+import type { BillingOverview, CheckoutBody, CheckoutWindow, CycleKey, PlanOut } from '../../api/billing'
 import { Alert, Badge, Button, Card, ErrorState, PageHeader, PageSpinner, SectionHeading, Skeleton, useToast } from '../../components/ui'
 import { AddOnsPanel, CheckoutDialog, DetailsPanel, GatewayNotice, InvoicesPanel, Meter, PassesPanel, PlanCards, StateBanner, billingKey, useBilling } from '../../features/billing/BillingParts'
 import { CYCLE_LABEL, STATE_TEXT } from '../../features/billing/billingModel'
 import { useAccountUsage } from '../../lib/account'
 import { formatBytes, formatDate } from '../../lib/format'
-import { limitText } from '../../lib/plan'
+import { limitText, rupees } from '../../lib/plan'
+import { openRazorpay } from '../../lib/razorpay'
 import { useActiveWorkspace } from '../../lib/workspace'
 
 /** Phase 22: the workspace's plan, what it uses, and how to change it. Prices are DRAFTS (open decision D19).
@@ -70,6 +71,7 @@ export default function Subscription() {
           <Meter label="Live events" used={o.usage.events_used} limit={o.limits.events} />
           <Meter label="Team seats" used={o.usage.seats_used} limit={o.limits.seats} hint="Members and open invitations." />
         </div>
+        <AutopayPanel org={org!} o={o} />
         {(c.extra_frames > 0 || c.extra_seats > 0) && (
           <p className="mt-3 text-sm text-muted">
             Includes {c.extra_frames > 0 ? `${c.extra_frames.toLocaleString('en-IN')} extra Frames` : ''}
@@ -95,6 +97,79 @@ export default function Subscription() {
       </p>
       <CheckoutDialog org={org!} o={o} body={buy?.body ?? null} label={buy?.label ?? ''} onClose={() => setBuy(null)} />
     </>
+  )
+}
+
+/** 22.4: whether the plan is charged by itself, and turning that on or off. */
+function AutopayPanel({ org, o }: { org: string; o: BillingOverview }) {
+  const qc = useQueryClient()
+  const toast = useToast()
+  const [pending, setPending] = useState<CheckoutWindow | null>(null)
+  const refresh = () => void qc.invalidateQueries({ queryKey: billingKey(org) })
+  const a = o.autopay
+  const c = o.current
+  const off = useMutation({
+    mutationFn: () => billingApi.autopayOff(org),
+    onSuccess: () => {
+      toast.show('Automatic payment is off. Your plan stays until the date already paid for.', 'success')
+      refresh()
+    },
+    onError: (e) => toast.show(e.message, 'error'),
+  })
+  const on = useMutation({
+    mutationFn: async () => {
+      const { checkout } = await billingApi.autopayOn(org)
+      if (checkout.kind !== 'razorpay') return checkout
+      const done = await openRazorpay({ key: checkout.key_id!, name: 'EventLens', description: 'Automatic payment', subscription_id: checkout.subscription_ref })
+      if (done) await billingApi.confirm(org, { subscription_ref: checkout.subscription_ref, ...done })
+      return null
+    },
+    onSuccess: (w) => {
+      setPending(w)
+      refresh()
+    },
+    onError: (e) => toast.show(e.message, 'error'),
+  })
+  const authorise = useMutation({
+    mutationFn: () => billingApi.autopaySimulate(org, 'authenticated', pending!.subscription_ref),
+    onSuccess: () => {
+      setPending(null)
+      refresh()
+    },
+  })
+  if (!a) return null
+  const running = c.state === 'active' && !!c.cycle && !c.complimentary && o.gateway.available
+  if (a.state === 'off' && !running) return null
+  return (
+    <div className="mt-4 border-t border-line pt-4">
+      <h3 className="font-medium">Automatic payment</h3>
+      {a.state === 'off' ? (
+        <p className="text-sm text-muted">Off. Pay for each period yourself, or set it up and be charged on the day your plan ends.</p>
+      ) : (
+        <p className="text-sm text-muted">
+          {a.state === 'active' && `On: ${a.amount_paise != null ? rupees(a.amount_paise) : ''} including GST${a.next_charge_at ? `, next on ${formatDate(a.next_charge_at)}` : ''}.`}
+          {a.state === 'retrying' && 'The last charge did not go through. Your bank will be asked again.'}
+          {a.state === 'halted' && 'Stopped, because the charge kept failing. Pay for your plan, or set it up again.'}
+          {a.simulated && ' (Simulated.)'}
+        </p>
+      )}
+      {pending && (
+        <Alert tone="warn" className="mt-2">
+          <strong>SIMULATED: no money moves.</strong>{' '}
+          <Button size="sm" loading={authorise.isPending} onClick={() => authorise.mutate()}>Simulate approving the mandate</Button>
+        </Alert>
+      )}
+      {o.can_manage && !pending && (
+        <div className="mt-2 flex flex-wrap gap-2">
+          {(a.state === 'off' || a.state === 'halted') && running && (
+            <Button size="sm" loading={on.isPending} onClick={() => on.mutate()}>Turn on automatic payment</Button>
+          )}
+          {a.state !== 'off' && (
+            <Button size="sm" variant="secondary" loading={off.isPending} onClick={() => off.mutate()}>Turn off automatic payment</Button>
+          )}
+        </div>
+      )}
+    </div>
   )
 }
 

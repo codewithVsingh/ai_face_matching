@@ -28,7 +28,7 @@ from app import (
     usage,
 )
 from app.audit import audit
-from app.billing import catalog, entitlements, gateway, invoices, service
+from app.billing import autopay, catalog, entitlements, gateway, invoices, refunds, service
 from app.config import get_settings
 from app.deps import DbSession, PlatformAdmin
 from app.models import (
@@ -46,6 +46,7 @@ from app.models import (
     EventPass,
     ExportJob,
     FaceEmbedding,
+    GatewayRefund,
     MediaAsset,
     Membership,
     Organization,
@@ -494,6 +495,8 @@ def change_plan(org_id: uuid.UUID, body: PlanChange, admin: PlatformAdmin, db: D
         sub.period_start = now if body.period_months else None
         sub.period_end = invoices.add_months(now, body.period_months) if body.period_months else None
         sub.grace_until, sub.cancel_at_period_end, sub.updated_at = None, False, now
+    autopay.stop(db, org_id)  # a plan given here replaces whatever was being charged for
+    autopay.flush_cancels(db, org_id)
     _record(db, admin, org_id, "admin.plan_changed", body.reason, plan=plan.key, months=body.period_months)
     _tell_owners(db, org_id, "Your plan was changed by platform support", f"New plan: {plan.name}.")
     db.commit()
@@ -604,6 +607,8 @@ def suspend(org_id: uuid.UUID, body: Why, admin: PlatformAdmin, db: DbSession) -
     org = _org(db, org_id)
     if org.suspended_at is None:
         org.suspended_at, org.suspended_reason = datetime.now(UTC), body.reason
+        autopay.stop(db, org_id)  # a suspended workspace is not charged
+        autopay.flush_cancels(db, org_id)
         _record(db, admin, org_id, "admin.suspended", body.reason)
         _tell_owners(db, org_id, "Your workspace was suspended", "You can still view and download everything.")
     db.commit()
@@ -875,15 +880,53 @@ def void_invoice(invoice_id: uuid.UUID, body: Why, admin: PlatformAdmin, db: DbS
     return invoices.invoice_out(inv, include_admin_fields=True)
 
 
-@router.post("/invoices/{invoice_id}/credit-note", status_code=status.HTTP_201_CREATED)
-def credit_note(invoice_id: uuid.UUID, body: Why, admin: PlatformAdmin, db: DbSession) -> dict:
+class CreditIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    amount_paise: int | None = Field(default=None, ge=1)  # GST included; absent = all that is left
+    reason: Reason
+
+
+@router.post("/invoices/{invoice_id}/refund")
+def refund_invoice(invoice_id: uuid.UUID, body: CreditIn, admin: PlatformAdmin, db: DbSession) -> dict:
+    """Return money through the gateway it came by. The credit note is made when the gateway confirms;
+    a refund does not by itself change the plan."""
     _write(db, admin)
     inv = db.scalar(select(BillingInvoice).where(BillingInvoice.id == invoice_id).with_for_update())
     if inv is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Invoice not found")
-    cn = invoices.credit_note(db, inv, body.reason, admin.id)
+    gw = gateway.get_gateway(inv.provider) if inv.provider else None
+    available = refunds.refundable_invoice(db, inv)
+    lost = refunds.unanswered(db, inv.org_id, inv.provider_payment_ref)
+    if gw is None or (available <= 0 and lost is None):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            {"code": "not_refundable", "message": "Nothing of this invoice can be returned through a gateway."},
+        )
+    org_id, number = inv.org_id, inv.number
+    amount = body.amount_paise or (lost.amount_paise if lost else available)
+    _record(db, admin, org_id, "admin.refund", body.reason, of=number, amount_paise=amount)
+    try:
+        row = refunds.request(
+            db, gw, org_id=org_id, scope="platform", payment_ref=inv.provider_payment_ref, amount=amount,
+            invoice_id=inv.id, reason=body.reason, user_id=admin.id, available=available,
+        )
+    except refunds.RefundRefused as exc:
+        raise HTTPException(exc.status, {"code": exc.code, "message": exc.message}) from None
+    return {"state": row.state, "amount_paise": row.amount_paise}
+
+
+@router.post("/invoices/{invoice_id}/credit-note", status_code=status.HTTP_201_CREATED)
+def credit_note(invoice_id: uuid.UUID, body: CreditIn, admin: PlatformAdmin, db: DbSession) -> dict:
+    _write(db, admin)
+    inv = db.scalar(select(BillingInvoice).where(BillingInvoice.id == invoice_id).with_for_update())
+    if inv is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Invoice not found")
+    cn = invoices.credit_note(db, inv, body.reason, admin.id, amount_paise=body.amount_paise)
     if cn is None:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Only a paid invoice that has no credit note can be credited.")
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Only a paid invoice can be credited, and not for more than is left of it.",
+        )
     _record(db, admin, inv.org_id, "admin.credit_note", body.reason, number=cn.number, of=inv.number)
     db.commit()
     return invoices.invoice_out(cn, include_admin_fields=True)
@@ -909,6 +952,16 @@ def invoice_detail(invoice_id: uuid.UUID, admin: PlatformAdmin, db: DbSession) -
         else "Layout draft: not reviewed by a chartered accountant and not a certified tax invoice until "
         "the supplier's registration details are set."
     )
+    out["credited_paise"] = invoices.credited_paise(db, inv)
+    out["refundable_paise"] = refunds.refundable_invoice(db, inv) if gateway.get_gateway(inv.provider) else 0
+    out["refunds"] = [
+        {"amount_paise": r.amount_paise, "state": r.state, "created_at": r.created_at}
+        for r in db.scalars(
+            select(GatewayRefund)
+            .where(GatewayRefund.scope == "platform", GatewayRefund.invoice_id == inv.id)
+            .order_by(GatewayRefund.created_at)
+        )
+    ]
     return out
 
 

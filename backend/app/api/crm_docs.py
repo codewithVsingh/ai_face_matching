@@ -816,6 +816,8 @@ def delete_payment(org_id: uuid.UUID, payment_id: uuid.UUID, user: CurrentUser, 
     p = db.scalar(select(Payment).where(Payment.id == payment_id, Payment.org_id == org_id))
     if p is None:
         raise not_found("Payment")
+    if p.method == "online":
+        raise conflict("This money went through your payment account. Refund it instead of removing the entry.")
     d = load_doc(db, org_id, p.invoice_id, lock=True)
     after = crmdocs.paid_of(db, d.id) - p.amount_minor
     if after < 0:

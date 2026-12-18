@@ -208,7 +208,7 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | P19-1 | **Documents are records, not tax invoices.** No statutory invoice fields, no tax-return export, numbering is gapless per workspace but unchecked against any national rule. Needs an accountant (**D16**) | High for commercial | before launch |
 | P19-2 | A contract "agreement" is a typed name, a time and a SHA-256 of the exact text; **not a certified e-signature** (no identity check, no IP or device kept by design) | Med | by design; D16 |
 | P19-3 | **Nothing is e-mailed**: documents, reminders and follow-ups are shared by copying the link or message (D10). Follow-up and overdue reminders are in-app notifications | Med | with D10 |
-| P19-4 | **No online payment**: payments and refunds are recorded by hand and nothing implies money moved electronically | High for commercial | 23+ |
+| P19-4 | **Closed in 22.4**: a studio connects its own Razorpay and clients pay invoices online, with refunds; not yet run against real keys (P224-1) | closed | - |
 | P19-5 | One currency per workspace, locked once a document or expense exists; no conversion, no recurring or multi-currency invoices | Low | - |
 | P19-6 | After **Erase details**, issued documents and payments keep the client's name as issued (and any name typed into a title); **event names are not rewritten**; the erase cannot be undone | Med | D16 |
 | P19-7 | A document or enquiry link has no password or expiry: anyone holding it can open it. Replace link switches the old one off. Links are derived from the server key (as share links, X-3) | Med | - |
@@ -259,19 +259,19 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 
 | # | Limit | Sev | Phase |
 |---|---|---|---|
-| P22-1 | **No payment has ever been made.** The Razorpay adapter is written to the provider's documented API and tested only with a fake gateway and signed test webhooks; **live: NOT RUN, owner authorisation required**. The default provider is `none` (checkout answers "not configured"); `fake` is refused in production. First real payment = a Phase 23 step with the owner's own test keys | High for commercial | 23 |
+| P22-1 | **No payment has ever been made.** Checkout window, recurring payments, refunds and studio client payments are built and tested with the practice gateway and signed test webhooks; **live: NOT RUN, waits for the owner's Razorpay test keys**. The default provider is `none`; `fake` is refused in production | High for commercial | keys step |
 | P22-2 | **The plan ladder, prices, cycle discounts, pass sizes, add-on prices, GST 18% and the 7 grace days are drafts** from the market-research file, not settled terms (**D19**) | High for commercial | D19 |
 | P22-3 | **Invoices are not tax-certified.** Layout draft; not reviewed by a chartered accountant; supplier details are empty until the owner sets them in the admin console; no server-made PDF (print from the browser); no e-invoicing (IRN) | High for commercial | D19 |
 | P22-4 | **Only three limits are enforced**: Frames, live events, team seats. The rest of the feature ladder (watermark removal, branded gallery, proofing and CRM tiers, portfolio, desktop uploader) is **not gated by plan** | Med | D19 |
 | P22-5 | **Add-ons**: only Extra Frames and Studio seat exist. Original Vault, Keepsake Extension, Sponsor Strip, own domain and Darkroom ordering are **not built and not listed** | Med | D19 |
-| P22-6 | **No recurring payment**: each period is paid by hand (checkout again); there is no UPI autopay or card-on-file mandate. A plan lapses into grace after its period, then to Pinhole limits | Med | 23+ |
-| P22-7 | **No refunds through a gateway.** An administrator issues a credit note (the record); returning money happens outside the system. A credit note does not change the plan automatically | Med | 23+ |
+| P22-6 | **Closed in 22.4**: automatic payment (cards, UPI autopay) with cancel, retries and reminders; limits in B19 | closed | - |
+| P22-7 | **Closed in 22.4**: full and part refunds through the gateway with a credit note. A refund still does not change the plan | closed | - |
 | P22-8 | **An ended Event Pass hides nothing**: its event's photos count against the plan again, and if the plan is full new uploads are refused. Whether guests should lose the gallery at pass end is a product decision | Med | D19 |
 | P22-9 | Photos indexed before Phase 22 have no quality-gate fingerprint and are **not** treated as stale (nothing to compare); they get one the next time they are scanned. The re-scan sweep runs every 10 minutes | Low | - |
 | P22-10 | **Up to 10 free Pinhole workspaces per studio account** (the Phase 8 creation limit) is a way to multiply free limits; no abuse control beyond that | Med | D19 |
 | P22-11 | **Abandoned uploads hold Frames until they expire** (upload sessions in flight count); a failed browser upload frees its place when the session expires, not at once | Low | - |
 | P22-12 | The administrator console has no second approver (re-authentication and one-time codes were added in 22.2); admins are granted from the server command line only | Low | 23 |
-| P22-13 | Billing and account mail is delivered only when an SMTP provider is configured (**D10**); until then the portal says so and the in-app bell is the only notice. One reminder per period, no dunning series | Med | D10 |
+| P22-13 | Billing and account mail is delivered only when a mail provider is configured (**D10**); until then the portal says so and the in-app bell is the only notice (22.4 added the reminders during grace) | Med | D10 |
 | P22-14 | An administrator override replaces the whole limit (add-ons are not added on top); the console labels it "Set limits". The monthly revenue figure in the admin overview is an estimate from catalogue prices, not accounting | Low | - |
 | P22-15 | The approval queue covers collaborator and organizer uploads only (photographers and admins publish directly); rejecting needs no confirmation (it goes to Trash and can be restored, into the queue). Pending photos still count as Frames | Low | - |
 
@@ -304,7 +304,7 @@ Added in 22.1:
 | P222-1 | "Remove my face" covers only photos matched by the guest's own selfie search in that visit (at most 200); other photos still need the People tab | Med | with D2 |
 | P222-2 | The confirmation mails (address change, privacy request) need a mail server; without one the address cannot be changed and guests are shown the studio's contact instead | Med | keys step |
 | P222-3 | An administrator without one-time codes is refused by the whole console outside development: the first one must be set up under My sign-in | Low | 23 (go-live list) |
-| P222-4 | A workspace deletion does not cancel a gateway subscription (none exists yet) | Med | 22.4 |
+| P222-4 | **Closed in 22.4**: a workspace deletion stops its automatic payment | closed | - |
 
 ## C-14. Closed in 22.1
 
@@ -411,3 +411,14 @@ Added in 22.1:
 | P223-5 | Quiet hours use one time zone for the whole platform | Low | - |
 | P223-6 | Staff push covers one browser per sign-up; there is no list of a person's browsers to remove one remotely | Low | 22.7 |
 | P223-7 | Replies such as STOP by SMS or WhatsApp are not read; opting out is by the link (the WhatsApp template must include it) | Med | keys step |
+
+## B19. New in 22.4 (known limits)
+
+| # | Item | Severity | When |
+|---|---|---|---|
+| P224-1 | Razorpay has never been called: order, subscription, refund and webhook shapes follow its documentation; the webhook header names (`X-Razorpay-Signature`, `x-razorpay-event-id`) and the subscription signature order were not confirmed from the pages read | High for commercial | keys step |
+| P224-2 | An automatic payment keeps the amount agreed when it was set up: add-ons bought later, or a price or GST change, do not alter it; turn it off and on to take them in | Med | D19 |
+| P224-3 | Resuming a plan after "do not renew" does not bring automatic payment back; it must be turned on again | Low | - |
+| P224-4 | Above Rs 15,000 every automatic charge needs the bank's approval and UPI autopay is refused | Low | - |
+| P224-5 | Client payments are INR only and always for the whole balance; no part payment online | Low | - |
+| P224-6 | Phase 23's security headers must allow `checkout.razorpay.com` | Med | 23 |

@@ -4,8 +4,8 @@ import type { SendChannel } from '../../api/messaging'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { crmApi } from '../../api/crm'
-import type { CrmDoc } from '../../api/crm'
-import { Alert, Badge, Button, Card, CheckField, ConfirmDialog, PageHeader, PageSpinner, PromptDialog, TextAreaField, TextField, useToast } from '../../components/ui'
+import type { CrmDoc, Payment } from '../../api/crm'
+import { Alert, Badge, Button, Card, CheckField, ConfirmDialog, Dialog, PageHeader, PageSpinner, PromptDialog, TextAreaField, TextField, useToast } from '../../components/ui'
 import { absoluteLink, DocStateBadge, KIND_LABEL, useCrm, useCrmSettings } from '../../features/crm/bits'
 import { DocumentView } from '../../features/crm/DocumentView'
 import type { DocViewModel } from '../../features/crm/DocumentView'
@@ -279,6 +279,47 @@ function Decision({ doc }: { doc: CrmDoc }) {
   )
 }
 
+/** 22.4: send back money a client paid online, through the studio's own payment account. */
+function RefundDialog({ payment, currency, onClose, onDone }: { payment: Payment | null; currency: string; onClose: () => void; onDone: () => void }) {
+  const { org } = useCrm()
+  const toast = useToast()
+  const [amount, setAmount] = useState('')
+  const [reason, setReason] = useState('')
+  const minor = amount.trim() ? parseMajor(amount, currency) : undefined
+  const refund = useMutation({
+    mutationFn: () => crmApi.refundPayment(org, payment!.id, { reason: reason.trim(), ...(minor ? { amount_minor: minor } : {}) }),
+    onSuccess: (r) => {
+      const text = r.state === 'processed' ? 'Money returned.' : r.state === 'failed' ? 'The payment service refused the refund.' : 'Refund asked for. It shows here once confirmed.'
+      toast.show(text, r.state === 'failed' ? 'error' : 'success')
+      setAmount('')
+      setReason('')
+      onDone()
+      onClose()
+    },
+  })
+  return (
+    <Dialog
+      open={!!payment}
+      onClose={onClose}
+      title="Refund the client"
+      size="sm"
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button loading={refund.isPending} disabled={reason.trim().length < 3 || minor === null || minor === 0} onClick={() => refund.mutate()}>Send the refund</Button>
+        </>
+      }
+    >
+      <div className="space-y-3">
+        <p className="text-sm text-muted">The money goes back the way the client paid. This cannot be undone.</p>
+        <TextField label={`Amount (${currency})`} hint="Leave empty for all that is left." inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} error={minor === null ? 'Enter an amount such as 5000 or 5000.50' : null} />
+        <TextField label="Reason" value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} />
+        {refund.error && <Alert>{refund.error.message}</Alert>}
+      </div>
+    </Dialog>
+  )
+}
+
 function Payments({ doc }: { doc: CrmDoc }) {
   const { org, financeManage } = useCrm()
   const currency = doc.currency
@@ -302,11 +343,12 @@ function Payments({ doc }: { doc: CrmDoc }) {
     },
   })
   const del = useMutation({ mutationFn: (pid: string) => crmApi.deletePayment(org, pid), onSuccess: refresh })
+  const [returning, setReturning] = useState<Payment | null>(null)
   const active = doc.state === 'issued'
   return (
     <Card>
       <h2 className="font-display text-lg font-semibold">Payments</h2>
-      <p className="mt-1 text-sm text-muted">Recorded by hand when money reaches you. Nothing here moves money.</p>
+      <p className="mt-1 text-sm text-muted">Payments made online appear by themselves. Others you record by hand, which moves no money.</p>
       {list.data?.length === 0 && <p className="mt-3 text-[15px] text-muted">No payments yet.</p>}
       <ul role="list" className="mt-3 divide-y divide-line">
         {list.data?.map((p) => (
@@ -321,9 +363,14 @@ function Payments({ doc }: { doc: CrmDoc }) {
                 {p.reference ? ` · ${p.reference}` : ''}
               </p>
             </div>
-            {financeManage && active && (
+            {financeManage && active && p.method !== 'online' && (
               <Button size="sm" variant="ghost" onClick={() => del.mutate(p.id)}>
                 Remove entry
+              </Button>
+            )}
+            {financeManage && p.method === 'online' && p.amount_minor > 0 && (
+              <Button size="sm" variant="ghost" onClick={() => setReturning(p)}>
+                Refund
               </Button>
             )}
           </li>
@@ -360,6 +407,7 @@ function Payments({ doc }: { doc: CrmDoc }) {
           </div>
         </form>
       )}
+      <RefundDialog payment={returning} currency={currency} onClose={() => setReturning(null)} onDone={refresh} />
     </Card>
   )
 }

@@ -42,8 +42,9 @@ collaborator or organizer). Without `billing.view` the Subscription page shows a
 ## 3. Lifecycle (`app/billing/lifecycle.py`, worker step every 10 minutes)
 
 `active` -> period end -> `past_due` (grace days, default 7, platform setting) -> `expired` (Pinhole
-limits). Cancel-at-period-end ends the plan at the period end without grace. One reminder is sent per
-period; unpaid orders older than the stale window are voided. Event Pass windows end on their own date.
+limits). Cancel-at-period-end ends the plan at the period end without grace. A reminder is sent before the period ends, and (22.4) two more during grace: half way and on the last
+day. A live automatic payment gets two extra days before the plan counts as unpaid. Unpaid orders older
+than the stale window are voided. Event Pass windows end on their own date.
 The sweep never touches photos.
 
 ## 4. Gateway (`app/billing/gateway.py`)
@@ -52,13 +53,42 @@ The sweep never touches photos.
 |---|---|
 | `none` (default) | Checkout answers `503 payments_not_configured`; the portal says so. |
 | `fake` | Development and tests only; **refused when the environment is production**. Checkout kind `simulated`; the portal shows "SIMULATED - no money moves" and the invoice says so. |
-| `razorpay` | Active only when all three keys are set. HMAC-SHA256 over the raw body, constant-time compare on `X-Razorpay-Signature`. **Never called in tests; live: NOT RUN, owner authorisation required.** |
+| `razorpay` | Active only when all three keys are set. HMAC-SHA256 over the raw body, constant-time compare on `X-Razorpay-Signature`. The portal opens Razorpay's own payment window (22.4). **Never called; live: NOT RUN, waits for the owner's test keys.** |
 
 Checkout: `POST /api/workspaces/{org}/billing/checkout` -> `{invoice, checkout: {kind, order_ref, key_id?}}`.
 An order is an **unnumbered `open` invoice**; it is numbered only when paid. Webhook:
 `POST /api/billing/webhook/{provider}` (public; signature first; idempotent through `payment_event
 (provider, event_id)`; wrong amount = not applied; unknown event = 200 ignored). Only ids and amounts are
 stored. **No card data is ever stored or seen**: checkout is gateway-hosted.
+
+### 4.1 Automatic payment (22.4, `app/billing/autopay.py`)
+
+* A mandate (`gateway_subscription`) is made for one plan, period and amount. It can be asked for at
+  checkout, or turned on later for a running paid period (first charge on the day the period ends).
+* States: `created` -> `active` -> `retrying` -> `halted`; `cancel_pending` -> `cancelled`; `completed`.
+  Stopping is recorded first and sent to the gateway after; the worker repeats it until the gateway answers.
+* A charge is applied once (by payment id), only for the agreed amount. A charge that arrives after the
+  mandate was stopped is kept as money received, changes no plan, and tells the workspace owner.
+* One way of paying at a time: a new mandate, a one-off plan purchase, "do not renew", an administrator's
+  plan change or suspension, and workspace deletion all stop the older mandate.
+* Above Rs 15,000 the bank asks for approval each time and UPI autopay is refused; the portal says so.
+
+### 4.2 Refunds (22.4, `app/billing/refunds.py`)
+
+Full or partial, through the gateway the money came by. The row is committed before the call, with its id
+as the idempotency key, so a lost answer is repeated safely and never paid twice. A platform refund that
+the gateway confirms makes a (part) credit note; a failed one makes none; refunds made in the gateway's
+dashboard are picked up from the webhook. A refund never changes the plan by itself.
+
+### 4.3 A studio's own account (22.4, `app/billing/studio.py`)
+
+Each studio may connect its own Razorpay. Key secret and webhook secret are encrypted with
+`AFM_ENCRYPTION_KEY` and never returned. Only an owner may change them, with the password typed again.
+An issued INR invoice with a balance gets "Pay now" on `/d/<secret>`; the money goes to the studio, the
+platform never holds it. A payment counts only with the gateway's signature and, from the browser, after
+the gateway says it was captured; it is written once as a CRM payment with method `online`, which cannot
+be deleted, only refunded. Money that arrives for a voided or already paid invoice is still recorded and
+the studio is told.
 
 ## 5. Invoices (`app/billing/invoices.py`)
 
@@ -101,6 +131,15 @@ Platform administration (`/api/admin`, **404 for anyone without the flag**):
 * Catalogue, settings & webhooks: `GET /plans`, `PUT /plans/{key}`, `GET|PUT /settings`,
   `GET /webhooks` (accepts optional `?paginated=true&provider=&state=&q=&offset=&limit=` returning `{total, items}`).
 **Every mutation needs a `reason` (3+ characters), is audited as `admin.*`, is rate limited, and workspace-scoped actions are shown to the workspace owner in Activity as "Platform support".**
+
+Added in 22.4: `POST /checkout` takes `autopay` (subscriptions); `POST /checkout/confirm`
+`{invoice_id?, subscription_ref?, payment_ref, signature}` -> `{state: paid|waiting|authorised, invoice?}`;
+`POST /autopay/on`, `POST /autopay/off`, `POST /autopay/simulate` (fake only). The overview carries
+`autopay` and `autopay_ask_above_paise`. Admin: `POST /invoices/{id}/refund` `{amount_paise?, reason}`;
+`credit-note` takes `amount_paise` too; invoice detail carries `credited_paise`, `refundable_paise`,
+`refunds`. Studio: `GET|PUT /crm/gateway`, `POST /crm/gateway/remove`, `POST /crm/payments/{id}/refund`
+under `/api/workspaces/{org}`; public `POST /api/doc/{token}/pay`, `.../pay/confirm`, `.../pay/simulate`
+(fake only) and the webhook `POST /api/billing/studio/{hook_id}`.
 
 Account mail (`/api/auth`): `POST /verify-email/send`, `POST /verify-email`, `POST /forgot-password`
 (same answer for every address), `POST /reset-password` (204; signs out everywhere).
@@ -154,11 +193,9 @@ SMTP provider is configured (D10); until then the portal says so.
 
 ## 9. Not built (also in `MASTER_PENDING_ITEMS.md`)
 
-Live Razorpay or any real payment; recurring mandates (UPI autopay / cards on file) - each period is
-paid by hand; refunds through a gateway (a credit note is the record; money is returned outside the
-system); gating of the feature ladder by plan (only Frames, live events and seats are enforced);
-Original Vault, Keepsake Extension, Sponsor Strip, own-domain and Darkroom ordering; online payment of
-a studio's client invoices (P19-4: needs each studio's own gateway account); server-made invoice PDFs;
-certified GST invoicing; dunning beyond one reminder; hiding galleries when an Event Pass ends (the pass stops
+Live Razorpay or any real payment (waits for the owner's test keys); gating of the feature ladder by plan
+(22.5); Original Vault, Keepsake Extension, Sponsor Strip, own-domain and Darkroom ordering (22.5);
+server-made invoice PDFs;
+certified GST invoicing; hiding galleries when an Event Pass ends (the pass stops
 shielding its event, so the event's photos count against the plan again; if the plan is full, new uploads
 are refused, and nothing is hidden or deleted).

@@ -49,6 +49,7 @@ from app.api import (
     people,
     proofing,
     removal_requests,
+    studio_payments,
     uploads,
     workspace_safety,
     workspaces,
@@ -148,6 +149,8 @@ app.include_router(crm_ops.events_router)
 app.include_router(crm_docs.router)
 app.include_router(crm_reports.router)
 app.include_router(crm_public.router)
+app.include_router(studio_payments.router)
+app.include_router(studio_payments.public_router)
 app.include_router(portfolio_api.router)
 app.include_router(portfolio_api.public_router)
 app.include_router(device_api.router)

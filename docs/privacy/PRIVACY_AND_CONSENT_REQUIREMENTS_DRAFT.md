@@ -100,3 +100,7 @@ consent-gated search and selfie non-retention.
 * **Consent per channel.** SMS and WhatsApp plan notices need a confirmed number and a separate tick each. A client can stop a studio's messages from a link: in every e-mail, in the SMS when there is no e-mail for them, and as a value the WhatsApp template can show. A reply such as STOP is not read.
 * **Suppression list.** Addresses that bounce, block or unsubscribe are kept so they are not written to again.
 * **Third party.** With Brevo configured, addresses, numbers and message texts pass through Brevo. Name it in the privacy notice before real use.
+
+## Payments (22.4)
+
+Card and bank details are typed into the payment gateway's own window and never reach this platform. Stored: gateway ids, amounts, states and dates. A studio's gateway secrets are encrypted and are removed with its workspace; invoices, refunds and mandate records are kept as money records. The gateway is a processor the privacy notice must name (lawyer, D3).

@@ -308,7 +308,7 @@ def apply_purchase(db: Session, inv: BillingInvoice, now: datetime) -> None:
         sub.period_start, sub.period_end, sub.grace_until = start, end, None
         sub.cancel_at_period_end, sub.complimentary = False, False
         sub.extra_frames, sub.extra_seats = int(p.get("extra_frames", 0)), int(p.get("extra_seats", 0))
-        sub.provider, sub.updated_at = inv.provider, now
+        sub.provider, sub.updated_at, sub.dunning_step = inv.provider, now, 0
     elif kind == "addon":
         sub = db.get(Subscription, inv.org_id)
         if sub is not None:
@@ -340,6 +340,7 @@ def mark_paid(
     payment_details: dict | None = None,
     collected_by: uuid.UUID | None = None,
     now: datetime | None = None,
+    apply: bool = True,
 ) -> bool:
     """Number the invoice, freeze it, and do what it paid for. Returns False when it was already
     paid (a replayed webhook) or can no longer be paid (voided)."""
@@ -354,7 +355,8 @@ def mark_paid(
     inv.payment_details = dict(payment_details or {})
     inv.collected_by = collected_by
     db.flush()
-    apply_purchase(db, inv, now)
+    if apply:  # False: money that should not have been taken is recorded, and gives nothing
+        apply_purchase(db, inv, now)
     return True
 
 
@@ -367,27 +369,65 @@ def void_order(db: Session, inv: BillingInvoice, reason: str) -> bool:
     return True
 
 
+def credited_paise(db: Session, inv: BillingInvoice) -> int:
+    return int(
+        db.scalar(
+            select(func.coalesce(func.sum(BillingInvoice.total_paise), 0)).where(
+                BillingInvoice.credit_note_of == inv.id
+            )
+        )
+        or 0
+    )
+
+
+def _split(db: Session, inv: BillingInvoice, amount: int) -> dict:
+    """How much of each part of `inv` a credit of `amount` takes back. The last credit takes exactly
+    what is left, so the credit notes of an invoice always add up to it."""
+    parts = ("subtotal_paise", "cgst_paise", "sgst_paise", "igst_paise")
+    done = db.execute(
+        select(*[func.coalesce(func.sum(getattr(BillingInvoice, k)), 0) for k in parts]).where(
+            BillingInvoice.credit_note_of == inv.id
+        )
+    ).one()
+    left = {k: getattr(inv, k) - int(v) for k, v in zip(parts, done, strict=True)}
+    if amount >= sum(left.values()):
+        return {**left, "total_paise": sum(left.values())}
+    out = {k: min(left[k], (amount * getattr(inv, k) + inv.total_paise // 2) // inv.total_paise) for k in parts[1:]}
+    out["subtotal_paise"] = amount - sum(out.values())
+    return {**out, "total_paise": amount}
+
+
 def credit_note(
-    db: Session, inv: BillingInvoice, reason: str, admin_id: uuid.UUID
+    db: Session, inv: BillingInvoice, reason: str, admin_id: uuid.UUID | None, *, amount_paise: int | None = None
 ) -> BillingInvoice | None:
-    """A full credit note for a paid invoice. It is a financial record only: it does not by itself
-    end a plan or return money (refunds are made outside the platform in this version)."""
+    """A credit note for a paid invoice: all of what is left, or `amount_paise` of it (GST included).
+    It is a financial record only: it does not by itself end a plan or move money."""
     if inv.state != "paid" or inv.series != "INV" or inv.voided_at is not None:
+        return None
+    left = inv.total_paise - credited_paise(db, inv)
+    amount = left if amount_paise is None else amount_paise
+    if amount <= 0 or amount > left:
         return None
     now = datetime.now(UTC)
     fy = fy_of(now)
     seq, number = _next_number(db, "CN", fy)
+    figures = _split(db, inv, amount)
+    full = amount == inv.total_paise
+    lines = inv.lines if full else [
+        {"description": f"Part refund of invoice {inv.number}", "quantity": 1,
+         "unit_paise": figures["subtotal_paise"], "amount_paise": figures["subtotal_paise"]}
+    ]
     cn = BillingInvoice(
         id=uuid.uuid4(), org_id=inv.org_id, series="CN", fy=fy, seq=seq, number=number,
-        kind="credit_note", state="paid", lines=inv.lines, subtotal_paise=inv.subtotal_paise,
-        cgst_paise=inv.cgst_paise, sgst_paise=inv.sgst_paise, igst_paise=inv.igst_paise,
-        total_paise=inv.total_paise, customer=inv.customer, supplier=inv.supplier,
+        kind="credit_note", state="paid", lines=lines, customer=inv.customer, supplier=inv.supplier,
         credit_note_of=inv.id, paid_at=now, paid_method="credit_note",
         payment_channel=inv.payment_channel, collected_by=admin_id, reason=reason,
-        created_by=admin_id,
+        created_by=admin_id, **figures,
     )
-    inv.voided_at = now
     db.add(cn)
+    db.flush()
+    if amount == left:
+        inv.voided_at = now  # nothing of it is left
     db.flush()
     return cn
 

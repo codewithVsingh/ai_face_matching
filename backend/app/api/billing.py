@@ -5,7 +5,7 @@ Staff side `/api/workspaces/{org}/billing` needs `billing.view` (read) or `billi
 the owner, or a member the owner granted it to; event-scoped roles can never hold either. Nothing here
 ever deletes or hides a photo. The portal never sees a card number: checkout is the gateway's.
 Online payment is only as real as the configured gateway: `none` answers 503, `fake` is a SIMULATION
-for development, `razorpay` has never been called (live NOT RUN)."""
+for development, `razorpay` is not verified until test keys are used."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from sqlalchemy import func, select
 
 from app import permissions
 from app.audit import audit
-from app.billing import catalog, entitlements, gateway, invoices, service
+from app.billing import autopay, catalog, entitlements, gateway, invoices, service
 from app.config import get_settings
 from app.deps import CurrentUser, DbSession, load_membership
 from app.models import (
@@ -27,6 +27,7 @@ from app.models import (
     BillingProfile,
     Event,
     EventPass,
+    GatewaySubscription,
     Organization,
     Subscription,
 )
@@ -56,7 +57,7 @@ def _gateway_state() -> dict:
     return {
         "provider": name,
         "available": gw is not None,
-        # the portal labels it: none = off, fake = simulated, razorpay = live checkout not integrated
+        # the portal labels it: none = off, fake = simulated, razorpay = the gateway's own window
         "mode": "off" if gw is None else ("simulated" if name == "fake" else "live"),
     }
 
@@ -124,6 +125,8 @@ def overview(org_id: uuid.UUID, user: CurrentUser, db: DbSession) -> dict:
         },
         "gst_percent": get_settings().gst_rate_percent,
         "gateway": _gateway_state(),
+        "autopay": autopay.describe(db, org_id, db.get(Subscription, org_id)),
+        "autopay_ask_above_paise": autopay.ASK_EVERY_TIME_PAISE,
         "billing_profile_complete": bool(bp and bp.legal_name),
         "supplier_certified": bool(ps.supplier_name and ps.supplier_gstin and ps.supplier_address),
         "can_manage": permissions.has_perm(m.role, m.permissions, MANAGE),
@@ -202,6 +205,7 @@ class CheckoutIn(BaseModel):
     addon: Literal["frames", "seats"] | None = None
     qty: int = Field(default=1, ge=1, le=60)
     sku: str | None = Field(default=None, max_length=20)
+    autopay: bool = False  # for a plan: charge it again automatically at the end of each period
 
 
 def _bad(code: str, message: str, status_code: int = status.HTTP_422_UNPROCESSABLE_CONTENT):
@@ -248,7 +252,12 @@ def checkout(org_id: uuid.UUID, body: CheckoutIn, user: CurrentUser, db: DbSessi
         }
         raise _bad(str(exc), messages.get(str(exc), "That purchase is not available.")) from None
     try:
-        checkout_info = service.start_checkout(db, gw, inv)
+        if body.autopay and body.kind == "subscription":
+            mandate, checkout_info = autopay.start(db, gw, inv, created_by=user.id)
+            inv.provider, inv.provider_order_ref = gw.name, mandate.ref
+            checkout_info["invoice_id"] = str(inv.id)
+        else:
+            checkout_info = service.start_checkout(db, gw, inv)
     except gateway.GatewayError as exc:
         db.rollback()
         raise HTTPException(exc.status, {"code": exc.code, "message": exc.message}) from None
@@ -256,6 +265,153 @@ def checkout(org_id: uuid.UUID, body: CheckoutIn, user: CurrentUser, db: DbSessi
           object_id=inv.id, kind=inv.kind, total_paise=inv.total_paise)
     db.commit()
     return {"invoice": invoices.invoice_out(inv), "checkout": checkout_info}
+
+
+class ConfirmIn(BaseModel):
+    """What the payment window handed back to the browser."""
+
+    model_config = ConfigDict(extra="forbid")
+    invoice_id: uuid.UUID | None = None  # absent when only a mandate was authorised (no charge yet)
+    subscription_ref: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_]{4,64}$")
+    payment_ref: str = Field(pattern=r"^[A-Za-z0-9_]{4,64}$")
+    signature: str = Field(min_length=16, max_length=200)
+
+
+@router.post("/checkout/confirm")
+def confirm_checkout(org_id: uuid.UUID, body: ConfirmIn, user: CurrentUser, db: DbSession) -> dict:
+    """Check the window's answer at once, so the page need not wait for the webhook. The signature is
+    checked against OUR order or mandate id, and the gateway is asked whether the money was taken."""
+    load_membership(db, user, org_id, perm=MANAGE)
+    enforce(db, "billing.edit", f"user:{user.id}")
+    inv = db.get(BillingInvoice, body.invoice_id) if body.invoice_id else None
+    if body.invoice_id and (inv is None or inv.org_id != org_id or not inv.provider_order_ref):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found")
+    ref = inv.provider_order_ref if inv else body.subscription_ref
+    mandate = db.scalar(
+        select(GatewaySubscription).where(GatewaySubscription.org_id == org_id, GatewaySubscription.ref == ref)
+    )
+    if inv is None and mandate is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found")
+    provider = mandate.provider if mandate else inv.provider
+    gw = gateway.get_gateway(provider) if provider == gateway.provider_name() else None
+    if gw is None:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, NOT_CONFIGURED)
+    signed = gw.verify_checkout(
+        payment_ref=body.payment_ref, signature=body.signature,
+        **({"subscription_ref": ref} if mandate else {"order_ref": ref}),
+    )
+    if not signed:
+        raise _bad("bad_signature", "That payment could not be checked.", status.HTTP_400_BAD_REQUEST)
+    if inv is None:  # the mandate is authorised; the first charge comes later
+        if mandate.state == "created":
+            mandate.state, mandate.updated_at = "active", datetime.now(UTC)
+            autopay.stop(db, org_id, keep_ref=mandate.ref)
+            autopay.flush_cancels(db, org_id)
+        db.commit()
+        return {"state": "authorised"}
+    state = "waiting"
+    try:
+        info = gw.fetch_payment(body.payment_ref)
+    except gateway.GatewayError:
+        info = None
+    ours = info is not None and info.status == "captured" and info.amount_paise == inv.total_paise
+    if ours and (mandate is not None or info.order_ref == inv.provider_order_ref):
+        locked = db.scalar(select(BillingInvoice).where(BillingInvoice.id == inv.id).with_for_update())
+        used = db.scalar(
+            select(BillingInvoice.id).where(
+                BillingInvoice.provider == gw.name, BillingInvoice.provider_payment_ref == body.payment_ref
+            )
+        )
+        if used is None:
+            if mandate is not None:
+                mandate.state, mandate.updated_at = "active", datetime.now(UTC)
+            service.settle(db, locked, payment_ref=body.payment_ref)
+        state = "paid"
+        autopay.flush_cancels(db, org_id)
+    db.commit()
+    db.refresh(inv)
+    return {"state": state, "invoice": invoices.invoice_out(inv)}
+
+
+class AutopayIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+@router.post("/autopay/on", status_code=status.HTTP_201_CREATED)
+def autopay_on(org_id: uuid.UUID, user: CurrentUser, db: DbSession) -> dict:
+    """Automatic payment for the plan already running: nothing is charged now, the first charge is on
+    the day the period ends."""
+    load_membership(db, user, org_id, perm=MANAGE)
+    enforce(db, "billing.edit", f"user:{user.id}")
+    org = _org(db, org_id)
+    sub = db.get(Subscription, org_id)
+    gw = gateway.get_gateway()
+    if gw is None:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, NOT_CONFIGURED)
+    now = datetime.now(UTC)
+    if (
+        sub is None or sub.state != "active" or sub.complimentary or not sub.cycle
+        or sub.period_end is None or sub.period_end <= now or org.suspended_at is not None
+    ):
+        raise _bad("no_paid_plan", "Automatic payment can be set up for a paid plan that is running.",
+                   status.HTTP_409_CONFLICT)
+    if autopay.is_live(db, org_id):
+        raise _bad("already_on", "Automatic payment is already on.", status.HTTP_409_CONFLICT)
+    try:
+        inv = invoices.subscription_order(
+            db, org, sub.plan_key, sub.cycle, extra_frames=sub.extra_frames, extra_seats=sub.extra_seats,
+            created_by=user.id,
+        )
+    except ValueError:
+        raise _bad("plan_not_for_sale", "That plan is not available to buy online.") from None
+    try:
+        _mandate, info = autopay.start(db, gw, inv, created_by=user.id, start_at=sub.period_end)
+    except gateway.GatewayError as exc:
+        db.rollback()
+        raise HTTPException(exc.status, {"code": exc.code, "message": exc.message}) from None
+    db.delete(inv)  # it was only needed to work out the figures; each charge gets its own invoice
+    sub.cancel_at_period_end = False
+    audit(db, "billing.autopay_started", org_id=org_id, actor=user.id, object_type="subscription",
+          object_id=org_id, amount_paise=info["amount_paise"])
+    db.commit()
+    return {"checkout": info, "first_charge_at": sub.period_end}
+
+
+@router.post("/autopay/off")
+def autopay_off(org_id: uuid.UUID, user: CurrentUser, db: DbSession) -> dict:
+    load_membership(db, user, org_id, perm=MANAGE)
+    enforce(db, "billing.edit", f"user:{user.id}")
+    if autopay.stop(db, org_id):
+        audit(db, "billing.autopay_stopped", org_id=org_id, actor=user.id, object_type="subscription",
+              object_id=org_id)
+    autopay.flush_cancels(db, org_id)
+    db.commit()
+    return autopay.describe(db, org_id, db.get(Subscription, org_id))
+
+
+class MandateSimIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    event: Literal["authenticated", "charged", "pending", "halted", "cancelled"]
+    subscription_ref: str | None = Field(default=None, max_length=64)
+
+
+@router.post("/autopay/simulate")
+def autopay_simulate(org_id: uuid.UUID, body: MandateSimIn, user: CurrentUser, db: DbSession) -> dict:
+    """The simulated gateway reporting on a mandate (development only), down the real webhook path."""
+    load_membership(db, user, org_id, perm=MANAGE)
+    gw = gateway.get_gateway()
+    if gw is None or gw.name != "fake":
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found")
+    q = select(GatewaySubscription).where(GatewaySubscription.org_id == org_id)
+    if body.subscription_ref:
+        q = q.where(GatewaySubscription.ref == body.subscription_ref)
+    mandate = db.scalars(q.order_by(GatewaySubscription.created_at.desc())).first()
+    if mandate is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found")
+    raw, sig = gw.simulate_body(  # type: ignore[attr-defined]
+        f"subscription.{body.event}", None, mandate.amounts["total"], subscription_ref=mandate.ref
+    )
+    return {"result": service.process_webhook(db, gw, raw, {}, sig)}
 
 
 class SimulateIn(BaseModel):
@@ -280,8 +436,15 @@ def simulate_payment(
     inv = db.get(BillingInvoice, invoice_id)
     if inv is None or inv.org_id != org_id or inv.provider != "fake" or not inv.provider_order_ref:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found")
-    outcome = "payment.failed" if body.outcome == "failed" else "payment.captured"
-    raw, sig = gw.simulate_body(outcome, inv.provider_order_ref, inv.total_paise)  # type: ignore[attr-defined]
+    mandate = db.scalar(
+        select(GatewaySubscription).where(GatewaySubscription.ref == inv.provider_order_ref)
+    )
+    if mandate is not None:  # a plan with automatic payment reports as a mandate charge
+        outcome = "subscription.halted" if body.outcome == "failed" else "subscription.charged"
+        raw, sig = gw.simulate_body(outcome, None, inv.total_paise, subscription_ref=mandate.ref)  # type: ignore[attr-defined]
+    else:
+        outcome = "payment.failed" if body.outcome == "failed" else "payment.captured"
+        raw, sig = gw.simulate_body(outcome, inv.provider_order_ref, inv.total_paise)  # type: ignore[attr-defined]
     result = service.process_webhook(db, gw, raw, {}, sig)
     db.refresh(inv)
     return {"result": result, "invoice": invoices.invoice_out(inv)}
@@ -307,6 +470,9 @@ def _set_cancel(org_id: uuid.UUID, flag: bool, user, db) -> dict:
     if sub is None or sub.period_end is None or sub.state != "active":
         raise _bad("nothing_to_cancel", "There is no paid plan running to cancel.", status.HTTP_409_CONFLICT)
     sub.cancel_at_period_end, sub.updated_at = flag, datetime.now(UTC)
+    if flag:  # no further charges; keeping the plan again does not bring the mandate back
+        autopay.stop(db, org_id)
+        autopay.flush_cancels(db, org_id)
     audit(db, "billing.cancel_requested" if flag else "billing.cancel_withdrawn", org_id=org_id,
           actor=user.id, object_type="subscription", object_id=org_id)
     db.commit()

@@ -232,6 +232,30 @@ describe('the Subscription page', () => {
     await waitFor(() => expect(screen.getByTestId('current-plan')).toHaveTextContent('Lens'))
   })
 
+  it('shows automatic payment, lets it be turned off, and asks for it at checkout only when ticked', async () => {
+    const user = userEvent.setup()
+    let on = true
+    const autopay = () => ({ state: on ? 'active' : 'off', amount_paise: on ? 35282 : null, cycle: on ? 'monthly' : null, plan_key: on ? 'lens' : null, next_charge_at: on ? '2027-01-17T00:00:00Z' : null, simulated: true })
+    const { calls } = mockFetch({
+      ...shell(owner),
+      'GET /api/workspaces/o1/billing': () => ({ body: overview({ autopay: autopay() as never }, { plan_key: 'lens', plan_name: 'Lens', cycle: 'monthly', period_end: '2027-01-17T00:00:00Z' }) }),
+      'GET /api/workspaces/o1/billing/invoices': { body: [] },
+      'GET /api/workspaces/o1/billing/profile': { body: {} },
+      'POST /api/workspaces/o1/billing/autopay/off': () => ((on = false), { body: autopay() }),
+      'POST /api/workspaces/o1/billing/checkout': { status: 201, body: { invoice: invoice({ state: 'open', number: null, paid_at: null }), checkout: { kind: 'simulated', subscription_ref: 'sim_sub_1' } } },
+    })
+    renderApp(<AppRoutes />, '/app/subscription')
+    expect(await screen.findByText(/On: ₹352\.82 including GST/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Turn off automatic payment' }))
+    expect(await screen.findByRole('button', { name: 'Turn on automatic payment' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /Choose Prime/ }))
+    const dlg = await screen.findByRole('dialog')
+    await user.click(within(dlg).getByRole('checkbox', { name: /^Pay automatically from now on/ }))
+    await user.click(within(dlg).getByRole('button', { name: 'Continue' }))
+    await within(dlg).findByText(/SIMULATED: no money moves/)
+    expect(JSON.parse(String(calls.find((c) => c.key.endsWith('/checkout'))!.body)).autopay).toBe(true)
+  })
+
   it('says online payment is off, and offers no way to buy, when no payment service is set up', async () => {
     mockFetch({ ...shell(owner), 'GET /api/workspaces/o1/billing': { body: overview({ gateway: { provider: 'none', available: false, mode: 'off' } }) }, 'GET /api/workspaces/o1/billing/invoices': { body: [] }, 'GET /api/workspaces/o1/billing/profile': { body: {} } })
     renderApp(<AppRoutes />, '/app/subscription')

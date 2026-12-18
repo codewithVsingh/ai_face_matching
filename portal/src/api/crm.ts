@@ -326,6 +326,10 @@ export const crmApi = {
   invoicePayments: (o: string, id: string) => api<Payment[]>(`${b(o)}/docs/${id}/payments`),
   recordPayment: (o: string, id: string, j: PaymentInput) => api<Payment>(`${b(o)}/docs/${id}/payments`, { method: 'POST', json: j }),
   deletePayment: (o: string, id: string) => api(`${b(o)}/payments/${id}`, { method: 'DELETE' }),
+  refundPayment: (o: string, id: string, j: { reason: string; amount_minor?: number }) => api<{ state: 'pending' | 'processed' | 'failed'; amount_minor: number }>(`${b(o)}/payments/${id}/refund`, { method: 'POST', json: j }),
+  gateway: (o: string) => api<StudioGatewayInfo>(`${b(o)}/gateway`),
+  saveGateway: (o: string, j: StudioGatewayInput) => api<StudioGatewayInfo>(`${b(o)}/gateway`, { method: 'PUT', json: j }),
+  removeGateway: (o: string, current_password: string) => api<StudioGatewayInfo>(`${b(o)}/gateway/remove`, { method: 'POST', json: { current_password } }),
   expenses: (o: string) => api<Expense[]>(`${b(o)}/expenses`),
   addExpense: (o: string, j: ExpenseInput) => api<Expense>(`${b(o)}/expenses`, { method: 'POST', json: j }),
   deleteExpense: (o: string, id: string) => api(`${b(o)}/expenses/${id}`, { method: 'DELETE' }),
@@ -368,8 +372,26 @@ export type PublicDoc = {
   paid_minor: number | null
   balance_minor: number | null
   payment_instructions: string | null
+  /** 22.4: present when the studio's payment account can take what is still owed */
+  online_pay?: { simulated: boolean } | null
 }
+export type StudioCheckout = { kind: 'simulated' | 'razorpay'; order_ref: string; key_id?: string; amount_paise: number }
+export type StudioGatewayInfo = {
+  configured: boolean
+  provider: 'razorpay' | 'fake' | null
+  key_id: string | null
+  enabled: boolean
+  usable: boolean
+  webhook_url: string | null
+  events: string[]
+  can_edit: boolean
+  simulation_allowed: boolean
+}
+export type StudioGatewayInput = { provider: 'razorpay' | 'fake'; key_id: string; key_secret?: string; webhook_secret?: string; enabled: boolean; current_password: string }
 export const publicCrmApi = {
+  pay: (token: string) => api<StudioCheckout>(`/api/doc/${token}/pay`, { method: 'POST' }),
+  payConfirm: (token: string, j: { order_ref: string; payment_ref: string; signature: string }) => api<{ state: string }>(`/api/doc/${token}/pay/confirm`, { method: 'POST', json: j }),
+  paySimulate: (token: string, orderRef: string, outcome: 'paid' | 'failed') => api<{ result: string }>(`/api/doc/${token}/pay/simulate`, { method: 'POST', json: { order_ref: orderRef, outcome } }),
   enquiryPage: (token: string) => api<EnquiryPage>(`/api/enquire/${token}`),
   sendEnquiry: (token: string, j: EnquiryBody) => api<{ ok: boolean }>(`/api/enquire/${token}`, { method: 'POST', json: j }),
   enquiryLogo: (token: string) => `/api/enquire/${token}/logo`,

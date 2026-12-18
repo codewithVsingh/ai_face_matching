@@ -90,6 +90,8 @@ DEFAULT_LIMITS: dict[str, tuple[int, int]] = {
     "enquiry.submit": (5, 3600),  # sending an enquiry, per client IP
     "enquiry.link": (60, 3600),  # ... and per enquiry link, so one link cannot be flooded
     "enquiry.address": (3, 86400),  # ... and per e-mail address
+    "doc.pay": (30, 3600),  # starting or finishing an online payment, per client IP
+    "billing.keys": (10, 3600),  # changing a studio's payment keys (tries at the password)
     "doc.view": (240, 60),  # a client opening a document, per client IP
     "doc.decide": (20, 3600),  # accept / decline / agree, per client IP
     "doc.logo": (120, 60),  # the studio logo on a client page, per client IP

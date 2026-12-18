@@ -75,13 +75,13 @@ export function DocumentView({ doc, children }: { doc: DocViewModel; children?: 
 
       {priced && doc.lines.length > 0 && (
         <div className="mt-4 overflow-x-auto">
-          <table className="w-full min-w-[480px] text-left text-[15px]">
+          <table className="w-full text-left text-[15px] sm:min-w-[480px]">
             <thead className="border-b border-line text-sm text-muted">
               <tr>
                 <th className="py-2 pr-3 font-medium">Description</th>
-                <th className="py-2 pr-3 text-right font-medium">Qty</th>
-                <th className="py-2 pr-3 text-right font-medium">Price</th>
-                {hasTax && <th className="py-2 pr-3 text-right font-medium">Tax</th>}
+                <th className="hidden sm:table-cell print:table-cell py-2 pr-3 text-right font-medium">Qty</th>
+                <th className="hidden sm:table-cell print:table-cell py-2 pr-3 text-right font-medium">Price</th>
+                {hasTax && <th className="hidden sm:table-cell print:table-cell py-2 pr-3 text-right font-medium">Tax</th>}
                 <th className="py-2 text-right font-medium">Amount</th>
               </tr>
             </thead>
@@ -90,11 +90,16 @@ export function DocumentView({ doc, children }: { doc: DocViewModel; children?: 
                 <tr key={i}>
                   <td className="py-2.5 pr-3">
                     {l.description}
+                    {/* a phone has no room for the other columns */}
+                    <span className="block text-sm text-muted sm:hidden print:hidden">
+                      {qtyText(l.qty_x100)} × {m(l.unit_minor)}
+                      {hasTax ? `, tax ${l.tax_bp / 100}%` : ''}
+                    </span>
                     {l.discount_bp > 0 && <span className="block text-sm text-muted">{l.discount_bp / 100}% discount</span>}
                   </td>
-                  <td className="py-2.5 pr-3 text-right tabular-nums">{qtyText(l.qty_x100)}</td>
-                  <td className="py-2.5 pr-3 text-right tabular-nums">{m(l.unit_minor)}</td>
-                  {hasTax && <td className="py-2.5 pr-3 text-right tabular-nums">{l.tax_bp / 100}%</td>}
+                  <td className="hidden sm:table-cell print:table-cell py-2.5 pr-3 text-right tabular-nums">{qtyText(l.qty_x100)}</td>
+                  <td className="hidden sm:table-cell print:table-cell py-2.5 pr-3 text-right tabular-nums">{m(l.unit_minor)}</td>
+                  {hasTax && <td className="hidden sm:table-cell print:table-cell py-2.5 pr-3 text-right tabular-nums">{l.tax_bp / 100}%</td>}
                   <td className="py-2.5 text-right tabular-nums">{m(l.net_minor)}</td>
                 </tr>
               ))}

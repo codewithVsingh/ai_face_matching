@@ -4,6 +4,7 @@ import { crmApi } from '../../api/crm'
 import type { CrmSettings as Settings, EnquirySettings } from '../../api/crm'
 import { Alert, Button, Card, CheckField, ConfirmDialog, PageHeader, PageSpinner, TextAreaField, TextField, useToast } from '../../components/ui'
 import { absoluteLink, useCrm } from '../../features/crm/bits'
+import { OnlinePayments } from '../../features/crm/OnlinePayments'
 import { bpToPercent, percentToBp } from '../../features/crm/money'
 
 const selectClass = 'select-control h-11 w-full rounded-lg border border-line-strong bg-surface py-2 pl-3 pr-9 text-[15px]'
@@ -183,6 +184,7 @@ export default function CrmSettings() {
       {enquiry.error && <Alert>{enquiry.error.message}</Alert>}
       {enquiry.data && <EnquiryForm e={enquiry.data} />}
       {settings.data && <Business initial={settings.data} />}
+      <OnlinePayments />
     </div>
   )
 }

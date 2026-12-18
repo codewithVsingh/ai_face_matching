@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { adminApi } from '../../api/billing'
-import { Alert, Badge, Button, Card, ErrorState, PageSpinner, StatusDot, useToast } from '../../components/ui'
+import { Alert, Badge, Button, Card, ErrorState, PageSpinner, StatusDot, TextField, useToast } from '../../components/ui'
 import { invoiceStateText, paymentMethodSummary } from '../../features/billing/billingModel'
 import { formatDate } from '../../lib/format'
 import { rupees } from '../../lib/plan'
@@ -15,7 +15,8 @@ export default function AdminInvoiceDetail() {
   const toast = useToast()
   const q = useQuery({ queryKey: ['admin', 'invoice', invoiceId], queryFn: () => adminApi.invoice(invoiceId) })
   const [settleOpen, setSettleOpen] = useState(false)
-  const [dialogKind, setDialogKind] = useState<'void' | 'credit' | null>(null)
+  const [dialogKind, setDialogKind] = useState<'void' | 'credit' | 'refund' | null>(null)
+  const [amount, setAmount] = useState('')
 
   const voidMut = useMutation({
     mutationFn: (reason: string) => adminApi.voidInvoice(invoiceId, reason),
@@ -26,8 +27,21 @@ export default function AdminInvoiceDetail() {
     },
   })
 
+  const paise = amount.trim() ? Math.round(Number(amount) * 100) : undefined
+  const badAmount = paise !== undefined && !(paise > 0)
+
+  const refundMut = useMutation({
+    mutationFn: (reason: string) => adminApi.refundInvoice(invoiceId, reason, paise),
+    onSuccess: (r) => {
+      const done = r.state === 'processed' ? 'Money returned and a credit note issued.' : r.state === 'failed' ? 'The payment service refused the refund.' : 'Refund asked for. The credit note is made when it is confirmed.'
+      toast.show(done, r.state === 'failed' ? 'error' : 'success')
+      setDialogKind(null)
+      void qc.invalidateQueries({ queryKey: ['admin'] })
+    },
+  })
+
   const creditMut = useMutation({
-    mutationFn: (reason: string) => adminApi.creditNote(invoiceId, reason),
+    mutationFn: (reason: string) => adminApi.creditNote(invoiceId, reason, paise),
     onSuccess: (cn) => {
       toast.show(`Credit note ${cn.number ?? ''} issued.`, 'success')
       setDialogKind(null)
@@ -67,13 +81,25 @@ export default function AdminInvoiceDetail() {
             </>
           )}
           {i.state === 'paid' && i.series === 'INV' && (
-            <Button size="sm" variant="secondary" onClick={() => setDialogKind('credit')}>Issue credit note</Button>
+            <>
+              {(i.refundable_paise ?? 0) > 0 && (
+                <Button size="sm" variant="secondary" onClick={() => { setAmount(''); setDialogKind('refund') }}>Refund money</Button>
+              )}
+              <Button size="sm" variant="secondary" onClick={() => { setAmount(''); setDialogKind('credit') }}>Issue credit note</Button>
+            </>
           )}
           <Button size="sm" variant="secondary" onClick={() => window.print()}>Print or save as PDF</Button>
         </div>
       </div>
 
       {i.review_note && <Alert tone="warn" className="mb-4 print:hidden">{i.review_note}</Alert>}
+
+      {(i.refunds?.length ?? 0) + (i.credited_paise ?? 0) > 0 && (
+        <p className="mb-3 text-sm text-muted print:hidden" data-testid="returned">
+          {(i.credited_paise ?? 0) > 0 && `Credit notes so far: ${rupees(i.credited_paise!)}. `}
+          {i.refunds?.map((r) => `Refund of ${rupees(r.amount_paise)}: ${r.state}.`).join(' ')}
+        </p>
+      )}
 
       <article className="crm-print-area rounded-2xl border border-line bg-surface p-8" aria-label={credit ? 'Credit note' : 'Invoice'}>
         <header className="flex flex-wrap items-start justify-between gap-4">
@@ -235,16 +261,29 @@ export default function AdminInvoiceDetail() {
 
       <ReasonDialog
         open={dialogKind !== null}
-        title={dialogKind === 'void' ? 'Void unpaid order' : 'Issue credit note'}
-        confirm={dialogKind === 'void' ? 'Void order' : 'Issue credit note'}
-        busy={voidMut.isPending || creditMut.isPending}
-        error={voidMut.error?.message ?? creditMut.error?.message}
+        title={dialogKind === 'void' ? 'Void unpaid order' : dialogKind === 'refund' ? 'Refund money' : 'Issue credit note'}
+        confirm={dialogKind === 'void' ? 'Void order' : dialogKind === 'refund' ? 'Refund' : 'Issue credit note'}
+        busy={voidMut.isPending || creditMut.isPending || refundMut.isPending}
+        error={badAmount ? 'Enter the amount in rupees, or leave it empty.' : (voidMut.error?.message ?? creditMut.error?.message ?? refundMut.error?.message)}
         onClose={() => setDialogKind(null)}
         onSubmit={(r) => {
           if (dialogKind === 'void') voidMut.mutate(r)
+          else if (badAmount) return
           else if (dialogKind === 'credit') creditMut.mutate(r)
+          else if (dialogKind === 'refund') refundMut.mutate(r)
         }}
-      />
+      >
+        {(dialogKind === 'credit' || dialogKind === 'refund') && (
+          <>
+            <p className="mb-3 text-sm text-muted">
+              {dialogKind === 'refund'
+                ? `The money goes back the way it was paid, and a credit note follows. Up to ${rupees(i.refundable_paise ?? 0)} can be returned. A refund does not change the plan.`
+                : 'For money returned outside this platform. It does not send any money.'}
+            </p>
+            <TextField label="Amount in rupees, GST included" hint="Leave empty for all that is left." inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+          </>
+        )}
+      </ReasonDialog>
     </div>
   )
 }

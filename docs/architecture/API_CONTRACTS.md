@@ -560,3 +560,11 @@ Channels: `email`, `sms`, `whatsapp`, `push`. A channel that is not set up is re
 **Platform:** plans carry `message_allowance` (SMS + WhatsApp a calendar month; `null` = no limit). `python -m app.cli messaging vapid` prints a new push key; `messaging unsuppress --channel --address` lifts a suppression.
 
 `401 otp_required` carries `by_phone`: whether a mobile number can be used on this server.
+
+## Phase 22.4 - payments (migration `0027`)
+
+See `BILLING_CONTRACT.md` sections 4 and 6 for the rules.
+
+* Platform: `POST /api/workspaces/{org}/billing/checkout` (+`autopay`), `.../checkout/confirm`, `.../autopay/on|off|simulate`; `POST /api/admin/invoices/{id}/refund`, `.../credit-note` (+`amount_paise`).
+* Studio (`/api/workspaces/{org}/crm`): `GET /gateway` (`finance.view`) -> `{configured, provider, key_id, enabled, usable, webhook_url, events, can_edit, simulation_allowed}`; `PUT /gateway` `{provider, key_id, key_secret?, webhook_secret?, enabled, current_password}` and `POST /gateway/remove` `{current_password}` (owner only); `POST /payments/{id}/refund` `{amount_minor?, reason}` -> `{state, amount_minor}` (`finance.manage`). `DELETE /payments/{id}` answers `409` for method `online`.
+* Public: `GET /api/doc/{token}` carries `online_pay` (`{simulated}` or `null`); `POST /api/doc/{token}/pay` -> `{kind, order_ref, key_id?, amount_paise}`; `.../pay/confirm` `{order_ref, payment_ref, signature}` -> `{state}` (`400 bad_signature`); `.../pay/simulate` (dev/test practice service only); `POST /api/billing/studio/{hook_id}` (signed webhook).

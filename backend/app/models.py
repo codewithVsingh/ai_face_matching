@@ -1916,7 +1916,7 @@ APPOINTMENT_KINDS = ("meeting", "consultation", "shoot", "other")
 DOC_KINDS = ("quote", "contract", "invoice")
 DOC_STATES = ("draft", "issued", "void")
 DOC_DECISIONS = ("accepted", "declined", "agreed")
-PAYMENT_METHODS = ("cash", "bank", "upi", "card", "cheque", "other")
+PAYMENT_METHODS = ("cash", "bank", "upi", "card", "cheque", "other", "online")  # online = a gateway
 EXPENSE_CATEGORIES = (
     "travel", "equipment", "accommodation", "food", "software", "marketing", "printing", "fees", "other",
 )
@@ -2337,11 +2337,14 @@ class Payment(Base):
     received_on: Mapped[date] = mapped_column(sa.Date)
     reference: Mapped[str | None] = mapped_column(sa.Text)
     note: Mapped[str | None] = mapped_column(sa.Text)
+    # set only for money that went through the studio's payment gateway (payment or refund id)
+    gateway_ref: Mapped[str | None] = mapped_column(sa.Text)
     recorded_by: Mapped[uuid.UUID | None] = mapped_column(
         sa.ForeignKey("app_user.id", ondelete="SET NULL")
     )
     created_at: Mapped[datetime] = created()
     __table_args__ = (
+        UniqueConstraint("org_id", "gateway_ref", name="uq_payment_org_id_gateway_ref"),
         ForeignKeyConstraint(
             ["invoice_id", "org_id"], ["crm_doc.id", "crm_doc.org_id"]
         ),
@@ -2542,6 +2545,10 @@ OFFLINE_PAYMENT_CHANNELS = ("bank", "upi", "cash", "cheque", "card", "other")
 PAYMENT_CHANNELS = ("gateway", *OFFLINE_PAYMENT_CHANNELS)
 PASS_KINDS = ("single", "plus")
 PAYMENT_EVENT_STATES = ("received", "applied", "ignored", "failed")
+AUTOPAY_STATES = ("created", "active", "retrying", "halted", "cancel_pending", "cancelled", "completed")
+REFUND_STATES = ("pending", "processed", "failed")
+REFUND_SCOPES = ("platform", "studio")
+STUDIO_ORDER_STATES = ("created", "paid", "failed")
 
 
 class Plan(Base):
@@ -2597,6 +2604,7 @@ class Subscription(Base):
     extra_seats: Mapped[int] = mapped_column(sa.Integer, server_default=text("0"))
     complimentary: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("false"))
     renewal_reminded_for: Mapped[date | None] = mapped_column(sa.Date)  # the period end already reminded about
+    dunning_step: Mapped[int] = mapped_column(sa.Integer, server_default=text("0"))  # reminders sent while past due
     provider: Mapped[str | None] = mapped_column(sa.Text)
     provider_ref: Mapped[str | None] = mapped_column(sa.Text)
     created_at: Mapped[datetime] = created()
@@ -2751,6 +2759,114 @@ class BillingInvoice(Base):
         Index("ix_billing_invoice_provider_order_ref", "provider", "provider_order_ref"),
         Index("ix_billing_invoice_state_created_at", "state", "created_at"),
         Index("ix_billing_invoice_payment_channel", "payment_channel"),
+    )
+
+
+class GatewaySubscription(Base):
+    """Automatic payment for a workspace's plan: the mandate held by the payment gateway. The amounts
+    are fixed when it is set up, so every charge gets an invoice for exactly what was agreed."""
+
+    __tablename__ = "gateway_subscription"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("organization.id", ondelete="CASCADE"))
+    provider: Mapped[str] = mapped_column(sa.Text)
+    ref: Mapped[str] = mapped_column(sa.Text)  # the gateway's subscription id
+    purchase: Mapped[dict] = mapped_column(JSONB)  # plan, cycle, extras
+    lines: Mapped[list] = mapped_column(JSONB)
+    amounts: Mapped[dict] = mapped_column(JSONB)  # subtotal, cgst, sgst, igst, total (paise)
+    state: Mapped[str] = mapped_column(sa.Text, server_default="created")
+    created_by: Mapped[uuid.UUID | None] = mapped_column(sa.ForeignKey("app_user.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = created()
+    updated_at: Mapped[datetime] = created()
+    __table_args__ = (
+        CheckConstraint(_in("state", AUTOPAY_STATES), name="state_valid"),
+        UniqueConstraint("provider", "ref", name="uq_gateway_subscription_provider_ref"),
+        Index("ix_gateway_subscription_org_id", "org_id"),
+    )
+
+
+class GatewayPlan(Base):
+    """A price the gateway was told about, so it is created there only once. No personal data."""
+
+    __tablename__ = "gateway_plan"
+    id: Mapped[uuid.UUID] = pk()
+    provider: Mapped[str] = mapped_column(sa.Text)
+    period: Mapped[str] = mapped_column(sa.Text)
+    every: Mapped[int] = mapped_column(sa.Integer)
+    amount_paise: Mapped[int] = mapped_column(sa.BigInteger)
+    ref: Mapped[str] = mapped_column(sa.Text)
+    created_at: Mapped[datetime] = created()
+    __table_args__ = (
+        UniqueConstraint("provider", "period", "every", "amount_paise", name="uq_gateway_plan_price"),
+    )
+
+
+class GatewayRefund(Base):
+    """Money returned through a gateway: of a platform invoice, or of a studio client's payment."""
+
+    __tablename__ = "gateway_refund"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("organization.id", ondelete="CASCADE"))
+    scope: Mapped[str] = mapped_column(sa.Text)
+    provider: Mapped[str] = mapped_column(sa.Text)
+    payment_ref: Mapped[str] = mapped_column(sa.Text)
+    ref: Mapped[str | None] = mapped_column(sa.Text)  # the gateway's refund id, once known
+    amount_paise: Mapped[int] = mapped_column(sa.BigInteger)
+    state: Mapped[str] = mapped_column(sa.Text, server_default="pending")
+    reason: Mapped[str | None] = mapped_column(sa.Text)
+    invoice_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid)  # billing_invoice or crm_doc, by scope
+    credit_note_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(sa.ForeignKey("app_user.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = created()
+    updated_at: Mapped[datetime] = created()
+    __table_args__ = (
+        CheckConstraint(_in("state", REFUND_STATES), name="state_valid"),
+        CheckConstraint(_in("scope", REFUND_SCOPES), name="scope_valid"),
+        CheckConstraint("amount_paise > 0", name="amount_positive"),
+        UniqueConstraint("org_id", "ref", name="uq_gateway_refund_org_id_ref"),
+        Index("ix_gateway_refund_payment_ref", "payment_ref"),
+    )
+
+
+class StudioGateway(Base):
+    """A studio's OWN payment account, for its clients' invoices. Secrets are stored encrypted
+    (AFM_ENCRYPTION_KEY) and never sent back to any browser."""
+
+    __tablename__ = "studio_gateway"
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("organization.id", ondelete="CASCADE"), primary_key=True
+    )
+    provider: Mapped[str] = mapped_column(sa.Text)
+    key_id: Mapped[str] = mapped_column(sa.Text)
+    key_secret_enc: Mapped[str] = mapped_column(sa.Text)
+    webhook_secret_enc: Mapped[str] = mapped_column(sa.Text)
+    hook_id: Mapped[str] = mapped_column(sa.Text)  # the random part of this studio's webhook address
+    enabled: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("true"))
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(sa.ForeignKey("app_user.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = created()
+    updated_at: Mapped[datetime] = created()
+    __table_args__ = (UniqueConstraint("hook_id", name="uq_studio_gateway_hook_id"),)
+
+
+class StudioOrder(Base):
+    """A client's online payment attempt for a studio invoice."""
+
+    __tablename__ = "studio_order"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("organization.id", ondelete="CASCADE"))
+    invoice_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    provider: Mapped[str] = mapped_column(sa.Text)
+    order_ref: Mapped[str] = mapped_column(sa.Text)
+    amount_minor: Mapped[int] = mapped_column(sa.BigInteger)
+    state: Mapped[str] = mapped_column(sa.Text, server_default="created")
+    payment_ref: Mapped[str | None] = mapped_column(sa.Text)
+    created_at: Mapped[datetime] = created()
+    updated_at: Mapped[datetime] = created()
+    __table_args__ = (
+        CheckConstraint(_in("state", STUDIO_ORDER_STATES), name="state_valid"),
+        CheckConstraint("amount_minor > 0", name="amount_positive"),
+        UniqueConstraint("org_id", "order_ref", name="uq_studio_order_org_id_order_ref"),
+        Index("ix_studio_order_invoice_id", "invoice_id"),
     )
 
 
