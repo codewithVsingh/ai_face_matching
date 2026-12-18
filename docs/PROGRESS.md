@@ -1,5 +1,7 @@
 # Progress: what has been built
 
+> **Current status (2026-12-19):** this file is a history of Phases 0 to 7 and is no longer kept up to date. Phases 0 to 23 are built and pushed (Phase 23 is ready to deploy but **not deployed**). For where things stand now read `docs/SESSION_HANDOFF.md`, the status table in `docs/roadmap/MASTER_IMPLEMENTATION_ROADMAP.md`, the backlog `docs/roadmap/MASTER_PENDING_ITEMS.md` and the per-phase reports in `docs/phases/`.
+
 Status on 2026-12-14: **Phases 0-5 are done** and verified. Phases 6-7 and the open decisions are
 still to do (see the last section). *Update 2026-12-15: Phase 6 and the follow-up Phase 6.5 are accepted, committed and pushed, and `afm` is migrated to 0004; see "Phase 6.5" below and `docs/phases/PHASE_06_5_FINAL_CHECKPOINT.md`.*
 

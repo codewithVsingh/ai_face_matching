@@ -8,30 +8,30 @@ Standing owner decisions that shape every phase: product first, website last (th
 existing codebase rather than rebuild; no push/merge/deploy without explicit approval; no live provider calls without a named, authorized test setup;
 privacy by design (selfie never stored, embeddings event-local); deployment is a separate approval from local integration.
 
-## Status at 2026-12-15
+## Status (updated 2026-12-19; the table below was first written on 2026-12-15)
 
 | Phase | Implementation | Priority | Status |
 |---|---|---|---|
 | 0-5 | Existing implementation (face engine, backend core, guest access, portal, full-feature layer) | Completed, subject to audit | **Audited in Phase 6.1** (`docs/phases/PHASE_06_BASELINE_AUDIT.md`): baseline backend 316 + 33 face tests, portal 102 tests passed before any Phase 6 change. One defect found (see below). |
-| 6 | Cloud storage, ingestion and processing | Critical | **Implemented locally; awaiting owner review.** Local engineering PASS WITH CONDITIONS; IDrive e2 and B2 **NOT RUN - OWNER AUTHORIZATION REQUIRED**; cloud compatibility **NOT VERIFIED**. Not committed. |
+| 6 | Cloud storage, ingestion and processing | Critical | **Done**, committed and pushed (`61a0b59`). Live cloud runs so far use the Backblaze B2 test bucket only; production storage is not set up (P22A-5). |
 | 6.5 | Local closure, stabilization and readiness audit (an owner-requested stop between 6 and 7; adds no roadmap phase) | - | **Accepted by the owner (2026-12-15) with conditions; final local checkpoint done.** Committed and pushed (`17a66a9`..`61a0b59`); dev database `afm` migrated 0003 -> 0004 and the local API/worker restarted; cloud NOT VERIFIED; production NOT READY. See `docs/phases/PHASE_06_5_FINAL_CHECKPOINT.md`. **Phase 7 must carry D8 (backup/deletion reconciliation) as a mandatory privacy requirement.** |
-| 7 | Security foundation and backend hardening | Critical | **Implemented locally; awaiting owner review. Not committed.** Local security engineering PASS WITH CONDITIONS (see `docs/phases/PHASE_07_COMPLETION_REPORT.md`); D8 backup/deletion reconciliation implemented and drilled locally; migration 0005 prepared, **not applied to `afm`**; cloud security NOT VERIFIED; production NOT READY. |
-| 8 | Portal architecture, accounts and onboarding | Critical | Not started |
-| 9 | Photographer dashboard and event management | Critical | Not started |
-| 10 | Smart Photo Drive | Critical | Not started (consumes Phase 6 uploads, trash and derivatives) |
-| 11 | Guest portal, access and consent | Critical | Not started |
-| 12 | AI photo delivery integration | Critical | Not started |
-| 13 | QR Studio and event sharing | High | Not started |
-| 14 | Guest accounts, notifications and live delivery | High | Not started |
-| 15 | Premium galleries and event customization | High | Not started |
-| 16 | Client proofing and album selection | High | Not started |
-| 17 | Digital invitations and RSVP | High | Not started |
-| 18 | Event analytics and corporate solutions | High | Not started |
-| 19 | Studio Workspace and CRM | High | Not started |
-| 20 | Desktop uploader and local AI culling | Advanced | Not started (out of Phase 6 scope: no desktop app, no watched-folder sync) |
-| 21 | Photographer portfolio builder | Advanced | Not started |
-| 22 | Subscription, billing and platform administration | Critical | Not started (Phase 6 only adds per-workspace quota fields and usage numbers; no payments) |
-| 23 | Complete platform integration and production readiness | Mandatory | Not started; final deployment certification lives here |
+| 7 | Security foundation and backend hardening | Critical | **Done**, committed and pushed (`51ee93f`); later hardened in Phases 22 and 23. |
+| 8 | Portal architecture, accounts and onboarding | Critical | **Done**, committed and pushed (report `PHASE_08_COMPLETION_REPORT.md`). |
+| 9 | Photographer dashboard and event management | Critical | **Done**, committed and pushed (`cf2e9a9`). |
+| 10 | Smart Photo Drive | Critical | **Done**, committed and pushed (`2628f7c`). |
+| 11 | Guest portal, access and consent | Critical | **Done**, committed and pushed (`5c6285a`). |
+| 12 | AI photo delivery integration | Critical | **Done**, committed and pushed (`cedff21`); threshold 0.40 chosen after the labelled run (`39b7a3e`). |
+| 13 | QR Studio and event sharing | High | **Done**, committed and pushed (`30442bb`); printed-poster scan (D6) still needs a real phone. |
+| 14 | Guest accounts, notifications and live delivery | High | **Done**, committed and pushed (`e970bd3`). |
+| 15 | Premium galleries and event customization | High | **Done**, committed and pushed (`7ac6ce1`). |
+| 16 | Client proofing and album selection | High | **Done**, committed and pushed (`8f52f28`); Lightroom list (D13) unverified. |
+| 17 | Digital invitations and RSVP | High | **Done**, committed and pushed (`bd4f566`). |
+| 18 | Event analytics and corporate solutions | High | **Done**, committed and pushed (`1407a4e`). |
+| 19 | Studio Workspace and CRM | High | **Done**, committed and pushed (`e67ae7c`). |
+| 20 | Desktop uploader and local AI culling | Advanced | **Done**, committed and pushed (`059a32f`); the Windows installer was compiled and tried on 2026-12-18 (`desktop/winbuild/README.md`). |
+| 21 | Photographer portfolio builder | Advanced | **Done**, committed and pushed (`9263ef3`). |
+| 22 | Subscription, billing and platform administration | Critical | **Done**, committed and pushed (`2eeda23`), plus the deferred-work programme **22.1 to 22.7** (accounts and privacy, messaging, payments, plan features, desktop program, backlog sweep), pushed to GitHub on 2026-12-19 (`55b199b`). Payments, e-mail, SMS and WhatsApp run against simulated providers until the keys step. |
+| 23 | Complete platform integration and production readiness | Mandatory | **Built and pushed, NOT deployed** (`22b35fa`, report `docs/phases/PHASE_23_COMPLETION_REPORT.md`, checklist `docs/runbooks/PHASE_23_GO_LIVE_CHECKLIST.md`). Full regression passed. Not verified: a real server, real certificates and DNS, CI on a runner, real off-site backup, penetration test. Final deployment certification waits for the owner's server, domain and production storage. |
 | 24 | Public marketing website | Last | Frozen. `website/` was verified unchanged throughout Phase 6. |
 
 ## Phase 6 scope and result
