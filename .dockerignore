@@ -1,0 +1,25 @@
+# The build context is the repository root; keep it small and keep secrets and private data out of images.
+**/.git
+**/node_modules
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+**/*.egg-info
+.env
+.env.*
+!.env.example
+data
+storage
+register
+register_spool
+models/*.onnx
+local-archive
+website
+desktop
+docs
+scripts
+portal/dist
+.playwright-mcp
+**/*.dump
+**/*.pem

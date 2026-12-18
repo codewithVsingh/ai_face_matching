@@ -422,6 +422,25 @@ def _cmd_queue(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_ops(args: argparse.Namespace) -> int:
+    import logging
+
+    from app import opscheck
+    from app.db import SessionLocal
+
+    if args.action == "watch":
+        logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+        return opscheck.watch(every_seconds=args.every, once=args.once)
+    try:
+        with SessionLocal() as db:
+            rep = opscheck.report(opscheck.run(db))
+    except Exception as exc:  # noqa: BLE001
+        print(f"error: the check could not run ({type(exc).__name__})", file=sys.stderr)
+        return 2
+    _json(rep)
+    return 1 if rep["state"] == "fail" else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="afm", description=__doc__.split("\n\n")[0])
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -541,6 +560,12 @@ def main(argv: list[str] | None = None) -> int:
     q = sub.add_parser("queue", help="processing queue statistics")
     q.add_argument("action", choices=["stats"])
     q.set_defaults(fn=_cmd_queue)
+
+    o = sub.add_parser("ops", help="health check (check) and alerting loop (watch)")
+    o.add_argument("action", choices=["check", "watch"])
+    o.add_argument("--every", type=int, default=300, help="watch: seconds between checks")
+    o.add_argument("--once", action="store_true", help="watch: run once and exit")
+    o.set_defaults(fn=_cmd_ops)
 
     args = p.parse_args(argv)
     try:

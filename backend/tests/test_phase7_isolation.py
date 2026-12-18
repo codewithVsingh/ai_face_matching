@@ -59,6 +59,13 @@ PUBLIC_STAFF = {
     # purpose: the derived report token / the signed mail token in the request is the credential, and a
     # forged, replaced or expired one changes nothing and says nothing.
     ("GET", "/api/report/{token}"),
+    # 22.7: unlocking a report or a client document with its link password, the document as a PDF, and the
+    # studio calendar feed. Each is gated by its private token (and the password where one is set); a wrong or
+    # unknown token answers 404 and says nothing
+    ("POST", "/api/report/{token}/unlock"),
+    ("POST", "/api/doc/{token}/unlock"),
+    ("GET", "/api/doc/{token}/pdf"),
+    ("GET", "/api/studio-feed/{token}.ics"),
     ("POST", "/api/lead/mail/confirm"),
     ("POST", "/api/lead/mail/withdraw"),
     ("POST", "/api/lead/mail/one-click"),

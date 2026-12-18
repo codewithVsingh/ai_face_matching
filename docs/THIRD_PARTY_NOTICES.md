@@ -121,3 +121,17 @@ No code was copied from any of them. `pillow-heif` is still not used (GPL wheel)
 
 No code was copied from any of them. Pillow 13 has no complex-text shaping (no `raqm`), which is why `uharfbuzz` is used.
 
+
+## Phase 23 production readiness (2026-12-18): audit and new components
+
+| What | Licence | Use and conditions |
+|---|---|---|
+| **psycopg** and **psycopg-binary** 3.x (backend runtime, already used since Phase 1) | **LGPL-3.0** | the only LGPL package in the backend's runtime dependencies. Used **unmodified**, as an installed dependency (replaceable by `pip install`), never copied into the code. Ship the licence text with the images. Not previously listed here |
+| `caddy:2-alpine` image (web server) | Apache-2.0 | the web container; not modified |
+| `pgvector/pgvector:pg17` image | PostgreSQL licence (pgvector) | database and backup containers |
+| `clamav/clamav` image | GPL-2.0 | a **separate container** we talk to over the network (INSTREAM); no ClamAV code is linked or copied |
+| `python:3.12-slim`, `node` images, `tini`, `boto3` (backup image) | PSF / MIT / Apache-2.0 | base images and the off-site upload tool |
+| axe-core 4.14 (developer tool, run in a browser during the accessibility pass; not shipped) | MPL-2.0 | scratch tool only |
+
+Audit results on 2026-12-18: `pnpm audit --prod` (portal) found no known vulnerabilities; `pip-audit` (backend) found no known vulnerabilities. Portal production
+dependencies: MIT (35), ISC (8), OFL-1.1 (6, fonts). Backend: MIT, BSD, Apache-2.0, MPL, PSF and the single LGPL-3.0 package above. Repeat both audits on the day of a real release.

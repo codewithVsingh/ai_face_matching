@@ -240,7 +240,7 @@ export function PhoneField({
         )}
       >
         <Menu
-          label="Country code"
+          label={`Country code ${country.dial}`}
           disabled={disabled}
           className="h-full shrink-0"
           triggerClassName="inline-flex h-full items-center gap-1.5 rounded-l-lg border-r border-line px-2.5 text-sm font-medium text-ink hover:bg-paper disabled:cursor-not-allowed"

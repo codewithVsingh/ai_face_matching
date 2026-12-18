@@ -8,7 +8,9 @@ import { cn } from '../../lib/format'
 import { switchWorkspace, useActiveWorkspace } from '../../lib/workspace'
 import { Alert, Badge, Button, Dialog, Icon, Menu, SelectField, TextField } from '../ui'
 
-export function WorkspaceMark({ m, className }: { m: Pick<Membership, 'org_name' | 'logo_url'>; className?: string }) {
+export function WorkspaceMark({ m, className, art }: { m: Pick<Membership, 'org_name' | 'logo_url'>; className?: string; art?: boolean }) {
+  // `art`: the initials are drawn by CSS, so they are not part of the visible text of the button around them
+  if (art && !m.logo_url) return <span className={cn('workspace-avatar initials-art', className)} aria-hidden="true" data-initials={initials(m.org_name)} />
   return m.logo_url ? (
     <img src={m.logo_url} alt="" className={cn('workspace-avatar is-logo', className)} />
   ) : (
@@ -129,16 +131,16 @@ export function WorkspaceSwitcher({ memberships, active, collapsed }: { membersh
   return (
     <>
       <Menu
-        label={`Workspace: ${active.org_name}. Switch workspace`}
+        label={`Workspace: ${active.org_name} ${active.role_label ?? 'Workspace'}. Switch workspace`}
         className="workspace-switcher"
         triggerClassName="workspace-switcher-trigger"
         panelClassName="workspace-switcher-panel"
         trigger={
           <>
-            <WorkspaceMark m={active} />
+            <WorkspaceMark m={active} art />
             {!collapsed && (
               <span className="workspace-switcher-text">
-                <strong>{active.org_name}</strong>
+                <strong>{active.org_name}</strong>{' '}
                 <small>{active.role_label ?? 'Workspace'}</small>
               </span>
             )}

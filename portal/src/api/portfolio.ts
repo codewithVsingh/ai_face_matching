@@ -55,7 +55,7 @@ export type PortfolioState = {
   draft_updated_at: string | null
   missing_photos: string[]
   authorization: { version: string; text: string; last_confirmed_at: string | null; last_photo_count: number | null }
-  custom_domain: { name: string; state: 'waiting'; note: string } | null
+  custom_domain: { name: string; state: 'not_set_up' | 'plan' | 'waiting' | 'live'; note: string; target?: string | null } | null
   profile: { name: string; email: string | null; phone: string | null; website: string | null; social: Record<string, string>; has_logo: boolean }
 }
 

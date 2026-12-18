@@ -41,12 +41,12 @@ def template() -> str | None:
     return _cache[raw][1]
 
 
-def _meta(content: PortfolioContent, studio_name: str, studio: dict, slug: str, origin: str, indexable: bool) -> dict:
+def _meta(content: PortfolioContent, studio_name: str, studio: dict, slug: str, origin: str, indexable: bool, path: str | None = None) -> dict:
     c = content
     title = c.seo.title or " | ".join(x for x in (c.headline, studio_name) if x) or studio_name
     first_line = c.bio.split("\n", 1)[0][:160]
     description = c.seo.description or c.tagline or first_line or f"{studio_name}: photography portfolio"
-    canonical = f"{origin}/p/{slug}"
+    canonical = f"{origin}{path}" if path is not None else f"{origin}/p/{slug}"
     image_id = c.seo.image_asset_id or c.hero_asset_id
     image = f"{origin}/api/portfolio/{slug}/photo/{image_id}?size=preview" if image_id else None
     same_as = [u for k, u in (studio.get("social") or {}).items() if k in c.social]
@@ -79,8 +79,8 @@ def _body(content: PortfolioContent, studio_name: str) -> str:
     return "<main>" + "".join(out) + "</main>"
 
 
-def render(html: str, *, content: PortfolioContent, studio_name: str, studio: dict, slug: str, origin: str, indexable: bool) -> str:
-    m = _meta(content, studio_name, studio, slug, origin, indexable)
+def render(html: str, *, content: PortfolioContent, studio_name: str, studio: dict, slug: str, origin: str, indexable: bool, path: str | None = None) -> str:
+    m = _meta(content, studio_name, studio, slug, origin, indexable, path)
     for pat in _HEAD_TAGS:
         html = pat.sub("", html, count=1)
     ld = json.dumps(m["ld"], ensure_ascii=False).replace("<", "\\u003c")  # no `</script>` can end the block early

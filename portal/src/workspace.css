@@ -447,6 +447,11 @@
   font-weight: 650;
   flex: none;
 }
+.profile-avatar.initials-art::before,
+.workspace-avatar.initials-art::before {
+  /* the initials are decoration; drawn here so they are not read as part of the button's visible text (WCAG 2.5.3) */
+  content: attr(data-initials);
+}
 .profile-label strong,
 .profile-label small {
   display: block;
@@ -2051,7 +2056,7 @@
   font-weight: 650;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: #6c7a93;
+  color: #55627a; /* 5.7:1 on the panel (was 4.0:1) */
   padding: 8px 10px 3px;
   margin: 0;
 }

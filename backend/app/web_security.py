@@ -231,7 +231,11 @@ class SecurityMiddleware:
             if is_api:
                 add("cache-control", "no-store")
             docs = scope["path"] in ("/docs", "/redoc", "/openapi.json", "/docs/oauth2-redirect")
-            if not docs:
+            # The portfolio's HTML pages are meant to be shown: the web server wraps them in the app's own
+            # policy. The API's `default-src 'none'` on top of it would stop the page loading (found in the
+            # Phase 23 container run: both policies apply, the stricter one wins).
+            page = scope["path"].startswith("/p/") or scope["path"] == "/_own"
+            if not docs and not page:
                 add("content-security-policy", API_CSP)
             if settings.cookie_secure and settings.hsts_seconds:
                 add("strict-transport-security", f"max-age={settings.hsts_seconds}")
@@ -253,5 +257,7 @@ def validate_runtime_config() -> None:
         problems.append("AFM_REGISTER_KEY must be set (32+ characters) when the register is on")
     if s.public_url.startswith("http://") and "localhost" not in s.public_url:
         problems.append("AFM_PUBLIC_URL must be https outside development")
+    if s.custom_domain_target and len(s.internal_token) < 32:
+        problems.append("AFM_INTERNAL_TOKEN must be set (32+ characters) when AFM_CUSTOM_DOMAIN_TARGET is set")
     if problems:
         raise RuntimeError("Unsafe configuration: " + "; ".join(problems))

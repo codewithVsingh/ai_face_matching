@@ -250,16 +250,17 @@ export function AppLayout() {
         <div className="shell-header-right">
           <NotificationBell />
           <Menu
-            label={`Account menu for ${name}`}
+            // WCAG 2.5.3: the spoken name starts with the words the button shows (the name and the role)
+            label={`${name} ${active?.role_label ?? 'My account'}, account menu`}
             align="end"
             className="account-menu"
             triggerClassName="account-trigger"
             panelClassName="account-popover"
             trigger={
               <>
-                <span className="profile-avatar">{initials(name)}</span>
+                <span className="profile-avatar initials-art" aria-hidden="true" data-initials={initials(name)} />
                 <span className="profile-label">
-                  <strong>{name}</strong>
+                  <strong>{name}</strong>{' '}
                   <small>{active?.role_label ?? 'My account'}</small>
                 </span>
                 <Icon name="chevron" />

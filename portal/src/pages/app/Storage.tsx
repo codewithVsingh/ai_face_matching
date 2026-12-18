@@ -19,6 +19,17 @@ type Segment = {
   color: string
 }
 
+/** Text colour with the better contrast on a hex background (the bright segments need dark text; WCAG 1.4.3). */
+function inkOn(hex: string): string {
+  const n = Number.parseInt(hex.slice(1), 16)
+  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => {
+    const c = v / 255
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+  })
+  const L = 0.2126 * r + 0.7152 * g + 0.0722 * b
+  return 1.05 / (L + 0.05) >= (L + 0.05) / 0.056 ? '#ffffff' : '#0b1220'
+}
+
 const COLORS = {
   original: '#263ee8',
   preview: '#06b6d4',
@@ -117,8 +128,8 @@ function FlushStackedBar({
               <div
                 key={s.key}
                 title={`${s.label}: ${formatBytes(s.bytes)} (${pctText(s.bytes, totalCapacity)})`}
-                style={{ width: `${pct}%`, backgroundColor: s.color }}
-                className="flex h-full min-w-[4px] items-center justify-center border-r border-white/25 text-xs font-semibold tabular-nums text-white transition-all duration-300 last:border-r-0"
+                style={{ width: `${pct}%`, backgroundColor: s.color, color: inkOn(s.color) }}
+                className="flex h-full min-w-[4px] items-center justify-center border-r border-white/25 text-xs font-semibold tabular-nums transition-all duration-300 last:border-r-0"
               >
                 {showLabels && pct >= 6 && <span>{pctText(s.bytes, totalCapacity)}</span>}
               </div>
@@ -130,10 +141,11 @@ function FlushStackedBar({
               style={{
                 width: `${Math.min(100, (remaining / denom) * 100)}%`,
                 backgroundColor: COLORS.remaining,
+                color: inkOn(COLORS.remaining),
                 backgroundImage:
                   'repeating-linear-gradient(-45deg, rgba(255,255,255,0.16) 0 6px, transparent 6px 12px)',
               }}
-              className="flex h-full min-w-[4px] items-center justify-center text-xs font-semibold tabular-nums text-white transition-all duration-300"
+              className="flex h-full min-w-[4px] items-center justify-center text-xs font-semibold tabular-nums transition-all duration-300"
             >
               {showLabels && (remaining / denom) * 100 >= 8 && <span>{pctText(remaining, totalCapacity)}</span>}
             </div>
@@ -298,7 +310,7 @@ export default function Storage() {
 
       <div className="mb-4 flex flex-wrap items-center gap-2" role="toolbar" aria-label="Storage filters">
         <Menu
-          label="Filter by file type"
+          label={`${activeTypeLabel ?? 'Type'}, filter by file type`}
           triggerClassName={pillCls(!!fileType)}
           panelClassName="w-60 p-1.5"
           trigger={
@@ -364,7 +376,7 @@ export default function Storage() {
         </Menu>
 
         <Menu
-          label="Filter by upload date"
+          label={`${activeDateLabel ?? 'Uploaded'}, filter by upload date`}
           triggerClassName={pillCls(!!activeDateLabel)}
           panelClassName="w-64 p-1.5"
           trigger={
@@ -461,7 +473,7 @@ export default function Storage() {
         </Menu>
 
         <Menu
-          label="Filter by event or album"
+          label={`${activeSourceLabel ?? 'Event / Album'}, filter by event or album`}
           triggerClassName={pillCls(!!(eventId || albumId))}
           panelClassName="w-72 p-1.5"
           trigger={

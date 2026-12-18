@@ -493,7 +493,7 @@ function DriveInner({ event }: { event: EventItem }) {
             )}
             {note && <span> · {note}</span>}
           </span>
-          <span className="text-[11px] text-muted/85">JPEG, PNG, WebP · max 100 MB</span>
+          <span className="text-[11px] text-muted">JPEG, PNG, WebP · max 100 MB</span>
         </div>
       )}
       {archived && <p className="mb-3 text-sm text-muted">This event is archived. Restore it in Settings to add photos.</p>}

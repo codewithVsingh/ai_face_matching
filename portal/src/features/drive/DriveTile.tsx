@@ -28,9 +28,9 @@ const statusText: Record<string, string> = {
   failed: 'Processing failed',
 }
 
-export function labelFor(a: Asset, index: number, showFaces: boolean, selected: boolean) {
+export function labelFor(a: Asset, index: number, showFaces: boolean, selected: boolean, sub = '') {
   const faces = showFaces && a.faces_excluded ? ', not used for face matching' : showFaces && a.status === 'ready' && a.faces_indexed !== null ? `, ${faceSummary(a).long}` : ''
-  return `Photo ${index + 1}: ${a.original_filename}${a.favorite ? ', favorite' : ''}${a.hidden ? ', hidden from guests' : ''}${faces}${selected ? ', selected' : ''}`
+  return `Photo ${index + 1}: ${a.original_filename}${sub ? ` ${sub}` : ''}${a.favorite ? ', favorite' : ''}${a.hidden ? ', hidden from guests' : ''}${faces}${selected ? ', selected' : ''}`
 }
 
 function useDrag(p: TileProps) {
@@ -190,6 +190,12 @@ export function DriveRow(p: TileProps) {
   const a = p.asset
   const ready = a.status === 'ready'
   const drag = useDrag(p)
+  const rowSub =
+    a.status !== 'ready'
+      ? a.status === 'failed' || a.status === 'quarantined'
+        ? failureText(a.failure_code)
+        : statusText[a.status]
+      : [a.album_title, a.folder_name].filter(Boolean).join(' / ') || 'Not in an album'
   return (
     <div
       {...drag}
@@ -206,12 +212,12 @@ export function DriveRow(p: TileProps) {
       >
         {p.selected ? '✓' : ''}
       </button>
-      <button type="button" onClick={() => (p.selecting ? p.onToggle(false) : ready ? p.onOpen() : undefined)} aria-label={labelFor(a, p.index, p.showFaces, p.selected)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
+      <button type="button" onClick={() => (p.selecting ? p.onToggle(false) : ready ? p.onOpen() : undefined)} aria-label={labelFor(a, p.index, p.showFaces, p.selected, rowSub)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
         <span className="size-10 shrink-0 overflow-hidden rounded-lg bg-line">{ready && <img src={a.thumb_url} alt="" loading="lazy" decoding="async" draggable={false} className="size-full object-cover" />}</span>
         <span className="min-w-0">
-          <span className="block truncate text-sm font-medium">{a.original_filename}</span>
+          <span className="block truncate text-sm font-medium">{a.original_filename}</span>{' '}
           <span className="block truncate text-xs text-muted">
-            {a.status !== 'ready' ? (a.status === 'failed' || a.status === 'quarantined' ? failureText(a.failure_code) : statusText[a.status]) : [a.album_title, a.folder_name].filter(Boolean).join(' / ') || 'Not in an album'}
+            {rowSub}
           </span>
         </span>
       </button>

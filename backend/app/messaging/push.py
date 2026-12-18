@@ -126,10 +126,21 @@ def vapid_header(endpoint: str) -> str:
     return f"vapid t={token}, k={public_key()}"
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A push service never needs to redirect us, and following one would send our signed request to a host
+    nobody approved (Phase 23 security review)."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+_opener = urllib.request.build_opener(_NoRedirect)
+
+
 def _post(endpoint: str, body: bytes, headers: dict[str, str]) -> None:
     request = urllib.request.Request(endpoint, data=body, headers=headers, method="POST")
     try:
-        with urllib.request.urlopen(request, timeout=15):
+        with _opener.open(request, timeout=15):
             return
     except urllib.error.HTTPError as e:
         if e.code in (404, 410):

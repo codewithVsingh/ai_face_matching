@@ -16,7 +16,7 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | D5 | Is provider multipart enough, or is tus wanted? (Phase 10 kept multipart + classic fallback; no tus, no desktop sync) | Low | 23 |
 | D6 | Selfie camera on a real phone (HTTPS or localhost) **and a printed QR poster scanned by a real phone** (Phase 13) | Med | owner |
 | D7 | Accept the provisional EventLens look, name and photos | Low | 24 |
-| D8-P7 | Backup retention period to state publicly; where the deletion register lives in production (separate/object-lock volume) and who holds its key | High | 23 |
+| D8-P7 | Backup retention period to state publicly; where the deletion register lives in production (separate/object-lock volume) and who holds its key **Phase 23:** backups keep 30 days (`BACKUP_RETENTION_DAYS`, newest 7 always kept) and the register is copied with each backup; **still open: state the period publicly, decide where the register lives in production and who holds `AFM_REGISTER_KEY`.** | High | owner |
 | P7-1 | **ClamAV installed locally 2026-12-15** (docker `afm_clamav`, 127.0.0.1:3310, signatures 28212) and `AFM_MALWARE_SCAN_MODE=required` set in `.env.local`; detection verified with the EICAR test string. Still to do for production: run it as a managed service with signature updates and monitoring, and record the DB version when certifying | Med | 23 |
 | P6-B01/B02/B27 | **Partially closed (B2 live-tested 2026-12-17)**: Backblaze B2 (`photolens`, `us-west-004`) passed 11/11 certification checks (`PHASE_06_CLOUD_PROVIDER_VALIDATION.md`, `cert-b2.json`) and is active locally as `b2`. **This bucket is for testing only; production gets its own separate B2 plan (owner, 2026-12-18).** IDrive e2 still needs live certification and production primary/backup/retention decisions remain for Phase 23 | High | 23 |
 | P6-B26/R1 | Retention: studios can now choose periods (22.2); no default period is set | Med | with D3 |
@@ -50,9 +50,9 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | P7-3 | Presigned staff links cannot be revoked before their 120 s TTL | Low | 23 |
 | P7-4 | Audit gaps: **Phase 14 now audits quarantine and processing failure** (`asset.quarantined`, `asset.processing_failed`). Rate-limit denials and gate closures stay un-audited on purpose (an attacker could flood the audit log); they are logged only | Low | 23 |
 | P7-5 | Quota-style 429s (search limit per link, active ZIP caps) keep their own response shape without `Retry-After` | Low | 11 |
-| P7-6 | Per-IP ceiling is per process; behind a proxy `AFM_TRUST_FORWARDED_FOR` must be right | Med | 23 |
+| P7-6 | Per-IP ceiling is per process; behind a proxy `AFM_TRUST_FORWARDED_FOR` must be right **Phase 23:** the production compose sets `AFM_TRUST_FORWARDED_FOR=true` behind Caddy (the last `X-Forwarded-For` entry is the one Caddy appended) and a startup check refuses unsafe settings; verified in the container run (limits per client address). The per-IP ceiling is still per process (2 API workers share the database-backed limits, the ceiling itself is not shared). | Low | - |
 | P7-7 | Register limits: forgeable with directory + key; a record deleted before the DB applied it is undetectable; archive state is not registered | Med | 23 |
-| P7-8 | No load/abuse-at-scale test; no independent penetration test | High | 23 |
+| P7-8 | No load/abuse-at-scale test; no independent penetration test **Phase 23:** a load test exists (`deploy/loadtest/loadtest.py`, results in `docs/runbooks/PHASE_23_LOAD_TEST.md`; one development PC, about 80 to 100 requests per second saturation) and an internal security review is in the completion report; **no independent penetration test yet (owner: commission one before real customers)**. | High | owner |
 | P7-9 | Children policy and e-mail consent text (the guest privacy-request workflow was built in 22.2) | High | D3 (lawyer) |
 | P6-B03 | **Closed in Phase 20, as scoped (see C-11 and D17).** The server still accepts only JPEG, PNG and WebP and still refuses HEIC/RAW (the message now points to the desktop app). The desktop app prepares them on the photographer's computer: RAW uploads its embedded preview JPEG; HEIC is converted only if a decoder is already installed (`pillow-heif` is still not adopted, GPLv2 wheel, so nothing is bundled). What remains is the licence choice in D17(b) and full-size RAW decode (P20-4) | Med | D17 |
 | P6-B04 | Dropping a *directory* onto the page keeps its hierarchy only where the browser exposes `webkitGetAsEntry`; the picker ("Upload folder") is the supported path and is built. Trash is rich now (Phase 10) | Low | 23 |
@@ -67,7 +67,7 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 
 | ID | Item | Sev | Phase |
 |---|---|---|---|
-| P10-2 | Masonry layout is not virtualised (grid and list are); fine for a few thousand thumbnails, measure before 10,000+. The guest grid/masonry (Phase 11) is not virtualised either: it relies on `content-visibility` and 60-photo pages **22.7:** left as it was on purpose; it is measured in the Phase 23 load test and only changed if that shows a problem. | Low | 23 |
+| P10-2 | Masonry layout is not virtualised (grid and list are); fine for a few thousand thumbnails, measure before 10,000+. The guest grid/masonry (Phase 11) is not virtualised either: it relies on `content-visibility` and 60-photo pages **22.7:** left as it was on purpose; it is measured in the Phase 23 load test and only changed if that shows a problem. **Phase 23, measured (10,001 photos):** grid and list stay smooth (about 650 to 700 DOM nodes, p95 25 to 42 ms); masonry is janky beyond about 2,000 photos loaded; `content-visibility: auto` on tiles roughly halves the cost (p95 133 ms to 83 ms at 2,400 to 3,000 loaded) but masonry is still not virtualised. | Low | later |
 | P10-3 | **Closed in 22.7**: a database unique index on album and folder names (generated lower-case key columns); the migration renames existing duplicates. (Was: Album/folder name uniqueness is enforced by the application (under an advisory lock), not by a database unique index) | closed | - |
 | P10-4 | The trash list and "Trash" count are for the workspace roles that may trash (owner, admin, photographer); collaborators and organisers get 403 and no count | Low | - |
 | P10-5 | **Closed in 22.7**: the worker heartbeat is watched; the platform admin is alerted when it stops and again when it is back (`ops_health.py`). (Was: Worker "alive" means a heartbeat within 45 s; there is one heartbeat table, not per-worker health or alerts) | closed | - |
@@ -151,7 +151,7 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | P16-4 | **Closed in 22.7**: 'Preview as this client': a read-only view of that client's page from the proofing screen. (Was: No "Preview as this client" (the studio sees a client's marks on the Review page, and the gallery itself in Guest preview). A photographer's guest preview cannot change a selection (403)) | closed | - |
 | P16-5 | No album page-spread / layout design, no print sales or payments, no automatic Lightroom collection or catalogue write-back | Low | - |
 | P16-6 | **Closed in 22.3**: the workspace's managers are told when a deadline passes with clients unfinished | - | done |
-| P16-7 | The proofing grid is a fixed grid (not the gallery's masonry / editorial layout), and the filters other than All load every photo in the browser (fine for hundreds of photos, not tuned for thousands) **22.7:** not changed (no evidence yet that it is needed); measured in Phase 23. | Low | - |
+| P16-7 | The proofing grid is a fixed grid (not the gallery's masonry / editorial layout), and the filters other than All load every photo in the browser (fine for hundreds of photos, not tuned for thousands) **22.7:** not changed (no evidence yet that it is needed); measured in Phase 23. **Phase 23:** the 10,001-photo measurement above covers the Drive; the proofing grid itself was not separately measured. | Low | - |
 | P16-8 | **Closed in 22.7**: 'Earlier rounds' lists each submitted round for a client. (Was: Each submitted round is stored as a frozen list (used for the "file name changed since submission" and "no longer available" flags), but there is no page that lists earlier rounds) | closed | - |
 | P16-9 | Checked in a desktop Chromium at 1280 px and a touch-emulated 390 px phone, not on a real phone and not with a screen reader (D6) | Med | owner (D6) |
 
@@ -242,15 +242,15 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 
 | # | Limit | Sev | Phase |
 |---|---|---|---|
-| P21-1 | **The portfolio is a client-rendered React page.** Crawlers and link previews (WhatsApp, Facebook) that do not run script see only the app's generic HTML, which carries a static `noindex`; the page's title, description, share picture, canonical and "listed" choice are written in the browser. The portal says so in the Address tab. Real search visibility needs the production host to serve proper HTML (server rendering or pre-rendering) **22.7 (built; needs Phase 23 to be live):** the server now writes each portfolio page's title, description, share picture, canonical address, listed-or-not choice, structured data and the page text into the HTML it serves at `/p/<address>` (`app/portfolio_shell.py`, setting `AFM_PORTAL_INDEX_PATH`). It reaches crawlers only when the production proxy sends `/p/*` to the server (Caddy, Phase 23); a development copy served by Vite does not. | High | 23 |
-| P21-2 | **A custom domain is only recorded** ("Waiting for DNS"): no DNS record is shown (there is no hosting target), no lookup, no certificate, nothing is served by Host header | Med | 23 |
+| P21-1 | **The portfolio is a client-rendered React page.** Crawlers and link previews (WhatsApp, Facebook) that do not run script see only the app's generic HTML, which carries a static `noindex`; the page's title, description, share picture, canonical and "listed" choice are written in the browser. The portal says so in the Address tab. Real search visibility needs the production host to serve proper HTML (server rendering or pre-rendering) **22.7 (built; needs Phase 23 to be live):** the server now writes each portfolio page's title, description, share picture, canonical address, listed-or-not choice, structured data and the page text into the HTML it serves at `/p/<address>` (`app/portfolio_shell.py`, setting `AFM_PORTAL_INDEX_PATH`). It reaches crawlers only when the production proxy sends `/p/*` to the server (Caddy, Phase 23); a development copy served by Vite does not. **Phase 23 (done in the stack):** Caddy sends `/p/*` to the API and the API image carries the built portal's `index.html` (`AFM_PORTAL_INDEX_PATH`); checked in the container run (HTML with canonical, title and `/p/<slug>` served, rendered without console errors under the production CSP). Link previews were checked as HTML only, not in WhatsApp or Facebook. | High | - |
+| P21-2 | **A custom domain is only recorded** ("Waiting for DNS"): no DNS record is shown (there is no hosting target), no lookup, no certificate, nothing is served by Host header **Phase 23 (built):** the plan feature `own_domain` gates it; the portal shows the DNS record to create (a CNAME to `AFM_CUSTOM_DOMAIN_TARGET`) and the states Not set up, Plan does not include it, Waiting for DNS and Live (60-second DNS check); Caddy requests a certificate only after the API approves the host (`/internal/domain-ok`, token-protected) and serves only the portfolio on it. **Verified in the container stack with a locally trusted certificate and `extra_hosts`; NOT tested with real DNS, a real Let's Encrypt certificate, a CDN in front, or in a browser on the own domain.** | Med | owner |
 | P21-3 | One portfolio per workspace; no portfolio per member; the team section is text-only cards | Low | - |
 | P21-4 | The publish statement and the testimonial permission tick are my draft wording (D18), not legal text; for testimonials the tick is the studio's own assertion and no proof is kept | Med | D18 |
 | P21-5 | **Closed in 22.7**: a caption (also the photo's alt text) per photo, and an optional stamp of the studio name on every photo shown on the page. (Was: Photos are shown as web-size copies with **no watermark** and no per-photo caption or alt text (screen readers hear "Title, photo 3 of 6")) | closed | - |
 | P21-6 | There is deliberately **no visit counter or analytics** on the page (it would be tracking); the studio cannot see how many people looked | Low | - |
 | P21-7 | A new enquiry reaches the studio as a CRM lead and an in-app notification only; no e-mail is sent (D10) | Med | D10 |
 | P21-8 | **Closed in Phase 22** (measured on a development server): a 300-photo portfolio (6 galleries of 50) loaded in a fresh browser in 1.2 s to the load event and 2.9 s to network idle, 32 images first and the rest lazily on scroll, 1.5 MB before scrolling, no cookies. Not measured over a real network or from the production host | closed | - |
-| P21-9 | The sitemap builds its addresses from the host the request came to; behind a proxy it needs the correct forwarded host | Low | 23 |
+| P21-9 | The sitemap builds its addresses from the host the request came to; behind a proxy it needs the correct forwarded host **Phase 23 (fixed):** outside development the platform addresses in the sitemap and canonical links come from `AFM_PUBLIC_URL`; a test pins it behind a proxy. | Low | - |
 | P21-10 | The server checks that a chosen photo belongs to the workspace and may be shown, **not that the member who chose it can open its event** (the picker only lists events the member can open). Only the owner and members the owner granted `portfolio.manage` can choose | Low | - |
 | P21-11 | **Closed in 22.7**: the old address redirects (301) to the new one; it is kept for the studio and cannot be taken by another studio (the last 5 are kept). (Was: Changing the address stops the old one at once (no redirect); a studio that already shared it must send the new one) | closed | - |
 | P21-12 | The enquiry form is the CRM's plain form (no spam service beyond the hidden field and rate limits) | Low | - |
@@ -280,7 +280,7 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | # | Limit | Sev | Phase |
 |---|---|---|---|
 | P22A-4 | **The B2 test bucket holds the only copy of the development photos**: local copies were removed after the move, and database dumps taken before it point at files that no longer exist | Med | 23 |
-| P22A-5 | **Production storage is not set up**: a separate B2 plan, bucket, restricted key, CORS origin and certification run are needed | High | 23 |
+| P22A-5 | **Production storage is not set up**: a separate B2 plan, bucket, restricted key, CORS origin and certification run are needed **Phase 23:** the production stack and `.env.production.example` take the production bucket settings and a separate off-site backup bucket; **the plan, bucket, restricted key, CORS rule and certification run are still the owner's to do.** | High | owner |
 | P22A-7 | Offline payments are recorded by hand; the platform does not check them against a bank or UPI statement | Med | by design; D19 |
 
 Added in 22.1:
@@ -421,14 +421,14 @@ Added in 22.1:
 | P224-3 | Resuming a plan after "do not renew" does not bring automatic payment back; it must be turned on again | Low | - |
 | P224-4 | Above Rs 15,000 every automatic charge needs the bank's approval and UPI autopay is refused | Low | - |
 | P224-5 | Client payments are INR only and always for the whole balance; no part payment online | Low | - |
-| P224-6 | Phase 23's security headers must allow `checkout.razorpay.com` | Med | 23 |
+| P224-6 | Phase 23's security headers must allow `checkout.razorpay.com` **Phase 23 (done):** Caddy's content security policy allows `checkout.razorpay.com`; checked in the header of the container run, not with a live checkout (needs the keys step). | Med | - |
 
 ## B20. New in 22.5 (known limits)
 
 | # | Item | Severity | When |
 |---|---|---|---|
 | P225-1 | **Original Vault is not sold.** Originals are never expired, so there is nothing to buy; decide whether a paid storage tier should exist | Low | D19 |
-| P225-2 | **Own domain is in the catalogue but not delivered**: no plan card or customer screen offers it; the admin editor marks it. Phase 23 builds the domain routing | Med | 23 |
+| P225-2 | **Own domain is in the catalogue but not delivered**: no plan card or customer screen offers it; the admin editor marks it. Phase 23 builds the domain routing **Phase 23 (done):** domain routing, plan gating and the customer screen are built (see P21-2). | Med | - |
 | P225-3 | The cull quota is a **meter**: only culls of a linked computer are counted, an unlinked or offline desktop is not | Low | - |
 | P225-4 | Analytics tiers follow the approved plan (basic Zoom, full Wide); the market-research table said basic Prime, full Zoom. Editable in the admin console | Low | D19f |
 | P225-5 | `no_badge` removes the EventLens bar at the top of guest pages only; the help and privacy pages and e-mails to guests were not changed and may still name the product | Low | - |
@@ -442,7 +442,24 @@ Added in 22.1:
 | P226-2 | **No code-signing certificate**: Windows warns "unknown publisher" on the installer and the program; some antivirus products distrust unsigned PyInstaller programs | High for release | owner |
 | P226-3 | Full RAW development was tested with the decoder replaced by a stand-in and in the built program only for "decoder present"; **no real camera RAW file was decoded** (the owner's photos are private and were not read). Colour and speed are unmeasured; large RAWs make large JPEGs | Med | D17, owner sample file |
 | P226-4 | The release signing key lives only on this computer (`~/.eventlens-release`); losing it ends updates for installed apps | High | owner: back it up |
-| P226-5 | Nothing hosts `<server>/desktop-updates/` yet; Phase 23's web server must serve those three files (read-only) | Med | 23 |
+| P226-5 | Nothing hosts `<server>/desktop-updates/` yet; Phase 23's web server must serve those three files (read-only) **Phase 23 (done):** Caddy serves `latest.json`, `latest.json.sig` and `EventLens-*.exe` from the `desktop_updates` volume, read-only; any other name returns 404; checked (unknown file 404). Uploading a release is a manual copy (`deploy/README.md`). | Med | - |
 | P226-6 | An update replaces the program only after the person presses Install; there is no automatic rollback if a new version fails to start (the old installer must be run again) | Low | - |
 | P226-7 | Windows only; the tray, autostart and single-instance code paths for other systems exist but were not run | Low | - |
 | P226-8 | The tray icon was not looked at on a screen (it runs; its menu is tested as text) | Low | - |
+
+## B22. New in Phase 23 (known limits)
+
+| ID | Item | Sev | Phase |
+|---|---|---|---|
+| P23-1 | **Nothing has run on a real server.** The stack was run end to end on one development PC (Docker Desktop, locally trusted certificates). Real Let's Encrypt issuance, real DNS, the firewall, server sizing and real storage speed are untested | High | owner |
+| P23-2 | **The CI workflow (`.github/workflows/ci.yml`) has never run on a CI runner**; only its syntax and the commands inside it were checked locally | Med | after push |
+| P23-3 | **Off-site backup upload was only run against a local S3 stand-in**, never a real second bucket. Without `BACKUP_S3_*`, backups live on the same machine as the data | High | owner |
+| P23-4 | **Guest photo list counts**: every list call runs `count(*)` for the total and `count(distinct album_id)` with the private-collection exclusion (about 25 to 50 ms and 15 to 30 ms at 10,000 photos). Skip the exclusion when an event has no private collection, or cache the counts | Med | later |
+| P23-5 | **Throughput**: on the test PC the API saturates at about 80 to 100 requests per second (API about 255 % CPU, database about 170 %); real-server numbers are unknown. Repeat `deploy/loadtest/loadtest.py` on the real server | Med | owner |
+| P23-6 | Masonry layouts are not virtualised and are janky beyond about 2,000 loaded photos (see P10-2) | Low | later |
+| P23-7 | **Own domain not tested in a browser or with real DNS** (see P21-2); behind a CDN or proxy the DNS check cannot confirm a studio's record; Let's Encrypt's per-week certificate limits apply when many domains are added | Med | owner |
+| P23-8 | **Independent penetration test not done**; the internal review is in the completion report | High | owner |
+| P23-9 | One-server design: no second node, managed database, CDN or web application firewall; the database and ClamAV share the machine with the API | Med | later |
+| P23-10 | Accessibility: automated scan (axe-core, WCAG 2.0/2.1 A and AA) of 22 views is clean after fixes; **no screen-reader or keyboard-only walkthrough was done by a person**, and automated tools find only part of the problems | Med | later |
+| P23-11 | The app's page is served by Caddy from the web image and the API image carries its own copy of `index.html`; both must be built from the same commit (the compose build does this) | Low | - |
+| P23-12 | `ruff check app tests` reports 3 findings in old files (`test_phase18_sponsors_overlay.py` import order, `test_phase8_workspace.py` unused variable, `tests/uploads/test_quota.py` broad except); none in Phase 23 code | Low | later |

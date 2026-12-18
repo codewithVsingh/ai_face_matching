@@ -5,6 +5,7 @@ import { AppLayout } from './components/layout/AppLayout'
 import { AuthLayout } from './components/layout/AuthLayout'
 import { GuestLayout } from './components/layout/GuestLayout'
 import { Spinner, ToastProvider } from './components/ui'
+import { ownDomainSlug } from './features/portfolio/ownDomain'
 import { queryClient, RequireAuth, RequireGuest } from './lib/session'
 import { Login, Register } from './pages/Auth'
 import AdminLayout from './pages/admin/AdminLayout'
@@ -127,6 +128,17 @@ function NotFound() {
 }
 
 export function AppRoutes() {
+  const own = ownDomainSlug()
+  if (own) {
+    // a studio's own domain: the portfolio is the whole site there
+    return (
+      <Suspense fallback={<div className="grid min-h-[50vh] place-items-center"><Spinner label="Loading" /></div>}>
+        <Routes>
+          <Route path="*" element={<PortfolioPage slug={own} />} />
+        </Routes>
+      </Suspense>
+    )
+  }
   return (
     <Suspense fallback={<div className="grid min-h-[50vh] place-items-center"><Spinner label="Loading" /></div>}>
     <Routes>

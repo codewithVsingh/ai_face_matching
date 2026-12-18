@@ -171,11 +171,11 @@ it('shows storage flush stacked bar, filter pills, category breakdown and remain
   }
   expect(screen.getByText(/19% used/)).toBeInTheDocument()
 
-  await userEvent.click(screen.getByRole('button', { name: 'Filter by file type' }))
+  await userEvent.click(screen.getByRole('button', { name: /filter by file type/ }))
   await userEvent.click(screen.getByRole('button', { name: 'Original photos' }))
   await waitFor(() => expect(seen.some((u) => u.includes('file_type=original'))).toBe(true))
 
-  await userEvent.click(screen.getByRole('button', { name: 'Filter by event or album' }))
+  await userEvent.click(screen.getByRole('button', { name: /filter by event or album/ }))
   await userEvent.click(await screen.findByRole('button', { name: /Haldi/ }))
   await waitFor(() => expect(seen.some((u) => u.includes('album_id=al1'))).toBe(true))
 })

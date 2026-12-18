@@ -1,0 +1,187 @@
+# EventLens production stack: one server, Docker Compose. Not started anywhere yet (Phase 23 prepares it).
+#
+#   cp deploy/.env.production.example deploy/.env.production      # then fill it in (see deploy/README.md)
+#   docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env.production build
+#   docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env.production up -d
+#
+# Only the web container is reachable from the internet (ports 80 and 443). The database, the API, the
+# worker, the virus scanner and the backup job live on a private network.
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "20m"   # logs rotate by themselves: five files of 20 MB per container, then the oldest goes
+    max-file: "5"
+
+x-api-env: &api-env
+  AFM_ENV: production
+  AFM_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-afm}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-afm}
+  AFM_SECRET_KEY: ${AFM_SECRET_KEY:?set AFM_SECRET_KEY}
+  AFM_ENCRYPTION_KEY: ${AFM_ENCRYPTION_KEY:?set AFM_ENCRYPTION_KEY}
+  AFM_REGISTER_KEY: ${AFM_REGISTER_KEY:?set AFM_REGISTER_KEY}
+  AFM_PUBLIC_URL: https://${AFM_DOMAIN:?set AFM_DOMAIN}
+  AFM_TRUST_FORWARDED_FOR: "true"           # Caddy overwrites X-Forwarded-For with the real client address
+  AFM_PORTAL_INDEX_PATH: /srv/portal/index.html   # baked into the API image, same build as the web image
+  AFM_CUSTOM_DOMAIN_TARGET: ${AFM_CUSTOM_DOMAIN_TARGET:-}
+  AFM_INTERNAL_TOKEN: ${AFM_INTERNAL_TOKEN:-}
+  AFM_MALWARE_SCAN_MODE: required            # uploads are refused while the scanner is down, never waved through
+  AFM_MALWARE_SCAN_HOST: clamav
+  AFM_BACKUP_STATUS_DIR: /status
+  AFM_BACKUP_OFFSITE_EXPECTED: ${AFM_BACKUP_OFFSITE_EXPECTED:-false}
+  AFM_ALERT_WEBHOOK_URL: ${AFM_ALERT_WEBHOOK_URL:-}
+  # everything else (storage, mail, SMS, WhatsApp, payments, push) comes from the env file
+x-api: &api
+  image: eventlens-api:${AFM_VERSION:-local}
+  build:
+    context: ..
+    dockerfile: deploy/Dockerfile.api
+  env_file:
+    - .env.production
+  restart: unless-stopped
+  logging: *logging
+
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-afm}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-afm}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ../scripts/db-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-afm} -d ${POSTGRES_DB:-afm}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  clamav:
+    image: clamav/clamav:stable
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      # the scanner must accept the largest upload (the app's limit is AFM_MAX_UPLOAD_BYTES, 100 MB by default)
+      CLAMD_CONF_StreamMaxLength: 200M
+      CLAMD_CONF_MaxFileSize: 200M
+      CLAMD_CONF_MaxScanSize: 400M
+    volumes:
+      - clamdb:/var/lib/clamav        # signatures survive a restart
+    healthcheck:
+      test: ["CMD-SHELL", "clamdcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 180s
+
+  migrate:
+    <<: *api
+    command: ["migrate"]
+    restart: "no"
+    environment: *api-env
+    depends_on:
+      db: {condition: service_healthy}
+
+  api:
+    <<: *api
+    command: ["api"]
+    environment: *api-env
+    volumes:
+      - register:/data/register
+      - register_spool:/data/register_spool
+      - storage:/data/storage            # only used if a local store is chosen; the default is object storage
+      - status:/status:ro
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      clamav: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys;sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz',timeout=5).status==200 else 1)"]
+      interval: 15s
+      timeout: 8s
+      retries: 5
+      start_period: 40s
+
+  worker:
+    <<: *api
+    command: ["worker"]
+    environment: *api-env
+    volumes:
+      - register:/data/register
+      - register_spool:/data/register_spool
+      - storage:/data/storage
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      clamav: {condition: service_healthy}
+
+  monitor:
+    <<: *api
+    command: ["monitor"]
+    environment: *api-env
+    volumes:
+      - status:/status:ro
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+
+  backup:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.backup
+    image: eventlens-backup:${AFM_VERSION:-local}
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      PGHOST: db
+      PGUSER: ${POSTGRES_USER:-afm}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB:-afm}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
+      BACKUP_HOUR_UTC: ${BACKUP_HOUR_UTC:-21}      # 02:30 India time is 21:00 UTC
+      # an off-site copy in a DIFFERENT bucket with its OWN key (never the photo bucket's key)
+      BACKUP_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:-}
+      BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET:-}
+      BACKUP_S3_ACCESS_KEY_ID: ${BACKUP_S3_ACCESS_KEY_ID:-}
+      BACKUP_S3_SECRET_ACCESS_KEY: ${BACKUP_S3_SECRET_ACCESS_KEY:-}
+      BACKUP_S3_PREFIX: ${BACKUP_S3_PREFIX:-eventlens-backups/}
+    volumes:
+      - backups:/backups
+      - status:/status
+      - register:/register:ro
+    depends_on:
+      db: {condition: service_healthy}
+
+  web:
+    image: eventlens-web:${AFM_VERSION:-local}
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.web
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      AFM_DOMAIN: ${AFM_DOMAIN}
+      AFM_ACME_EMAIL: ${AFM_ACME_EMAIL:?set AFM_ACME_EMAIL}
+      AFM_INTERNAL_TOKEN: ${AFM_INTERNAL_TOKEN:-unset}
+      AFM_CSP_STORAGE: ${AFM_CSP_STORAGE:-https://*.backblazeb2.com}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - caddy_data:/data              # certificates: losing this means asking Let's Encrypt again
+      - caddy_config:/config
+      - desktop_updates:/srv/desktop-updates:ro      # latest.json, latest.json.sig and the installer go here
+    depends_on:
+      api: {condition: service_healthy}
+
+volumes:
+  pgdata:
+  clamdb:
+  register:
+  register_spool:
+  storage:
+  backups:
+  status:
+  caddy_data:
+  caddy_config:
+  desktop_updates:

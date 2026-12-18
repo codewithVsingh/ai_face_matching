@@ -5,6 +5,13 @@ import type { PortfolioState } from '../../api/portfolio'
 import { Alert, Badge, Button, Switch, TextField, useToast } from '../../components/ui'
 import { slugify } from './model'
 
+const DOMAIN_TITLE = { not_set_up: 'Not available here', plan: 'Not part of your plan', waiting: 'Waiting for your DNS record', live: 'Live' } as const
+
+function DomainBadge({ state }: { state: keyof typeof DOMAIN_TITLE }) {
+  if (state === 'live') return <Badge tone="good">Live</Badge>
+  return <Badge tone="warn">{state === 'waiting' ? 'Waiting for DNS' : state === 'plan' ? 'Not in your plan' : 'Not available'}</Badge>
+}
+
 type Props = { org: string; state: PortfolioState; canManage: boolean; onState: (s: PortfolioState) => void }
 
 /**
@@ -90,7 +97,7 @@ export function AddressCard({ org, state, canManage, onState }: Props) {
       <div className="rounded-lg border border-line p-4">
         <div className="flex flex-wrap items-center gap-2">
           <p className="text-sm font-medium">Your own domain (optional)</p>
-          {state.custom_domain && <Badge tone="warn">Waiting for DNS</Badge>}
+          {state.custom_domain && <DomainBadge state={state.custom_domain.state} />}
         </div>
         <div className="mt-2 flex flex-wrap items-end gap-2">
           <div className="min-w-0 flex-1 basis-64">
@@ -100,14 +107,20 @@ export function AddressCard({ org, state, canManage, onState }: Props) {
             {domain.trim() ? 'Save domain' : 'Remove domain'}
           </Button>
         </div>
-        <div className="mt-3 rounded-lg bg-paper p-3 text-sm">
-          <p className="font-medium">Not active yet</p>
-          <p className="mt-1 text-muted">
-            {state.custom_domain
-              ? `${state.custom_domain.note} We have not checked your domain and nothing is served on it.`
-              : 'Saving a domain only records it. Your page keeps its EventLens address above, and a domain never starts working until EventLens hosting is set up.'}
-          </p>
-          <p className="mt-2 text-muted">When hosting is ready, the exact DNS records to add at your domain provider will appear here. Until then, please do not change your DNS for this.</p>
+        <div className="mt-3 rounded-lg bg-paper p-3 text-sm" aria-live="polite">
+          {state.custom_domain ? (
+            <>
+              <p className="font-medium">{DOMAIN_TITLE[state.custom_domain.state]}</p>
+              <p className="mt-1 text-muted">{state.custom_domain.note}</p>
+              {state.custom_domain.state === 'waiting' && state.custom_domain.target && (
+                <p className="mt-2">
+                  Record to add: <span className="font-mono">CNAME</span> <span className="font-mono">{state.custom_domain.name}</span> → <span className="font-mono">{state.custom_domain.target}</span>
+                </p>
+              )}
+            </>
+          ) : (
+            <p className="text-muted">Your page is always at its EventLens address above. Add a domain you own, then add the DNS record we show here; the page starts working on it once the record is found, and the secure certificate is made automatically.</p>
+          )}
         </div>
       </div>
       {change.error && <Alert>{change.error.message}</Alert>}

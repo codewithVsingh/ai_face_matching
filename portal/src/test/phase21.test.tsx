@@ -331,16 +331,17 @@ describe('the portfolio editor inside the app', () => {
     expect(screen.getByRole('button', { name: 'Publish…' })).toBeDisabled()
   })
 
-  it('shows a custom domain as recorded and waiting, never as working', async () => {
+  it('shows a custom domain as waiting for the DNS record, with the record to add, never as working', async () => {
     const user = userEvent.setup()
     mockFetch({
       ...shell(owner),
-      'GET /api/workspaces/o1/portfolio': { body: state({ custom_domain: { name: 'photos.raostudio.example', state: 'waiting', note: 'This domain is only recorded for now.' } }) },
+      'GET /api/workspaces/o1/portfolio': { body: state({ custom_domain: { name: 'photos.raostudio.example', state: 'waiting', note: 'Add a CNAME record.', target: 'sites.eventlens.example' } }) },
     })
     renderApp(<AppRoutes />, '/app/portfolio')
     await user.click(await screen.findByRole('tab', { name: 'Address and search' }))
     expect(await screen.findByText('Waiting for DNS')).toBeInTheDocument()
-    expect(screen.getByText('Not active yet')).toBeInTheDocument()
+    expect(screen.getByText('Waiting for your DNS record')).toBeInTheDocument()
+    expect(screen.getByText('sites.eventlens.example')).toBeInTheDocument()
     expect(screen.getByDisplayValue('photos.raostudio.example')).toBeInTheDocument()
     expect(screen.queryByText(/is live|is active|secure connection/i)).toBeNull()
   })

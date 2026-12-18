@@ -60,7 +60,7 @@ describe('dashboard', () => {
     expect(screen.getByText(/2 uploads in progress/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'broken.jpg' })).toHaveAttribute('href', '/app/events/e1/processing')
     expect(screen.queryByText(/revenue|views|downloads/i)).not.toBeInTheDocument() // nothing from later phases
-    const storage = screen.getByRole('link', { name: 'Storage summary' })
+    const storage = screen.getByRole('link', { name: /TOTAL STORAGE/ })
     expect(storage).toHaveAttribute('href', '/app/storage')
     expect(within(storage).getByText('TOTAL STORAGE:')).toBeInTheDocument()
     expect(within(storage).getByText('No limit set')).toBeInTheDocument()
@@ -79,7 +79,7 @@ describe('dashboard', () => {
       },
     })
     renderApp(<AppRoutes />, '/app')
-    const storage = await screen.findByRole('link', { name: 'Storage summary' })
+    const storage = await screen.findByRole('link', { name: /TOTAL STORAGE/ })
     expect(await within(storage).findByText('1000 B')).toBeInTheDocument()
     expect(within(storage).getByText('641 B (64.1%)')).toBeInTheDocument()
     expect(within(storage).getByText('359 B (35.9%)')).toBeInTheDocument()
@@ -314,7 +314,7 @@ describe('event control center', () => {
     renderApp(<AppRoutes />, '/app/events/e1/settings')
 
     expect(await screen.findByText('2 of 3 free uses left today')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Country code' })).toHaveTextContent('+91')
+    expect(screen.getByRole('button', { name: /^Country code/ })).toHaveTextContent('+91')
 
     const phoneInput = screen.getByLabelText('Contact phone')
     await user.type(phoneInput, '98abc76543210xyz')

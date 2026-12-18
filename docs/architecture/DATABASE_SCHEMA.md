@@ -302,3 +302,8 @@ Privacy: no card data, no face data and no photo content in any billing table; t
 * Portfolio: new `portfolio_old_slug` (slug, org, retired_at).
 * Analytics: `event_report_link.password_hash`, `expires_at`, `schedule`, `recipients` (JSONB), `last_sent_at`.
 * Downgrade drops all of it, in reverse; rehearsed upgrade, downgrade, upgrade on a restore of `afm` with no model differences.
+
+## Phase 23 - production readiness (migration `0030`, additive)
+
+`ix_media_asset_event_gallery_order` on `media_asset (event_id, captured_at ASC NULLS LAST, created_at, id)` where `hidden_at IS NULL AND deleted_at IS NULL`: serves the guest gallery's first page in order. At 10,000 photos the query went from 54 ms to 0.05 ms. Downgrade drops the index. No data changes.
+

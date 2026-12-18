@@ -594,3 +594,16 @@ All additions are additive; no existing field or status code changed (new fields
 **Portfolio.** Gallery blocks take `captions` (photo id -> text, 140 characters); content takes `watermark` (stamp the studio name on shown photos; publishing is refused when the name cannot be drawn). `GET /p/{slug}` returns the page's HTML with its own tags and text when `AFM_PORTAL_INDEX_PATH` is set (404 otherwise). An old address answers `301` on `/p/{slug}` and `/api/portfolio/{slug}`.
 
 **Reports.** `GET|PUT /api/events/{id}/report-link/settings` (`password`, `remove_password`, `expires_on`, `schedule` weekly|monthly, `recipients` = team members); `POST /api/report/{token}/unlock` -> pass sent as `X-Report-Pass`. The worker sends the scheduled summaries (only when mail is set up; nothing is marked sent otherwise).
+
+## Phase 23 - production readiness
+
+| Route | Who | Notes |
+|---|---|---|
+| `GET /internal/domain-ok?domain=<host>&k=<token>` | the web server only (Caddy `ask`); **not** reachable through Caddy | 200 only when `k` equals `AFM_INTERNAL_TOKEN` (constant-time) and the host is a studio's live custom domain whose DNS points here and whose plan includes `own_domain`; otherwise 404. The only gate before Caddy requests a certificate |
+| `GET /_own` | public, reached by Caddy rewriting `/` on a studio's own domain | the studio's portfolio at the domain root: title, description, canonical `https://<host>/`, `<meta name="afm-portfolio" content="<slug>">` so the portal shows only that portfolio |
+| `GET /api/workspaces/{org}/portfolio` and `PATCH .../settings` | unchanged paths | `custom_domain` is now an object with `state` = `not_set_up`, `plan`, `waiting` or `live`, plus `target` (the host to point a CNAME at) and a note; changing the domain forgets the DNS cache |
+| `GET /healthz` | public | unchanged; Caddy also serves it on the platform address only |
+
+HTML pages (`/p/*`, `/_own`) no longer carry the API's `default-src 'none'` policy; Caddy's app policy applies instead (it allows `checkout.razorpay.com` and the storage host from `AFM_CSP_STORAGE`).
+New settings: `AFM_CUSTOM_DOMAIN_TARGET`, `AFM_INTERNAL_TOKEN` (32+ characters, required when a target is set), `AFM_BACKUP_STATUS_DIR`, `AFM_BACKUP_OFFSITE_EXPECTED`, `AFM_ALERT_WEBHOOK_URL`. New CLI: `afm ops check`, `afm ops watch [--every N] [--once]`.
+

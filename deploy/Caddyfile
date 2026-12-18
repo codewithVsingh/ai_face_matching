@@ -1,0 +1,141 @@
+# EventLens web server. Caddy gets and renews the HTTPS certificates by itself.
+#
+#   {$AFM_DOMAIN}    the platform's own address (portal and API), e.g. app.example.com
+#   any other host  a studio's own domain, only after the API says it may have a certificate
+#
+# Variables come from deploy/.env.production (see deploy/README.md).
+{
+	email {$AFM_ACME_EMAIL}
+
+	# A studio's own domain gets a certificate only if the API agrees: recorded, published, the plan has it,
+	# and its DNS already points here. The API sits on the private network and checks the shared token.
+	on_demand_tls {
+		ask http://api:8000/internal/domain-ok?k={$AFM_INTERNAL_TOKEN}
+	}
+
+	servers {
+		# The connection from the internet ends here, so X-Forwarded-For is rewritten to the real client
+		# address (the API trusts the LAST entry: AFM_TRUST_FORWARDED_FOR=true). If you put another proxy
+		# or a CDN in front of this one, list its addresses here and read deploy/README.md first.
+		timeouts {
+			read_header 10s
+			idle 2m
+		}
+	}
+}
+
+(secure_headers) {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy `camera=(self), microphone=(), geolocation=(), payment=(self "https://checkout.razorpay.com" "https://api.razorpay.com"), usb=(), interest-cohort=()`
+		Cross-Origin-Opener-Policy "same-origin-allow-popups"
+		-Server
+		-X-Powered-By
+	}
+}
+
+# Content-Security-Policy for the app's own pages (not for API answers, which send their own strict one).
+#  - scripts only from this site and Razorpay's checkout script
+#  - photos and uploads may go to the storage provider (AFM_CSP_STORAGE, space separated)
+#  - Razorpay's payment window is the only frame allowed
+(app_csp) {
+	header >Content-Security-Policy "default-src 'self'; script-src 'self' https://checkout.razorpay.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: {$AFM_CSP_STORAGE:https://*.backblazeb2.com} https://*.razorpay.com; connect-src 'self' {$AFM_CSP_STORAGE:https://*.backblazeb2.com} https://api.razorpay.com https://lumberjack.razorpay.com; font-src 'self'; frame-src https://api.razorpay.com https://checkout.razorpay.com; media-src 'self' blob:; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+}
+
+(compress) {
+	encode zstd gzip
+}
+
+(to_api) {
+	reverse_proxy api:8000 {
+		# Caddy passes the visitor's Host header on unchanged (with its port, if any); the API compares it with
+		# the browser's Origin header for its same-origin test, so do not rewrite it here
+		health_uri /healthz
+		health_interval 15s
+		health_timeout 5s
+		# a request that could not reach the API is tried once more, never a half-done upload
+		lb_try_duration 3s
+	}
+}
+
+{$AFM_DOMAIN} {
+	import secure_headers
+	import compress
+
+	# liveness for the outside uptime monitor: status and database only, no data
+	handle /healthz {
+		import to_api
+	}
+
+	handle /api/* {
+		import to_api
+	}
+
+	# portfolio pages as HTML for search engines and link previews (P21-1)
+	handle /p/* {
+		import app_csp
+		import to_api
+	}
+
+	# the desktop app's updates: three files, read only, nothing listed (P226-5)
+	handle /desktop-updates/* {
+		root * /srv
+		@known path /desktop-updates/latest.json /desktop-updates/latest.json.sig /desktop-updates/EventLens-*.exe
+		handle @known {
+			header Cache-Control "no-cache"
+			file_server
+		}
+		handle {
+			respond "Not found" 404
+		}
+	}
+
+	handle {
+		import app_csp
+		root * /srv/portal
+		@hashed path /assets/*
+		header @hashed Cache-Control "public, max-age=31536000, immutable"
+		@shell not path /assets/*
+		header @shell Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+# A studio's own domain: the portfolio and nothing else. The rest of the API is not reachable here.
+https:// {
+	tls {
+		on_demand
+	}
+	import secure_headers
+	import compress
+
+	handle /api/portfolio/* {
+		import to_api
+	}
+
+	handle /assets/* {
+		import app_csp
+		root * /srv/portal
+		header Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+
+	@static path /favicon.svg /icons/* /manifest.webmanifest
+	handle @static {
+		root * /srv/portal
+		file_server
+	}
+
+	handle / {
+		import app_csp
+		rewrite * /_own
+		import to_api
+	}
+
+	handle {
+		redir https://{host}/ 302
+	}
+}

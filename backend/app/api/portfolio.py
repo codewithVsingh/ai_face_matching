@@ -22,13 +22,14 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
+from app import own_domain, watermark
 from app import portfolio as rules
 from app import portfolio_shell as shell
-from app import watermark
 from app.api.assets import file_response
 from app.api.crm_public import EVENT_TYPES, EnquiryIn
 from app.api.guest import Storage
 from app.audit import audit
+from app.config import get_settings
 from app.crm import intake
 from app.crm.common import gate, settings_of
 from app.deps import CurrentUser, DbSession
@@ -42,10 +43,6 @@ pages_router = APIRouter(tags=["portfolio"])  # `/p/<address>`: the HTML for cra
 
 PERM = "portfolio.manage"
 _NOT_FOUND = "Portfolio not found"
-DOMAIN_NOTE = (
-    "This domain is only recorded for now. It starts working when EventLens hosting is set up; until "
-    "then your page is at the platform address above."
-)
 
 
 def _nf() -> HTTPException:
@@ -64,8 +61,9 @@ class AuthorizationOut(BaseModel):
 
 class DomainOut(BaseModel):
     name: str
-    state: Literal["waiting"]
+    state: Literal["not_set_up", "plan", "waiting", "live"]
     note: str
+    target: str | None = None  # where the DNS record must point (shown only while it is needed)
 
 
 class ProfileOut(BaseModel):
@@ -104,6 +102,18 @@ def _status(p: Portfolio) -> str:
     return "unpublished" if p.published else "draft"
 
 
+def _domain_out(db, org: Organization, domain: str | None) -> DomainOut | None:
+    if not domain:
+        return None
+    state = own_domain.state_of(db, org, domain)
+    return DomainOut(
+        name=domain,
+        state=state,
+        note=own_domain.note_for(state, domain),
+        target=own_domain.target() or None if state == "waiting" else None,
+    )
+
+
 def _out(db, org: Organization, p: Portfolio) -> PortfolioOut:
     draft = rules.parse(p.draft) or rules.PortfolioContent()
     return PortfolioOut(
@@ -125,9 +135,7 @@ def _out(db, org: Organization, p: Portfolio) -> PortfolioOut:
             last_confirmed_at=p.authorized_at,
             last_photo_count=p.authorized_photo_count,
         ),
-        custom_domain=DomainOut(name=p.custom_domain, state="waiting", note=DOMAIN_NOTE)
-        if p.custom_domain
-        else None,
+        custom_domain=_domain_out(db, org, p.custom_domain),
         profile=ProfileOut(
             name=org.name,
             email=org.contact_email or None,
@@ -347,6 +355,15 @@ class PublicPortfolio(BaseModel):
     enquiry: PublicEnquiry
 
 
+def platform_origin(request: Request) -> str:
+    """The address crawlers must see for platform pages. Behind the production proxy the request arrives
+    over plain http on an internal host name, so the configured public address is used (P21-9)."""
+    s = get_settings()
+    if s.env != "dev" and s.public_url:
+        return s.public_url.rstrip("/")
+    return str(request.base_url).rstrip("/")
+
+
 def _headers(p: Portfolio, cache: str = "public, max-age=60") -> dict[str, str]:
     h = {"Cache-Control": cache}
     if not p.indexable:
@@ -359,7 +376,7 @@ def sitemap(request: Request, db: DbSession) -> Response:
     """Every published page whose studio chose to be listed, and no other. The address is built from the
     host the request came to."""
     enforce(db, "portfolio.sitemap", client_ip(request))
-    base = str(request.base_url).rstrip("/")
+    base = platform_origin(request)
     rows = db.scalars(
         select(Portfolio)
         .join(Organization, Organization.id == Portfolio.org_id)
@@ -436,8 +453,54 @@ def public_html(slug: str, request: Request, db: DbSession) -> Response:
         return Response(html, status_code=404, media_type="text/html; charset=utf-8", headers={"X-Robots-Tag": "noindex, nofollow", "Cache-Control": "no-store"})
     p, org, studio, content = found
     db.commit()
-    page = shell.render(html, content=content, studio_name=org.name, studio=studio, slug=p.slug, origin=str(request.base_url).rstrip("/"), indexable=p.indexable)
+    page = shell.render(html, content=content, studio_name=org.name, studio=studio, slug=p.slug, origin=platform_origin(request), indexable=p.indexable)
     return Response(page, media_type="text/html; charset=utf-8", headers=_headers(p, "public, max-age=60"))
+
+
+def _host(request: Request) -> str:
+    return (request.headers.get("host") or "").split(":")[0].strip().lower()
+
+
+@pages_router.get("/_own", include_in_schema=False)
+def own_domain_page(request: Request, db: DbSession) -> Response:
+    """The page at the root of a studio's own domain (the proxy rewrites `/` to here on such hosts). The same
+    HTML as `/p/<address>`, with the domain itself as the canonical address and a marker the app reads to
+    show the portfolio instead of the home page."""
+    enforce(db, "portfolio.view", client_ip(request))
+    html = shell.template()
+    host = _host(request)
+    found = own_domain.serving(db, host, check_dns=False) if html is not None else None
+    if html is None or found is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not available here")
+    p, org = found
+    live = rules.live_by_slug(db, p.slug)
+    if live is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not available here")
+    _p, _org, studio, content = live
+    db.commit()
+    page = shell.render(
+        html, content=content, studio_name=org.name, studio=studio, slug=p.slug,
+        origin=f"https://{host}", indexable=p.indexable, path="/",
+    )
+    page = page.replace("</head>", f'    <meta name="afm-portfolio" content="{escape(p.slug, {chr(34): "&quot;"})}" />\n  </head>', 1)
+    return Response(page, media_type="text/html; charset=utf-8", headers=_headers(p, "public, max-age=60"))
+
+
+internal_router = APIRouter(tags=["internal"])
+
+
+@internal_router.get("/internal/domain-ok", include_in_schema=False)
+def domain_ok(domain: str, k: str, db: DbSession) -> Response:
+    """The web server asks this before it requests a certificate for a host name it has never seen. 200 only
+    for a recorded, published, entitled domain that already points here. Not forwarded to the outside."""
+    import hmac
+
+    token = get_settings().internal_token
+    if not token or not hmac.compare_digest(k.encode(), token.encode()):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found")
+    if own_domain.serving(db, domain, check_dns=True) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found")
+    return Response("ok", media_type="text/plain")
 
 
 @public_router.get("/{slug}/photo/{asset_id}")

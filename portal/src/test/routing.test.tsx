@@ -57,7 +57,7 @@ describe('portal entry points', () => {
       },
     })
     renderApp(<AppRoutes />, '/app')
-    await userEvent.click(await screen.findByRole('button', { name: /Account menu/ }))
+    await userEvent.click(await screen.findByRole('button', { name: /account menu/i }))
     await userEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
     expect(await screen.findByRole('heading', { name: 'Welcome back' })).toBeInTheDocument()
   })

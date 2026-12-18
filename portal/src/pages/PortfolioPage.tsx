@@ -58,8 +58,9 @@ function usePageMeta(m: Meta | null) {
 }
 
 /** `/p/:slug` - a studio's public portfolio. No sign-in, no cookies, no tracking, nothing loaded from another site. */
-export default function PortfolioPage() {
-  const { slug = '' } = useParams()
+export default function PortfolioPage({ slug: fixed }: { slug?: string }) {
+  const { slug: fromRoute = '' } = useParams()
+  const slug = fixed ?? fromRoute
   const page = useQuery({ queryKey: ['portfolio-public', slug], queryFn: () => publicPortfolioApi.get(slug), retry: false, staleTime: 60_000 })
   const data = page.data
   const meta = data ? metaFor(data, window.location.origin) : null

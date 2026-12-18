@@ -59,7 +59,14 @@ function Masonry({ items, minTile, onNearEnd, renderTile }: Pick<Props, 'items' 
     <div>
       <div role="list" aria-label="Event photos" style={{ columnWidth: minTile, columnGap: 8 }}>
         {items.map((a, i) => (
-          <div key={a.id} role="listitem" className="mb-2 break-inside-avoid">
+          <div
+            key={a.id}
+            role="listitem"
+            className="mb-2 break-inside-avoid"
+            // Phase 23 (P10-2): the browser skips painting and layout for tiles far from the screen, which
+            // keeps scrolling smooth with thousands of photos loaded. The size hint is the tile's own shape.
+            style={{ contentVisibility: 'auto', containIntrinsicSize: `auto ${Math.round(minTile / (a.width && a.height ? a.width / a.height : 1))}px` }}
+          >
             {renderTile(a, i, a.width && a.height ? a.width / a.height : 1)}
           </div>
         ))}

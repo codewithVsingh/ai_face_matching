@@ -539,6 +539,15 @@ class MediaAsset(Base):
             "deleted_at",
             postgresql_where=text("deleted_at IS NOT NULL"),
         ),
+        # Phase 23: "the first visible photo in shot order" (guest home) reads the first index entry
+        Index(
+            "ix_media_asset_event_gallery_order",
+            "event_id",
+            text("captured_at ASC NULLS LAST"),
+            "created_at",
+            "id",
+            postgresql_where=text("hidden_at IS NULL AND deleted_at IS NULL"),
+        ),
     )
 
 

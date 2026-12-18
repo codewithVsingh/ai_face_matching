@@ -146,7 +146,8 @@ def test_custom_domain_is_recorded_and_never_active(world, make_client):
         assert c.patch(f"{base(org)}/settings", json={"custom_domain": bad}).status_code == 422, bad
     out = c.patch(f"{base(org)}/settings", json={"custom_domain": "Photos.Example.com"}).json()
     assert out["custom_domain"]["name"] == "photos.example.com"
-    assert out["custom_domain"]["state"] == "waiting" and "only recorded" in out["custom_domain"]["note"]
+    # Phase 23: with no hosting target configured here, nothing pretends to work
+    assert out["custom_domain"]["state"] == "not_set_up" and "not set up" in out["custom_domain"]["note"]
     other = make_client()
     register(other, account_type="studio")
     o_org = org_of(other)

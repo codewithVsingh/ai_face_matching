@@ -125,6 +125,20 @@ class Settings(BaseSettings):
     # 22.7: the portal's built index.html; the server writes a portfolio page's own tags into a copy of it
     # (for crawlers and link previews). Empty = not set up here (development serves the app from Vite).
     portal_index_path: str = ""
+    # Phase 23: a studio's own domain. The studio points its domain (CNAME or A record) at this host name;
+    # we resolve both and only serve, and only ask for a certificate, when they share an address. Empty =
+    # not set up: a recorded domain stays "not set up" and nothing is served on it.
+    custom_domain_target: str = ""
+    # Phase 23: the secret the web server's certificate check (`/internal/domain-ok`) must present. The
+    # route is not reachable from outside (the proxy only forwards /api, /p and the page route), this is
+    # the second lock.
+    internal_token: str = ""
+    # Phase 23: monitoring (`afm ops check|watch`). The backup service writes small timestamp files into this
+    # folder; empty = the backup check is "skipped". A webhook address receives one JSON message when the
+    # installation starts failing and one when it recovers; keep it secret (it is a credential).
+    backup_status_dir: str = ""
+    backup_offsite_expected: bool = False
+    alert_webhook_url: str = ""
     # where the portal's Help page sends people; empty = "not configured" (nothing is pretended)
     support_email: str = ""
 

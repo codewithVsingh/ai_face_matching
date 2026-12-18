@@ -92,7 +92,6 @@ export default function Home() {
       ? (
           <Link
             to="/app/storage"
-            aria-label="Storage summary"
             title="Open storage breakdown"
             className="inline-flex items-center rounded-xl border border-line bg-surface px-4 py-2.5 transition-colors hover:border-[#b9c6f0] hover:bg-[#fafbff]"
           >
@@ -101,7 +100,6 @@ export default function Home() {
         )
       : (
           <div
-            aria-label="Storage summary"
             className="inline-flex items-center rounded-xl border border-line bg-surface px-4 py-2.5"
           >
             {storageSummaryContent}

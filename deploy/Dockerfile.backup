@@ -1,0 +1,10 @@
+# Backups: a nightly database dump (plus the deletion register), 30-day retention, an optional off-site copy,
+# and a weekly restore drill. Same Postgres version as the database, so pg_dump and pg_restore always match.
+# Build from the repository root:  docker build -f deploy/Dockerfile.backup -t eventlens-backup .
+FROM pgvector/pgvector:pg17
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends python3-boto3 ca-certificates tini \
+    && rm -rf /var/lib/apt/lists/*
+COPY deploy/backup/ /usr/local/bin/
+RUN chmod 0755 /usr/local/bin/backup.sh /usr/local/bin/restore-drill.sh /usr/local/bin/restore.sh /usr/local/bin/backup-loop.sh
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/backup-loop.sh"]

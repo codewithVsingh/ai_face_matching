@@ -57,12 +57,19 @@ def test_watermark_text_can_be_set_changed_and_cleared(client, owner):
     assert client.patch(url, json={"watermark_text": None}).json()["watermark_text"] is None
 
 
-@pytest.mark.parametrize("bad", ["x" * 61, "नमस्ते", "party \U0001f600"])
+@pytest.mark.parametrize("bad", ["x" * 61, "party \U0001f600"])
 def test_unusable_watermark_text_is_refused_with_a_reason(client, owner, bad):
     ev = new_event(client)
     r = client.patch(f"/api/events/{ev['id']}", json={"watermark_text": bad})
     assert r.status_code == 422 and r.json()["detail"]
     assert client.get(f"/api/events/{ev['id']}").json()["watermark_text"] is None
+
+
+def test_devanagari_watermark_text_is_accepted(client, owner):
+    """22.7 (D12): Devanagari is drawn with a bundled font and shaped, so it is no longer refused."""
+    ev = new_event(client)
+    r = client.patch(f"/api/events/{ev['id']}", json={"watermark_text": "नमस्ते"})
+    assert r.status_code == 200 and r.json()["watermark_text"] == "नमस्ते"
 
 
 def test_watermark_changes_are_audited(client, owner, db):
