@@ -17,11 +17,12 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
-from app.billing import catalog
+from app.billing import catalog, keepsake
 from app.config import get_settings
 from app.models import (
     BillingInvoice,
     BillingProfile,
+    Event,
     EventPass,
     Organization,
     PlatformSetting,
@@ -228,6 +229,21 @@ def addon_order(
     )
 
 
+def event_addon_order(
+    db: Session, org: Organization, what: str, event: Event, created_by: uuid.UUID | None
+) -> BillingInvoice:
+    """22.5: an add-on for one event (the Keepsake Extension or the Sponsor Strip)."""
+    if what == "keepsake" and keepsake.closes_at(db, event) is None:
+        raise ValueError("nothing_to_extend")
+    if what == "sponsor" and keepsake.sponsors_allowed(db, event):
+        raise ValueError("already_has_sponsors")
+    label, price = catalog.EVENT_ADDONS[what]
+    return new_order(
+        db, org, kind="addon", lines=[line(f"{label}: {event.name}", 1, price)],
+        purchase={"type": "event_addon", "what": what, "event_id": str(event.id)}, created_by=created_by,
+    )
+
+
 def pass_order(
     db: Session, org: Organization, sku: str, created_by: uuid.UUID | None
 ) -> BillingInvoice:
@@ -317,6 +333,15 @@ def apply_purchase(db: Session, inv: BillingInvoice, now: datetime) -> None:
             else:
                 sub.extra_seats += int(p["qty"])
             sub.updated_at = now
+    elif kind == "event_addon":
+        event = db.get(Event, uuid.UUID(p["event_id"]))
+        if event is not None and event.org_id == inv.org_id:
+            if p["what"] == "sponsor":
+                event.sponsor_strip = True
+            else:
+                until = keepsake.closes_at(db, event)
+                event.keepsake_extended_until = max(until or now, now) + timedelta(days=keepsake.EXTENSION_DAYS)
+                event.keepsake_warned_at = None
     elif kind == "pass":
         s = catalog.PASS_SKUS[p["sku"]]
         for _ in range(s.count):

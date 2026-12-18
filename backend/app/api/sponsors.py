@@ -21,6 +21,7 @@ from sqlalchemy import func, select
 
 from app import logo_fetch, logos, watermark
 from app.audit import audit
+from app.billing import entitlements, keepsake
 from app.config import get_settings
 from app.deps import CurrentUser, DbSession, load_event
 from app.models import (
@@ -180,6 +181,12 @@ def add_sponsor(
     event_id: uuid.UUID, body: SponsorIn, user: CurrentUser, db: DbSession
 ) -> SponsorOut:
     event = _manage(db, user, event_id)
+    if not keepsake.sponsors_allowed(db, event):
+        raise entitlements.PlanLimit(
+            "plan_feature",
+            "Sponsors on an event need the Sponsor Strip add-on for that event. Buy it under Subscription.",
+            what="sponsor_strip", event_id=str(event.id),
+        )
     db.execute(select(Event.id).where(Event.id == event.id).with_for_update())  # serialise the cap
     n = db.scalar(select(func.count()).select_from(EventSponsor).where(EventSponsor.event_id == event.id))
     if (n or 0) >= MAX_SPONSORS_PER_EVENT:

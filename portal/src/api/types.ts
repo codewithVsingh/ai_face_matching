@@ -13,6 +13,8 @@ export type Membership = {
   capabilities?: string[]
   /** 22.2: an owner asked for this workspace to be deleted */
   deletion_due_at?: string | null
+  /** 22.5: what the workspace's plan includes */
+  features?: string[]
 }
 export type Me = {
   id: string
@@ -201,6 +203,10 @@ export type EventItem = {
   /** "gallery" = a standalone gallery (no face matching); absent on older servers = event */
   kind?: 'event' | 'gallery'
   /** text stamped over the photos guests see; null = none */
+  /** 22.5: filled for a single event */
+  closes_at?: string | null
+  closed?: boolean
+  sponsor_strip?: boolean
   watermark_text: string | null
   /** Phase 22: photos uploaded by collaborators and organizers wait for approval first */
   review_new_uploads?: boolean
@@ -495,6 +501,8 @@ export type GuestStudio = {
   brand_color: string | null
 }
 export type GuestSession = {
+  /** 22.5: false when the studio's plan shows the gallery without the EventLens name */
+  platform_badge?: boolean
   event: {
     id: string
     name: string

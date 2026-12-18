@@ -4,9 +4,11 @@ The server takes only JPEG, PNG and WebP. This module never changes that and nev
 original file:
 
 * JPEG / PNG / WebP are sent as they are.
-* Camera RAW: the JPEG preview that the camera stored INSIDE the RAW file is extracted (the largest
-  one found). It is smaller than the sensor image, which the app says plainly. The RAW itself is
-  not uploaded.
+* Camera RAW: when `rawpy` (LibRaw, LGPL-2.1, a separate DLL) is installed the sensor image is
+  developed to a full-size JPEG on this computer (22.6); otherwise, or when that fails for a file,
+  the JPEG preview that the camera stored INSIDE the RAW file is extracted (the largest one found).
+  The preview is smaller than the sensor image, which the app says plainly. The RAW itself is never
+  uploaded.
 * HEIC / HEIF: decoded only when the `pillow_heif` package happens to be installed on this
   computer (the app does not bundle or require it: its wheel carries GPL code, an open licence
   decision). Otherwise the file is skipped with an honest message.
@@ -145,6 +147,34 @@ def raw_preview(path: Path) -> bytes:
     return blob
 
 
+def raw_decoder_available() -> bool:
+    try:
+        import rawpy  # type: ignore[import-not-found]  # noqa: F401
+
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def raw_full_wanted() -> bool:
+    """Full-size development is on by default when the decoder is there; the person can switch it off."""
+    from eventlens_desktop import store
+
+    return raw_decoder_available() and bool(store.get_setting("raw_full", True))
+
+
+def raw_developed(path: Path, quality: int = 92) -> bytes:
+    """The RAW's sensor image developed to a JPEG (camera white balance, upright). Raises on any
+    problem: the caller falls back to the embedded preview."""
+    import rawpy  # type: ignore[import-not-found]
+
+    with rawpy.imread(str(path)) as raw:
+        rgb = raw.postprocess(use_camera_wb=True, output_bps=8)
+    buf = io.BytesIO()
+    Image.fromarray(rgb).save(buf, "JPEG", quality=quality)
+    return buf.getvalue()
+
+
 def _heic_image(path: Path) -> Image.Image:
     try:
         import pillow_heif  # type: ignore[import-not-found]
@@ -168,8 +198,8 @@ class Prepared:
     note: str | None = None
 
 
-def _cache_name(path: Path, size: int, mtime: float) -> str:
-    return hashlib.sha256(f"{path}|{size}|{mtime}".encode()).hexdigest()[:24] + ".jpg"
+def _cache_name(path: Path, size: int, mtime: float, variant: str = "") -> str:
+    return hashlib.sha256(f"{path}|{size}|{mtime}|{variant}".encode()).hexdigest()[:24] + ".jpg"
 
 
 def prepare(path: Path, size: int, mtime: float) -> Prepared:
@@ -181,14 +211,27 @@ def prepare(path: Path, size: int, mtime: float) -> Prepared:
         return Prepared(path, path.name, ctype, False)
     if kind is None:
         raise Unsupported("unsupported_format", "This kind of file is not a supported photo.")
-    out = paths.converted_dir() / _cache_name(path, size, mtime)
+    full = kind == "raw" and raw_full_wanted()
+    out = paths.converted_dir() / _cache_name(path, size, mtime, "full" if full else "")
+    note_full = "RAW: developed to a full-size JPEG on this computer; the RAW file itself is not uploaded."
+    note_preview = "RAW: the preview image stored in the file is uploaded, not the RAW itself."
     if not out.exists():
         if kind == "raw":
-            blob = raw_preview(path)
+            blob = None
+            if full:
+                try:
+                    blob = raw_developed(path)
+                except Exception:  # noqa: BLE001 - an unsupported camera or a damaged file: use the preview
+                    out = paths.converted_dir() / _cache_name(path, size, mtime, "")
+                    full = False
+            if blob is None:
+                if out.exists():
+                    return Prepared(out, path.stem + ".jpg", "image/jpeg", True, note_preview)
+                blob = raw_preview(path)
             tmp = out.with_suffix(".part")
             tmp.write_bytes(blob)
             tmp.replace(out)
-            note = "RAW: the preview image stored in the file is uploaded, not the RAW itself."
+            note = note_full if full else note_preview
         else:
             with _heic_image(path) as im:
                 im = ImageOps.exif_transpose(im).convert("RGB")
@@ -197,11 +240,7 @@ def prepare(path: Path, size: int, mtime: float) -> Prepared:
                 tmp.replace(out)
             note = "HEIC: converted to JPEG on this computer before upload."
     else:
-        note = (
-            "RAW: the preview image stored in the file is uploaded, not the RAW itself."
-            if kind == "raw"
-            else "HEIC: converted to JPEG on this computer before upload."
-        )
+        note = (note_full if full else note_preview) if kind == "raw" else "HEIC: converted to JPEG on this computer before upload."
     return Prepared(out, path.stem + ".jpg", "image/jpeg", True, note)
 
 

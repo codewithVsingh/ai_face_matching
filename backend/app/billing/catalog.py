@@ -27,6 +27,27 @@ FREE_PLAN = "pinhole"
 FRAMES_PER_UNIT = 10_000  # one "Extra Frames" unit
 
 
+# 22.5: what a plan can include. Which plan has what follows the owner's market-research table; all of it
+# is a draft (D19) the platform administrator can change under Admin > Plans.
+FEATURES = {
+    "logo": "Your logo on galleries",
+    "watermark": "Watermarks",
+    "no_badge": "Galleries without the EventLens name",
+    "proofing": "Client proofing",
+    "invitations": "Digital invitations and RSVP",
+    "analytics_basic": "Event analytics",
+    "analytics_full": "Full analytics and exports",
+    "crm": "Studio CRM",
+    "desktop": "The desktop uploader",
+    "own_domain": "Your own domain",
+}
+_LENS = ("logo", "desktop")
+_PRIME = (*_LENS, "watermark", "no_badge", "proofing")
+_ZOOM = (*_PRIME, "invitations", "analytics_basic")
+_WIDE = (*_ZOOM, "crm", "analytics_full")
+_PANORAMA = (*_WIDE, "own_domain")
+
+
 def rupees(*cycle_rupees: int) -> dict[str, int]:
     """(monthly, quarterly, half-yearly, annual) billed amounts in rupees -> paise."""
     return {c: r * 100 for c, r in zip(CYCLE_MONTHS, cycle_rupees, strict=True)}
@@ -43,15 +64,19 @@ class SeedPlan:
     prices: dict[str, int]
     sort: int
     messages: int | None = None  # SMS + WhatsApp a month (22.3); None = no limit
+    features: tuple[str, ...] | None = None  # None = everything
+    cull: int | None = None  # photos the desktop app may cull a month; None = no limit
+    gallery_days: int | None = None  # None = galleries stay open while the plan is paid
 
 
 SEED_PLANS: tuple[SeedPlan, ...] = (
-    SeedPlan("pinhole", "Pinhole", "free", 2_000, 2, 1, {}, 10, 0),
-    SeedPlan("lens", "Lens", "paid", 20_000, None, 1, rupees(299, 807, 1434, 2508), 20, 100),
-    SeedPlan("prime", "Prime", "paid", 50_000, None, 1, rupees(549, 1482, 2634, 4608), 30, 300),
-    SeedPlan("zoom", "Zoom", "paid", 150_000, None, 2, rupees(1199, 3237, 5754, 10068), 40, 500),
-    SeedPlan("wide", "Wide", "paid", 300_000, None, 3, rupees(1999, 5397, 9594, 16788), 50, 1000),
-    SeedPlan("panorama", "Panorama", "paid", 600_000, None, 5, rupees(3499, 9447, 16794, 29388), 60, 2000),
+    SeedPlan("pinhole", "Pinhole", "free", 2_000, 2, 1, {}, 10, 0, (), 0, 60),
+    SeedPlan("lens", "Lens", "paid", 20_000, None, 1, rupees(299, 807, 1434, 2508), 20, 100, _LENS, 1_000),
+    SeedPlan("prime", "Prime", "paid", 50_000, None, 1, rupees(549, 1482, 2634, 4608), 30, 300, _PRIME, 5_000),
+    SeedPlan("zoom", "Zoom", "paid", 150_000, None, 2, rupees(1199, 3237, 5754, 10068), 40, 500, _ZOOM),
+    SeedPlan("wide", "Wide", "paid", 300_000, None, 3, rupees(1999, 5397, 9594, 16788), 50, 1000, _WIDE),
+    SeedPlan("panorama", "Panorama", "paid", 600_000, None, 5, rupees(3499, 9447, 16794, 29388), 60, 2000,
+             _PANORAMA),
     SeedPlan("darkroom", "Darkroom", "custom", None, None, None, {}, 90),
     SeedPlan("founders", "Founders", "legacy", None, None, None, {}, 99),
 )
@@ -82,6 +107,11 @@ PASS_ACTIVATE_WITHIN_DAYS = 365
 
 # recurring add-ons, priced per unit per MONTH (whole cycle = unit x months)
 ADDON_UNIT_PAISE = {"frames": 9_900, "seats": 9_900}
+# 22.5: bought once for one event
+EVENT_ADDONS = {
+    "keepsake": ("Keepsake Extension: gallery open 12 more months", 19_900),
+    "sponsor": ("Sponsor Strip for one event", 99_900),
+}
 
 
 def ensure_seeded(db: Session) -> None:
@@ -98,6 +128,9 @@ def ensure_seeded(db: Session) -> None:
                     live_event_limit=p.events,
                     seat_limit=p.seats,
                     message_allowance=p.messages,
+                    features=None if p.features is None else list(p.features),
+                    cull_allowance=p.cull,
+                    gallery_days=p.gallery_days,
                     prices=p.prices,
                     sort=p.sort,
                 )

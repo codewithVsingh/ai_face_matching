@@ -13,6 +13,7 @@ from app import account, permissions, team
 from app.api.account_mail import send_verification
 from app.api.account_security import check_code
 from app.audit import audit
+from app.billing import entitlements
 from app.billing import service as billing_service
 from app.config import get_settings
 from app.deps import SESSION_COOKIE, CurrentUser, DbSession
@@ -52,6 +53,7 @@ class MembershipOut(BaseModel):
     logo_url: str | None = None
     capabilities: list[str] = []
     deletion_due_at: datetime | None = None
+    features: list[str] = []  # 22.5: what the workspace's plan includes
 
 
 class MeOut(BaseModel):
@@ -133,6 +135,7 @@ def _me(db, user: User) -> MeOut:
                 else None,
                 capabilities=permissions.capabilities_of(m.role, m.permissions),
                 deletion_due_at=o.deletion_due_at,
+                features=sorted(entitlements.effective(db, o).features),
             )
             for o, m in rows
         ],

@@ -25,6 +25,7 @@ from app.deps import CurrentUser, DbSession, load_membership
 from app.models import (
     BillingInvoice,
     BillingProfile,
+    DarkroomRequest,
     Event,
     EventPass,
     GatewaySubscription,
@@ -69,6 +70,9 @@ def _plan_out(p) -> dict:
     return {
         "key": p.key, "name": p.name, "kind": p.kind, "frame_limit": p.frame_limit,
         "event_limit": p.live_event_limit, "seat_limit": p.seat_limit, "prices": p.prices or {},
+        "features": sorted(catalog.FEATURES if p.features is None else p.features),
+        "cull_allowance": p.cull_allowance, "message_allowance": p.message_allowance,
+        "gallery_days": p.gallery_days,
     }
 
 
@@ -124,6 +128,9 @@ def overview(org_id: uuid.UUID, user: CurrentUser, db: DbSession) -> dict:
             "seats": {"unit": 1, "month_paise": catalog.ADDON_UNIT_PAISE["seats"]},
         },
         "gst_percent": get_settings().gst_rate_percent,
+        "features": sorted(ent.features),
+        "feature_labels": catalog.FEATURES,
+        "event_addons": {k: {"label": v[0], "price_paise": v[1]} for k, v in catalog.EVENT_ADDONS.items()},
         "gateway": _gateway_state(),
         "autopay": autopay.describe(db, org_id, db.get(Subscription, org_id)),
         "autopay_ask_above_paise": autopay.ASK_EVERY_TIME_PAISE,
@@ -197,12 +204,13 @@ def put_profile(org_id: uuid.UUID, body: ProfileIn, user: CurrentUser, db: DbSes
 # =========================================================================================
 class CheckoutIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    kind: Literal["subscription", "addon", "pass"]
+    kind: Literal["subscription", "addon", "pass", "event_addon"]
+    event_id: uuid.UUID | None = None  # 22.5: for an add-on of one event
     plan: str | None = Field(default=None, max_length=40)
     cycle: Literal["monthly", "quarterly", "half_yearly", "annual"] | None = None
     extra_frames: int = Field(default=0, ge=0, le=60)
     extra_seats: int = Field(default=0, ge=0, le=50)
-    addon: Literal["frames", "seats"] | None = None
+    addon: Literal["frames", "seats", "keepsake", "sponsor"] | None = None
     qty: int = Field(default=1, ge=1, le=60)
     sku: str | None = Field(default=None, max_length=20)
     autopay: bool = False  # for a plan: charge it again automatically at the end of each period
@@ -236,9 +244,16 @@ def checkout(org_id: uuid.UUID, body: CheckoutIn, user: CurrentUser, db: DbSessi
             sub = db.get(Subscription, org_id)
             if sub is None or sub.state not in ("active", "past_due") or not sub.period_end:
                 raise _bad("no_paid_plan", "Extra Frames and seats are added to a paid plan. Choose a plan first.")
-            if not body.addon:
+            if body.addon not in catalog.ADDON_UNIT_PAISE:
                 raise _bad("missing_choice", "Choose what to add.")
             inv = invoices.addon_order(db, org, sub, body.addon, body.qty, user.id)
+        elif body.kind == "event_addon":
+            event = db.get(Event, body.event_id) if body.event_id else None
+            if event is None or event.org_id != org_id:
+                raise HTTPException(status.HTTP_404_NOT_FOUND, "Event not found")
+            if body.addon not in catalog.EVENT_ADDONS:
+                raise _bad("missing_choice", "Choose what to add.")
+            inv = invoices.event_addon_order(db, org, body.addon, event, user.id)
         else:
             if not body.sku:
                 raise _bad("missing_choice", "Choose a pass.")
@@ -249,6 +264,8 @@ def checkout(org_id: uuid.UUID, body: CheckoutIn, user: CurrentUser, db: DbSessi
             "cycle_not_available": "That billing period is not available for this plan.",
             "no_period_left": "Your current period has ended; renew your plan first.",
             "unknown_pass": "That pass does not exist.",
+            "nothing_to_extend": "This gallery does not close, so there is nothing to extend.",
+            "already_has_sponsors": "This event can already show sponsors.",
         }
         raise _bad(str(exc), messages.get(str(exc), "That purchase is not available.")) from None
     try:
@@ -582,3 +599,24 @@ async def webhook(provider: str, request: Request, db: DbSession) -> dict:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Bad signature")
     return {"status": result}
 
+
+class DarkroomIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    contact_name: str = Field(min_length=2, max_length=120)
+    email: EmailStr
+    phone: str | None = Field(default=None, max_length=20)
+    message: str = Field(min_length=10, max_length=2000)
+
+
+@router.post("/darkroom", status_code=status.HTTP_201_CREATED)
+def ask_about_darkroom(org_id: uuid.UUID, body: DarkroomIn, user: CurrentUser, db: DbSession) -> dict:
+    """22.5: the custom plan is agreed by hand; this is how a studio asks."""
+    load_membership(db, user, org_id, perm=MANAGE)
+    enforce(db, "billing.edit", f"user:{user.id}")
+    db.add(DarkroomRequest(
+        org_id=org_id, user_id=user.id, contact_name=body.contact_name.strip(), email=str(body.email).lower(),
+        phone=(body.phone or "").strip() or None, message=body.message.strip(),
+    ))
+    audit(db, "billing.darkroom_asked", org_id=org_id, actor=user.id)
+    db.commit()
+    return {"status": "received"}

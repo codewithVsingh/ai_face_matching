@@ -6,7 +6,7 @@ import type { AdminInvoiceRow, AdminPlan, CycleKey, PlatformSettings } from '../
 import { Alert, Badge, Button, Card, ErrorState, PageHeader, PageSpinner, SelectField, StatusDot, TextField, useClientPagination, useToast } from '../../components/ui'
 import { CYCLE_LABEL, invoiceStateText, paymentMethodSummary } from '../../features/billing/billingModel'
 import { formatBytes, formatDate, formatDateTime } from '../../lib/format'
-import { limitText, rupees } from '../../lib/plan'
+import { FEATURE_LABELS, limitText, rupees, NOT_DELIVERED } from '../../lib/plan'
 import {
   accountTypeLabel,
   AdminKpiCard,
@@ -813,21 +813,48 @@ export function AdminWorkspace() {
   )
 }
 
+/** 22.5: studios that asked about the custom plan. */
+function DarkroomRequests() {
+  const qc = useQueryClient()
+  const q = useQuery({ queryKey: ['admin', 'darkroom'], queryFn: adminApi.darkroom })
+  const done = useMutation({ mutationFn: (id: string) => adminApi.darkroomHandled(id), onSuccess: () => void qc.invalidateQueries({ queryKey: ['admin', 'darkroom'] }) })
+  if (!Array.isArray(q.data) || q.data.length === 0) return null
+  return (
+    <section className="mt-8" aria-labelledby="darkroom-h">
+      <h2 id="darkroom-h" className="font-display text-lg font-semibold">Darkroom requests</h2>
+      {done.error && <Alert>{done.error.message}</Alert>}
+      <ul role="list" className="mt-3 space-y-3">
+        {q.data.map((r) => (
+          <li key={r.id} className="rounded-lg border border-line bg-surface p-4">
+            <p className="font-medium">
+              <Link to={`/admin/workspaces/${r.org_id}`} className="hover:underline">{r.org_name}</Link> · {r.contact_name} · {r.email}
+              {r.phone ? ` · ${r.phone}` : ''}
+            </p>
+            <p className="mt-1 whitespace-pre-line text-sm">{r.message}</p>
+            <p className="mt-1 text-xs text-muted">{formatDate(r.created_at)}</p>
+            {r.handled_at ? <StatusDot tone="neutral">Handled</StatusDot> : <Button size="sm" variant="secondary" className="mt-2" onClick={() => done.mutate(r.id)}>Mark handled</Button>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
 // ---- catalogue ---------------------------------------------------------------------------------------------------
 export function AdminPlans() {
   const qc = useQueryClient()
   const toast = useToast()
   const q = useQuery({ queryKey: ['admin', 'plans'], queryFn: adminApi.plans })
   const [edit, setEdit] = useState<AdminPlan | null>(null)
-  const [f, setF] = useState({ name: '', frames: '', events: '', seats: '', messages: '', active: true, prices: {} as Record<string, string> })
+  const [f, setF] = useState({ name: '', frames: '', events: '', seats: '', messages: '', features: [] as string[], cull: '', galleryDays: '', active: true, prices: {} as Record<string, string> })
   const open = (p: AdminPlan) => {
     setEdit(p)
-    setF({ name: p.name, frames: p.frame_limit?.toString() ?? '', events: p.event_limit?.toString() ?? '', seats: p.seat_limit?.toString() ?? '', messages: p.message_allowance?.toString() ?? '', active: p.active, prices: Object.fromEntries(CYCLES.map((c) => [c, p.prices[c] != null ? String(p.prices[c]! / 100) : ''])) })
+    setF({ name: p.name, frames: p.frame_limit?.toString() ?? '', events: p.event_limit?.toString() ?? '', seats: p.seat_limit?.toString() ?? '', messages: p.message_allowance?.toString() ?? '', features: p.features ?? [], cull: p.cull_allowance?.toString() ?? '', galleryDays: p.gallery_days?.toString() ?? '', active: p.active, prices: Object.fromEntries(CYCLES.map((c) => [c, p.prices[c] != null ? String(p.prices[c]! / 100) : ''])) })
   }
   const save = useMutation({
     mutationFn: (reason: string) =>
       adminApi.editPlan(edit!.key, {
-        name: f.name, frame_limit: f.frames ? Number(f.frames) : null, event_limit: f.events ? Number(f.events) : null, seat_limit: f.seats ? Number(f.seats) : null, message_allowance: f.messages ? Number(f.messages) : null, active: f.active,
+        name: f.name, frame_limit: f.frames ? Number(f.frames) : null, event_limit: f.events ? Number(f.events) : null, seat_limit: f.seats ? Number(f.seats) : null, message_allowance: f.messages ? Number(f.messages) : null, features: f.features, cull_allowance: f.cull ? Number(f.cull) : null, gallery_days: f.galleryDays ? Number(f.galleryDays) : null, active: f.active,
         prices: Object.fromEntries(CYCLES.filter((c) => f.prices[c]).map((c) => [c, Math.round(Number(f.prices[c]) * 100)])), reason,
       }),
     onSuccess: () => {
@@ -888,6 +915,24 @@ export function AdminPlans() {
           <TextField label="Seats" type="number" value={f.seats} onChange={(e) => setF({ ...f, seats: e.target.value })} />
         </div>
         <TextField label="SMS and WhatsApp a month" type="number" min={0} value={f.messages} onChange={(e) => setF({ ...f, messages: e.target.value })} hint="Charged to the platform’s own account. Empty = no limit, 0 = none." />
+        <div className="grid grid-cols-2 gap-2">
+          <TextField label="Photos culled a month" type="number" min={0} value={f.cull} onChange={(e) => setF({ ...f, cull: e.target.value })} hint="Empty = no limit" />
+          <TextField label="Days a gallery stays open" type="number" min={1} value={f.galleryDays} onChange={(e) => setF({ ...f, galleryDays: e.target.value })} hint="Empty = while paid" />
+        </div>
+        <fieldset>
+          <legend className="mb-1.5 text-sm font-medium">The plan includes</legend>
+          <div className="grid gap-1 sm:grid-cols-2">
+            {Object.entries(FEATURE_LABELS).map(([key, label]) => (
+              <label key={key} className="flex items-start gap-2 text-sm">
+                <input type="checkbox" checked={f.features.includes(key)} onChange={(e) => setF({ ...f, features: e.target.checked ? [...f.features, key] : f.features.filter((x) => x !== key) })} />
+                <span>
+                  {label}
+                  {NOT_DELIVERED.includes(key) && <span className="block text-xs text-muted">Not built yet; customers do not see it</span>}
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
         {edit?.kind === 'paid' && (
           <div className="grid grid-cols-2 gap-2">
             {CYCLES.map((c) => <TextField key={c} label={`${CYCLE_LABEL[c]} (₹)`} type="number" min={0} value={f.prices[c] ?? ''} onChange={(e) => setF({ ...f, prices: { ...f.prices, [c]: e.target.value } })} />)}
@@ -895,6 +940,7 @@ export function AdminPlans() {
         )}
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.active} onChange={(e) => setF({ ...f, active: e.target.checked })} /> For sale</label>
       </ReasonDialog>
+      <DarkroomRequests />
     </>
   )
 }
@@ -1223,6 +1269,7 @@ export function AdminSettings() {
         sac_code: f?.sac_code || null,
         invoice_footer: f?.invoice_footer || null,
         grace_days: f?.grace_days ?? 7,
+        free_workspace_limit: f?.free_workspace_limit,
         reason,
       }),
     onSuccess: (r) => {
@@ -1267,6 +1314,7 @@ export function AdminSettings() {
             <p className="mb-3 text-xs text-muted">How long a workspace keeps active limits while a renewal payment is overdue.</p>
             <div className="max-w-xs">
               <TextField label="Grace days after a plan ends" type="number" min={0} max={60} value={f.grace_days} onChange={(e) => setF({ ...f, grace_days: Number(e.target.value) || 0 })} />
+              <TextField label="Free workspaces one person may own" type="number" min={1} max={10} value={f.free_workspace_limit ?? 2} onChange={(e) => setF({ ...f, free_workspace_limit: Number(e.target.value) || 1 })} />
             </div>
           </Card>
 

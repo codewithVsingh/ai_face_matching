@@ -2,6 +2,7 @@ import { NavLink, Outlet } from 'react-router'
 import { PermissionDenied } from '../../components/ui'
 import { cn } from '../../lib/format'
 import { useCrm } from '../../features/crm/bits'
+import { FeatureNotice } from '../../features/billing/FeatureNotice'
 
 type Tab = { to: string; label: string; end?: boolean; needs?: 'finance' | 'manage' }
 const TABS: Tab[] = [
@@ -51,6 +52,7 @@ export default function CrmLayout() {
           ))}
         </ul>
       </nav>
+      <FeatureNotice feature="crm" />
       <Outlet />
     </div>
   )

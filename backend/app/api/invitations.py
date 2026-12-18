@@ -21,8 +21,9 @@ from sqlalchemy.exc import IntegrityError
 from app import invitations as rules
 from app import mailer
 from app.audit import audit
+from app.billing import entitlements
 from app.deps import CurrentUser, DbSession, event_has_perm, load_event
-from app.models import Event, Invitation, RsvpResponse
+from app.models import Event, Invitation, Organization, RsvpResponse
 from app.proofing_export import neutralise
 from app.ratelimit import enforce
 from app.security import hash_password
@@ -249,6 +250,7 @@ def save_draft(
     event_id: uuid.UUID, body: rules.InvitationContent, user: CurrentUser, db: DbSession
 ) -> InvitationOut:
     event = load_event(db, user, event_id, need="invitation.manage")
+    entitlements.require_feature(db, db.get(Organization, event.org_id), "invitations")
     if (bad := _not_an_event(event)) is not None:
         raise bad
     if event.state != "active":
@@ -266,6 +268,7 @@ def save_draft(
 @router.post("/events/{event_id}/invitation/publish", response_model=InvitationOut)
 def publish(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> InvitationOut:
     event = load_event(db, user, event_id, need="invitation.manage")
+    entitlements.require_feature(db, db.get(Organization, event.org_id), "invitations")
     if (bad := _not_an_event(event)) is not None:
         raise bad
     if event.state != "active":
@@ -304,6 +307,7 @@ def update_settings(
 ) -> InvitationOut:
     """The RSVP rules and the password. They apply at once: they are not part of the draft."""
     event = load_event(db, user, event_id, need="invitation.manage")
+    entitlements.require_feature(db, db.get(Organization, event.org_id), "invitations")
     if (bad := _not_an_event(event)) is not None:
         raise bad
     sent = body.model_fields_set
@@ -475,6 +479,7 @@ def export_replies(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> Res
 def remind_now(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> ReminderResult:
     """Send the reminder now to every guest who said yes or maybe and confirmed an address."""
     event = load_event(db, user, event_id, need="invitation.manage")
+    entitlements.require_feature(db, db.get(Organization, event.org_id), "invitations")
     enforce(db, "invite.remind", f"user:{user.id}")
     inv = db.get(Invitation, event.id)
     now = datetime.now(UTC)

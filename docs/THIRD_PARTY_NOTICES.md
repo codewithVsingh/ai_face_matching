@@ -95,3 +95,15 @@ No new runtime dependency was added in Phase 7 (HMAC, hashing, sockets and Postg
 | 2026-12-14 | `@fontsource-variable/inter` (already listed above, D7) | SIL OFL 1.1 | default sans-serif for every gallery; heading font of the Modern Corporate theme |
 
 The OFL allows bundling and redistribution with software; the fonts are not sold on their own and keep their names. The packages ship the Latin, Latin Extended, Cyrillic and Vietnamese (Greek too for Source Serif) subsets (see D12 for other scripts). No new Python dependency was added in Phase 15.
+
+## Phase 22.6 desktop packaging (2026-12-18; `desktop/winbuild/requirements-build.txt`)
+
+| What | Licence | Use and conditions |
+|---|---|---|
+| `PyInstaller` 6.22 (build tool) | GPL-2.0-or-later **with** the PyInstaller exception for bundled programs | builds `EventLens.exe`; not shipped itself |
+| `rawpy` 0.28 (wrapper) and **LibRaw** (`raw_r.dll`) | MIT; LibRaw LGPL-2.1 (the GPL2/GPL3 demosaic packs are **not** included in the wheel) | full RAW development. The DLL stays a separate file in the one-folder build so it can be replaced; keep `LICENSE.LibRaw` with each release and offer LibRaw's source |
+| `pystray` 0.19 | LGPL-3.0 | notification-area icon, separate files in the one-folder build; ship the licence text |
+| `keyring` 25, `pywin32-ctypes`, `jaraco.*`, `six`, `altgraph`, `pefile` | MIT / BSD-3-Clause | Windows Credential Manager access and build support |
+| Inno Setup 6 (installer builder, **not installed yet**) | Inno Setup licence (free for commercial use) | would compile `installer.iss`; confirm before installing |
+
+No code was copied from any of them. `pillow-heif` is still not used (GPL wheel).

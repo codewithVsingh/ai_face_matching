@@ -3,9 +3,15 @@
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
+
+
+def frozen() -> bool:
+    """True in the installed (PyInstaller) app."""
+    return bool(getattr(sys, "frozen", False))
 
 
 def home() -> Path:
@@ -47,4 +53,6 @@ def models_dir() -> Path:
     raw = os.environ.get("EVENTLENS_MODELS")
     if raw:
         return Path(raw)
+    if frozen():  # the installer puts the model next to the program
+        return Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent)) / "models"
     return Path(__file__).resolve().parents[2] / "models"

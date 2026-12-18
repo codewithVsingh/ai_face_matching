@@ -9,7 +9,7 @@ import uuid
 from datetime import UTC, date, datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, or_, select
 
@@ -27,6 +27,7 @@ from app.crm.common import (
     not_found,
     opt_block,
     opt_line,
+    plan_writes,
     settings_of,
 )
 from app.deps import CurrentUser, DbSession
@@ -43,7 +44,7 @@ from app.models import (
 )
 from app.ratelimit import enforce
 
-router = APIRouter(prefix="/api/workspaces/{org_id}/crm", tags=["crm"])
+router = APIRouter(prefix="/api/workspaces/{org_id}/crm", tags=["crm"], dependencies=[Depends(plan_writes)])
 
 DocKind = Literal["quote", "contract", "invoice"]
 WRITE = {"quote": "crm.manage", "contract": "crm.manage", "invoice": "finance.manage"}

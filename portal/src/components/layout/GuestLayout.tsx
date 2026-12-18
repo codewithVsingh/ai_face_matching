@@ -97,10 +97,12 @@ export function GuestLayout() {
       <a href="#main" className="sr-only-focusable guest-on-ink fixed left-3 top-3 z-50 rounded px-3 py-2">
         Skip to content
       </a>
-      <header className="guest-brand-bar" aria-label={APP_NAME}>
-        <Logo className="size-6 shrink-0" />
-        <span className="font-display text-base font-semibold tracking-tight">{APP_NAME}</span>
-      </header>
+      {s.platform_badge !== false && (
+        <header className="guest-brand-bar" aria-label={APP_NAME}>
+          <Logo className="size-6 shrink-0" />
+          <span className="font-display text-base font-semibold tracking-tight">{APP_NAME}</span>
+        </header>
+      )}
       {s.access.preview && (
         <div className="guest-preview-bar" role="status">
           <span>

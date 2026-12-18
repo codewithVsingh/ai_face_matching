@@ -253,7 +253,10 @@ def test_the_code_has_no_way_to_delete_move_or_rename_a_source_photo():
     token handling. Anything new has to be added here on purpose."""
     pkg = Path(formats.__file__).parent
     pattern = re.compile(r"\.unlink\(|os\.remove|os\.unlink|rmtree|\.rename\(|\.replace\((?![\"'])|shutil\.move|os\.replace|os\.rename|send2trash|\.rmdir\(")
-    allowed = {"formats.py", "tokenstore.py"}
+    # formats.py writes converted copies in the app's cache; tokenstore.py its own key file; updater.py removes
+    # installers it downloaded into the app's own updates folder; instance.py its own session file. None of
+    # them is ever given a path inside a photo folder.
+    allowed = {"formats.py", "tokenstore.py", "updater.py", "instance.py"}
     hits = {}
     for f in pkg.rglob("*.py"):
         found = [ln for ln in f.read_text(encoding="utf-8").splitlines() if pattern.search(ln) and not ln.lstrip().startswith(("#", '"""'))]

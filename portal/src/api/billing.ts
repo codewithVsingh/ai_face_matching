@@ -14,6 +14,10 @@ export type PlanOut = {
   event_limit: number | null
   seat_limit: number | null
   prices: Partial<Record<CycleKey, number>>
+  features?: string[]
+  cull_allowance?: number | null
+  message_allowance?: number | null
+  gallery_days?: number | null
 }
 
 export type PassState = 'unused' | 'active' | 'ended' | 'expired'
@@ -56,6 +60,10 @@ export type BillingOverview = {
   pass_skus: { sku: string; label: string; count: number; frames: number; valid_days: number; price_paise: number }[]
   addons: { frames: { unit: number; month_paise: number }; seats: { unit: number; month_paise: number } }
   gst_percent: number
+  /** 22.5 */
+  features?: string[]
+  feature_labels?: Record<string, string>
+  event_addons?: Record<'keepsake' | 'sponsor', { label: string; price_paise: number }>
   gateway: GatewayState
   /** 22.4: automatic payment of the plan */
   autopay?: AutopayState
@@ -127,6 +135,7 @@ export type CheckoutBody =
   | { kind: 'subscription'; plan: string; cycle: CycleKey; extra_frames?: number; extra_seats?: number; autopay?: boolean }
   | { kind: 'addon'; addon: 'frames' | 'seats'; qty: number }
   | { kind: 'pass'; sku: string }
+  | { kind: 'event_addon'; addon: 'keepsake' | 'sponsor'; event_id: string }
 
 export type ManualLineInput = { description: string; quantity: number; unit_paise: number }
 
@@ -234,6 +243,7 @@ export const billingApi = {
   resume: (org: string) => api<{ cancel_at_period_end: boolean }>(`${base(org)}/resume`, { method: 'POST' }),
   activatePass: (org: string, passId: string, eventId: string) =>
     api<PassOut>(`${base(org)}/passes/${passId}/activate`, { method: 'POST', json: { event_id: eventId } }),
+  askDarkroom: (org: string, b: { contact_name: string; email: string; phone?: string; message: string }) => api<{ status: string }>(`${base(org)}/darkroom`, { method: 'POST', json: b }),
   invoices: (org: string) => api<InvoiceRow[]>(`${base(org)}/invoices`),
   invoicesPaged: async (org: string, offset = 0, limit = 15): Promise<{ total: number; items: InvoiceRow[] }> => {
     const res = await api<InvoiceRow[] | { total: number; items: InvoiceRow[] }>(
@@ -497,6 +507,7 @@ export type AdminStorageUserRow = AdminUserStorage & {
   share_pct: number
 }
 export type AdminPlan = PlanOut & { active: boolean; sort?: number; message_allowance?: number | null }
+export type DarkroomRow = { id: string; org_id: string; org_name: string; contact_name: string; email: string; phone: string | null; message: string; created_at: string; handled_at: string | null }
 export type PlatformSettings = {
   supplier_name: string | null
   supplier_gstin: string | null
@@ -504,6 +515,7 @@ export type PlatformSettings = {
   sac_code: string | null
   invoice_footer: string | null
   grace_days: number
+  free_workspace_limit?: number
   supplier_state_code?: string | null
 }
 export type WebhookRow = {
@@ -567,7 +579,9 @@ export const adminApi = {
     return api<{ items: AdminInvoiceRow[]; total: number; summary?: AdminInvoiceSummary }>(`${A}/invoices?${qs(p)}`)
   },
   plans: () => api<AdminPlan[]>(`${A}/plans`),
-  editPlan: (key: string, b: { name: string; frame_limit: number | null; event_limit: number | null; seat_limit: number | null; message_allowance: number | null; prices: Record<string, number>; active: boolean; reason: string }) =>
+  darkroom: () => api<DarkroomRow[]>(`${A}/darkroom`),
+  darkroomHandled: (id: string) => post<{ status: string }>(`/darkroom/${id}/handled`, {}),
+  editPlan: (key: string, b: { name: string; frame_limit: number | null; event_limit: number | null; seat_limit: number | null; message_allowance: number | null; features?: string[] | null; cull_allowance?: number | null; gallery_days?: number | null; prices: Record<string, number>; active: boolean; reason: string }) =>
     api<{ key: string }>(`${A}/plans/${key}`, { method: 'PUT', json: b }),
   settings: () => api<PlatformSettings>(`${A}/settings`),
   saveSettings: (b: Partial<PlatformSettings> & { reason: string }) => api<PlatformSettings>(`${A}/settings`, { method: 'PUT', json: b }),

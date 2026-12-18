@@ -2,12 +2,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { openRazorpay } from '../../lib/razorpay'
+import { useActiveWorkspace } from '../../lib/workspace'
 import { billingApi } from '../../api/billing'
 import type { BillingOverview, BillingProfile, CheckoutBody, CheckoutOut, CycleKey, Invoice, PassOut, PlanOut } from '../../api/billing'
 import { events as eventsApi } from '../../api/photographer'
 import { Alert, Badge, Button, Card, CheckField, Dialog, Pager, SelectField, TextAreaField, TextField, useClientPagination, useToast } from '../../components/ui'
 import { cn, formatDate } from '../../lib/format'
-import { limitText, planLimitOf, rupees } from '../../lib/plan'
+import { limitText, planLimitOf, rupees, NOT_DELIVERED } from '../../lib/plan'
 import { CYCLE_LABEL, invoiceStateText, passStateText, paymentMethodSummary, percent, perMonth, saving } from './billingModel'
 
 /** Phase 22 building blocks of the Subscription page. Every price on the page is a DRAFT until the owner settles D19. */
@@ -119,7 +120,10 @@ export function PlanCards({ o, onChoose }: { o: BillingOverview; onChoose: (plan
       </div>
       <p className="mt-2 text-xs text-muted">The prices shown are drafts and may change before launch.</p>
       <ul className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3" role="list">
-        {o.plans.map((p) => {
+        {o.plans.map((p, index) => {
+          // each plan lists what it adds to the one before
+          const before = o.plans[index - 1]?.features ?? []
+          const added = (p.features ?? []).filter((f) => !before.includes(f) && !NOT_DELIVERED.includes(f))
           const current = p.key === o.current.plan_key && o.current.state !== 'expired'
           const price = p.prices[cycle]
           const s = saving(p, cycle)
@@ -144,7 +148,12 @@ export function PlanCards({ o, onChoose }: { o: BillingOverview; onChoose: (plan
                   <li>
                     {p.seat_limit ?? 'Unlimited'} team {p.seat_limit === 1 ? 'seat' : 'seats'}
                   </li>
+                  {added.map((f) => (
+                    <li key={f}>{o.feature_labels?.[f] ?? f}</li>
+                  ))}
+                  {p.gallery_days != null && <li>Galleries open to guests for {p.gallery_days} days</li>}
                 </ul>
+                {index > 0 && p.features && <p className="mt-1 text-xs text-muted">And everything in {o.plans[index - 1]!.name}.</p>}
                 {p.kind === 'paid' && (
                   <Button className="mt-4" variant={current ? 'secondary' : 'primary'} disabled={!canBuy || price == null} onClick={() => onChoose(p, cycle)}>
                     {current ? 'Renew' : 'Choose'} {p.name}
@@ -155,10 +164,55 @@ export function PlanCards({ o, onChoose }: { o: BillingOverview; onChoose: (plan
           )
         })}
       </ul>
-      <p className="mt-3 text-sm text-muted">
-        Need more than Panorama, or a plan built around a company? The Darkroom plan is arranged individually; ask platform support.
-      </p>
+      <DarkroomAsk canAsk={o.can_manage} />
     </section>
+  )
+}
+
+/** 22.5: the custom plan is agreed by hand. */
+function DarkroomAsk({ canAsk }: { canAsk: boolean }) {
+  const { active, me } = useActiveWorkspace()
+  const toast = useToast()
+  const [open, setOpen] = useState(false)
+  const [f, setF] = useState({ contact_name: '', email: '', phone: '', message: '' })
+  const send = useMutation({
+    mutationFn: () => billingApi.askDarkroom(active!.org_id, { ...f, phone: f.phone || undefined }),
+    onSuccess: () => {
+      toast.show('Sent. We will write to you about the Darkroom plan.', 'success')
+      setOpen(false)
+    },
+  })
+  return (
+    <>
+      <p className="mt-3 text-sm text-muted">
+        Need more than Panorama, or a plan built around a company? The Darkroom plan is arranged individually.{' '}
+        {canAsk && (
+          <button type="button" className="font-medium text-brand-700 underline" onClick={() => { setF((x) => ({ ...x, contact_name: x.contact_name || (me?.display_name ?? ''), email: x.email || (me?.email ?? '') })); setOpen(true) }}>
+            Ask about Darkroom
+          </button>
+        )}
+      </p>
+      <Dialog
+        open={open}
+        onClose={() => setOpen(false)}
+        title="Ask about the Darkroom plan"
+        size="sm"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setOpen(false)}>Cancel</Button>
+            <Button loading={send.isPending} disabled={f.contact_name.trim().length < 2 || !f.email.includes('@') || f.message.trim().length < 10} onClick={() => send.mutate()}>Send</Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <TextField label="Your name" value={f.contact_name} maxLength={120} onChange={(e) => setF({ ...f, contact_name: e.target.value })} />
+          <TextField label="E-mail" type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
+          <TextField label="Phone (optional)" value={f.phone} maxLength={20} onChange={(e) => setF({ ...f, phone: e.target.value })} />
+          <TextAreaField label="What do you need?" rows={4} maxLength={2000} value={f.message} onChange={(e) => setF({ ...f, message: e.target.value })} />
+          {send.error && <Alert>{send.error.message}</Alert>}
+        </div>
+      </Dialog>
+    </>
   )
 }
 
@@ -198,6 +252,14 @@ export function CheckoutDialog({ org, o, body, label, onClose }: { org: string; 
     setResult(null)
     setAutomatic(false)
   }, [body])
+  const addon = body?.kind === 'event_addon' ? body : null
+  const refresh = () => void qc.invalidateQueries({ queryKey: billingKey(org) })
+  // An add-on changes the event it was bought for. The event is read again on closing, not before:
+  // the screen that opened this dialog may disappear with the change, and the receipt with it.
+  const close = () => {
+    if (addon && result) void qc.invalidateQueries({ queryKey: ['event', addon.event_id] })
+    onClose()
+  }
   const create = useMutation({ mutationFn: (b: CheckoutBody) => billingApi.checkout(org, b), onSuccess: (r) => setOrder(r) })
   const windowPay = useMutation({
     mutationFn: async () => {
@@ -211,20 +273,20 @@ export function CheckoutDialog({ org, o, body, label, onClose }: { org: string; 
     onSuccess: (r) => {
       if (!r) return
       setResult(r.state === 'paid' ? 'applied' : 'waiting')
-      void qc.invalidateQueries({ queryKey: billingKey(org) })
+      refresh()
     },
   })
   const sim = useMutation({
     mutationFn: (outcome: 'paid' | 'failed') => billingApi.simulate(org, order!.invoice.id, outcome),
     onSuccess: (r) => {
       setResult(r.result)
-      void qc.invalidateQueries({ queryKey: billingKey(org) })
-      if (r.result === 'applied' || r.result === 'duplicate') toast.show('Payment received. Your plan is updated.', 'success')
+      refresh()
+      if (r.result === 'applied' || r.result === 'duplicate') toast.show(addon ? 'Payment received.' : 'Payment received. Your plan is updated.', 'success')
     },
   })
   const limit = planLimitOf(create.error)
   return (
-    <Dialog open={!!body} onClose={onClose} title={`Buy ${label}`} size="md" footer={<Button variant="secondary" onClick={onClose}>{result ? 'Close' : 'Cancel'}</Button>}>
+    <Dialog open={!!body} onClose={close} title={`Buy ${label}`} size="md" footer={<Button variant="secondary" onClick={close}>{result ? 'Close' : 'Cancel'}</Button>}>
       {!order && (
         <div className="space-y-3">
           <p className="text-sm">
@@ -276,11 +338,20 @@ export function CheckoutDialog({ org, o, body, label, onClose }: { org: string; 
       {order && result && (
         <div className="space-y-3">
           {result === 'applied' || result === 'duplicate' ? (
-            <Alert tone="good">Paid. Invoice {sim.data?.invoice.number ?? windowPay.data?.invoice?.number ?? ''} was issued and your plan is updated. <Link to="/app/subscription" className="underline" onClick={onClose}>Back to Subscription</Link></Alert>
+            <Alert tone="good">
+              Paid. Invoice {sim.data?.invoice.number ?? windowPay.data?.invoice?.number ?? ''} was issued{' '}
+              {addon ? (
+                addon.addon === 'keepsake' ? 'and the gallery now stays open longer.' : 'and sponsors can now be shown on this event.'
+              ) : (
+                <>
+                  and your plan is updated. <Link to="/app/subscription" className="underline" onClick={onClose}>Back to Subscription</Link>
+                </>
+              )}
+            </Alert>
           ) : result === 'waiting' ? (
-            <Alert tone="neutral">Your payment is being confirmed. The plan and invoice appear here in a few minutes; do not pay again.</Alert>
+            <Alert tone="neutral">Your payment is being confirmed. It appears here, with the invoice, in a few minutes; do not pay again.</Alert>
           ) : (
-            <Alert tone="warn">The payment did not go through, so nothing was changed. You can try again from the plans below.</Alert>
+            <Alert tone="warn">The payment did not go through, so nothing was changed. You can try again.</Alert>
           )}
         </div>
       )}

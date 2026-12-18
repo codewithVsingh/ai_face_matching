@@ -358,7 +358,7 @@ def test_a_client_with_only_a_number_can_still_say_stop(client, proofing, texts,
 def test_the_plan_limits_text_messages_each_month(client, owner, proofing, texts, db):
     org = uuid.UUID(org_of(client))
     catalog.ensure_seeded(db)
-    db.add(Subscription(org_id=org, plan_key="lens", state="active", overrides={"messages": 1}))
+    db.add(Subscription(org_id=org, plan_key="prime", state="active", overrides={"messages": 1}))  # proofing is a Prime feature since 22.5
     db.commit()
     assert _send(client, proofing, "sms").json()["result"] == "queued"
     assert _send(client, proofing, "whatsapp").json()["result"] == "over_allowance"

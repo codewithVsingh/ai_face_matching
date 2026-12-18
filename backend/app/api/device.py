@@ -10,16 +10,17 @@ a pairing code (after it was shown) or a signed URL to anyone but the computer t
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Header, HTTPException, Query, Request, Response, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
-from app import devices
+from app import devices, outbox
 from app.api import uploads as up
 from app.audit import audit
+from app.billing import entitlements
 from app.deps import CurrentUser, DbSession, load_event, load_membership
 from app.models import (
     UPLOAD_ACTIVE_STATES,
@@ -28,6 +29,7 @@ from app.models import (
     Event,
     Folder,
     MediaAsset,
+    MessageUsage,
     Organization,
     UploadSession,
     User,
@@ -78,6 +80,7 @@ def _device_out(d: DesktopDevice, owner: str, mine: bool) -> DeviceOut:
 def create_pairing(org_id: uuid.UUID, response: Response, user: CurrentUser, db: DbSession):
     response.headers.update(NO_STORE)
     member = load_membership(db, user, org_id, perm=devices.NEED)
+    entitlements.require_feature(db, db.get(Organization, org_id), "desktop")
     enforce(db, "device.create", str(user.id))
     try:
         code, expires = devices.create_pairing(db, member)
@@ -349,6 +352,7 @@ def create_upload(
     idempotency_key: Annotated[str, Header(alias="Idempotency-Key")],
 ):
     ev = _event(db, ctx, event_id)
+    entitlements.require_feature(db, db.get(Organization, ev.org_id), "desktop")
     return up.create_upload(ev.id, body, response, ctx.user, db, registry, idempotency_key)
 
 
@@ -413,3 +417,34 @@ def cancel_upload(
     _session(db, ctx, session_id)
     return up.cancel_upload(session_id, response, ctx.user, db, registry)
 
+
+class CullIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    photos: int = Field(ge=1, le=200_000)
+
+
+@router.post("/device/cull")
+def take_cull_allowance(body: CullIn, ctx: devices.CurrentDevice, response: Response, db: DbSession) -> dict:
+    """22.5: the desktop app asks before it culls a folder, and the photos are counted for the month.
+    Culling itself runs on the studio's computer, so this is a meter, not a lock."""
+    response.headers.update(NO_STORE)
+    enforce(db, "device.call", str(ctx.device.id))
+    org = db.get(Organization, ctx.device.org_id, with_for_update=True)
+    entitlements.require_feature(db, org, "desktop")
+    limit = entitlements.effective(db, org).cull_allowance
+    month = outbox.month_of(datetime.now(UTC))
+    row = db.get(MessageUsage, (org.id, month, "cull"))
+    used = row.count if row else 0
+    if limit is not None and used + body.photos > limit:
+        raise entitlements.PlanLimit(
+            "plan_limit",
+            f"Your plan culls {limit:,} photos a month and {max(limit - used, 0):,} are left. "
+            "A larger plan has more.",
+            what="cull", limit=limit, used=used,
+        )
+    if row is None:
+        db.add(MessageUsage(org_id=org.id, month=month, channel="cull", count=body.photos))
+    else:
+        row.count = used + body.photos
+    db.commit()
+    return {"allowed": True, "used": used + body.photos, "limit": limit}

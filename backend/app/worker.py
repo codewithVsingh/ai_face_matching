@@ -43,6 +43,7 @@ from app import (
     workspace_lifecycle,
 )
 from app.audit import audit
+from app.billing import keepsake
 from app.billing import lifecycle as billing_lifecycle
 from app.config import get_settings
 from app.crm import sweep as crm_sweep
@@ -618,6 +619,10 @@ def main(argv: list[str] | None = None) -> int:
             _guarded(
                 "plan periods and unpaid orders",
                 lambda: _with_db(lambda db, _s: billing_lifecycle.sweep(db), storage),
+            )
+            _guarded(
+                "galleries about to close",
+                lambda: _with_db(lambda db, _s: keepsake.warn(db), storage),
             )
             _guarded(
                 "automatic re-scan after a settings change",

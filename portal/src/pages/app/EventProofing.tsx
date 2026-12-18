@@ -8,6 +8,7 @@ import { plural } from '../../features/proofing/proofModel'
 import { can } from '../../lib/events'
 import { formatDateTime } from '../../lib/format'
 import { useProofings } from './queries'
+import { FeatureNotice } from '../../features/billing/FeatureNotice'
 
 const scopeText = (p: Proofing) => (p.album_title ? `Album: ${p.album_title}` : p.collection_title ? `Collection: ${p.collection_title}` : 'Whole event')
 
@@ -25,6 +26,7 @@ export default function EventProofing() {
 
   return (
     <div className="space-y-5">
+      <FeatureNotice feature="proofing" />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="max-w-2xl text-[15px] text-muted">
           A proofing lets each client choose their photos from a private link: select, mark “Maybe”, reject, favourite and leave notes. You set how many they may pick and by when, then review, approve or reopen what they submit and export the file names.

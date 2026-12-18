@@ -6,16 +6,24 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import notifications
 from app.audit import audit
 from app.billing import autopay, catalog, invoices, refunds
+from app.billing.entitlements import PlanLimit
 from app.billing.gateway import Gateway, WebhookEvent
 from app.config import get_settings
-from app.models import BillingInvoice, GatewaySubscription, Organization, PaymentEvent, Subscription
+from app.models import (
+    BillingInvoice,
+    GatewaySubscription,
+    Membership,
+    Organization,
+    PaymentEvent,
+    Subscription,
+)
 
 
 def start_workspace_plan(db: Session, org: Organization) -> None:
@@ -27,6 +35,30 @@ def start_workspace_plan(db: Session, org: Organization) -> None:
         return
     db.add(Subscription(org_id=org.id, plan_key=key, state="active"))
     db.flush()
+
+
+def check_free_workspaces(db: Session, user_id: uuid.UUID) -> None:
+    """22.5: a new workspace starts on the free plan, so one person may not own many of those."""
+    if get_settings().new_workspace_plan != catalog.FREE_PLAN:
+        return
+    limit = invoices.platform_settings(db).free_workspace_limit
+    free = db.scalar(
+        select(func.count())
+        .select_from(Membership)
+        .join(Organization, Organization.id == Membership.org_id)
+        .join(Subscription, Subscription.org_id == Membership.org_id)
+        .where(
+            Membership.user_id == user_id, Membership.role == "owner", Organization.deleted_at.is_(None),
+            or_(Subscription.plan_key == catalog.FREE_PLAN, Subscription.state.in_(("expired", "canceled"))),
+        )
+    )
+    if (free or 0) >= limit:
+        raise PlanLimit(
+            "plan_limit",
+            f"You already own {free} {'workspace' if free == 1 else 'workspaces'} on the free plan, which is "
+            "the most allowed. Choose a plan for one of them to make another.",
+            what="workspaces", limit=limit, used=free,
+        )
 
 
 def rupees(paise: int) -> str:

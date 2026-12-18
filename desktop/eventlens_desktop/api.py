@@ -91,6 +91,10 @@ class DeviceClient:
     def me(self) -> dict:
         return self._call("GET", "/api/device/me").json()
 
+    def cull_allowance(self, photos: int) -> None:
+        """Ask the workspace's plan for this many photos to be culled; the server counts them."""
+        self._call("POST", "/api/device/cull", json={"photos": photos})
+
     def events(self) -> list[dict]:
         return self._call("GET", "/api/device/events").json()
 

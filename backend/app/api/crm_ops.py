@@ -14,12 +14,13 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import APIRouter, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, or_, select
 
 from app import permissions
 from app.audit import audit
+from app.billing import keepsake
 from app.crm import docs as crmdocs
 from app.crm.common import (
     conflict,
@@ -31,6 +32,7 @@ from app.crm.common import (
     not_found,
     opt_block,
     opt_line,
+    plan_writes,
 )
 from app.deps import CurrentUser, DbSession, load_event, load_membership
 from app.invitations import _esc, _fold  # the one iCalendar line-escaping/folding implementation
@@ -48,6 +50,7 @@ from app.models import (
     JobAssignment,
     MediaAsset,
     Membership,
+    Organization,
     ProofClient,
     Proofing,
     User,
@@ -55,8 +58,8 @@ from app.models import (
 from app.ratelimit import enforce
 from app.team import event_assign as team_assign
 
-router = APIRouter(prefix="/api/workspaces/{org_id}/crm", tags=["crm"])
-events_router = APIRouter(prefix="/api/events", tags=["crm"])
+router = APIRouter(prefix="/api/workspaces/{org_id}/crm", tags=["crm"], dependencies=[Depends(plan_writes)])
+events_router = APIRouter(prefix="/api/events", tags=["crm"], dependencies=[Depends(plan_writes)])
 
 
 def _zone(v: str) -> str:
@@ -476,6 +479,7 @@ def create_event_from_job(
         created_by=user.id,
     )
     db.add(ev)
+    keepsake.start(db, db.get(Organization, org_id), ev)
     db.flush()
     j.event_id = ev.id
     audit(

@@ -7,6 +7,7 @@ import { Alert, Badge, Button, Card, CheckField, ConfirmDialog, EmptyState, Page
 import { can } from '../../lib/events'
 import { cn } from '../../lib/format'
 import { useActiveWorkspace } from '../../lib/workspace'
+import { EventAddOn } from '../../features/billing/EventAddOn'
 
 const TEXT_POSITIONS: { id: TextPosition; label: string }[] = [
   { id: 'tiled', label: 'Repeated across the photo' },
@@ -30,6 +31,12 @@ export default function EventSponsors() {
   const list = useQuery({ queryKey: ['sponsors', event.id], queryFn: () => sponsorsApi.list(event.id) })
   return (
     <div className="space-y-5">
+      {event.sponsor_strip === false && (
+        <Alert tone="warn">
+          <p className="mb-2">Showing sponsors on this event needs the Sponsor Strip add-on.</p>
+          <EventAddOn eventId={event.id} addon="sponsor" />
+        </Alert>
+      )}
       <p className="max-w-2xl text-[15px] text-muted">
         Thank your sponsors on the guest gallery and put a logo or your name on the photos guests see. Originals and your own views are never stamped.
       </p>

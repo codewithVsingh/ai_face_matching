@@ -184,7 +184,8 @@ def month_of(now: datetime) -> date:
 def used_this_month(db: Session, org_id: uuid.UUID, now: datetime | None = None) -> dict[str, int]:
     rows = db.execute(
         select(MessageUsage.channel, MessageUsage.count).where(
-            MessageUsage.org_id == org_id, MessageUsage.month == month_of(now or datetime.now(UTC))
+            MessageUsage.org_id == org_id, MessageUsage.month == month_of(now or datetime.now(UTC)),
+            MessageUsage.channel.in_(("sms", "whatsapp")),  # the table also counts culled photos (22.5)
         )
     )
     return {"sms": 0, "whatsapp": 0, **dict(rows.all())}

@@ -29,7 +29,7 @@ from app import (
     workspace_lifecycle,
 )
 from app.audit import audit
-from app.billing import entitlements
+from app.billing import entitlements, keepsake
 from app.deps import (
     OWNER_ONLY,
     WRITE_ROLES,
@@ -52,6 +52,7 @@ from app.models import (
     GuestMatch,
     MediaAsset,
     Membership,
+    Organization,
     ProcessingJob,
     UploadSession,
     User,
@@ -161,6 +162,10 @@ class EventOut(BaseModel):
     internal_notes: str | None = None
     cover_asset_id: uuid.UUID | None = None
     cover_url: str | None = None
+    # 22.5: filled for one event: when guests stop being let in, and whether sponsors can be added
+    closes_at: datetime | None = None
+    closed: bool = False
+    sponsor_strip: bool = False
     guest_paused: bool = False  # Phase 18: guests are held out (staff previews still work)
     guest_pause_note: str | None = None
     review_new_uploads: bool = False  # Phase 22
@@ -442,6 +447,7 @@ def create_event(
         ),
     )
     db.add(event)
+    keepsake.start(db, db.get(Organization, org_id), event)
     db.flush()
     audit(
         db,
@@ -477,7 +483,7 @@ def list_events(
 @router.get("/{event_id}", response_model=EventOut)
 def get_event(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> EventOut:
     event = load_event(db, user, event_id, need="event.view")
-    return _one(db, user, event)
+    return _one(db, user, event).model_copy(update=keepsake.state(db, event))
 
 
 _RESTRICTED = {"state", "watermark_text", "face_search_enabled", "review_new_uploads"}
@@ -583,6 +589,8 @@ def _set_watermark(db, event: Event, raw: str | None, actor: uuid.UUID) -> None:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
     if text == event.watermark_text:
         return
+    if text:  # 22.5: taking a watermark off is never refused
+        entitlements.require_feature(db, db.get(Organization, event.org_id), "watermark")
     event.watermark_text = text
     audit(
         db,

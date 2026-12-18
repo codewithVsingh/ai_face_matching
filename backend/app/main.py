@@ -60,6 +60,7 @@ from app.api import leads as leads_api
 from app.api import portfolio as portfolio_api
 from app.api import privacy as privacy_api
 from app.api import sponsors as sponsors_api
+from app.billing.entitlements import PlanLimit
 from app.config import get_settings
 from app.db import get_db
 from app.ratelimit import RateLimited
@@ -98,6 +99,13 @@ async def _register_unavailable(_request: Request, _exc: RegisterError) -> JSONR
             "code": "register_unavailable",
         },
     )
+
+
+@app.exception_handler(PlanLimit)
+def plan_limit_handler(_request: Request, exc: PlanLimit) -> JSONResponse:
+    """22.5: endpoints raise a plan refusal; the answer has the same shape as the older explicit ones."""
+    err = exc.http()
+    return JSONResponse(status_code=err.status_code, content={"detail": err.detail})
 
 
 @app.exception_handler(RateLimited)

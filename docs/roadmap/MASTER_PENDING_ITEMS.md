@@ -227,14 +227,14 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | # | Limit | Sev | Phase |
 |---|---|---|---|
 | P20-1 | **All culling thresholds are untuned** and were checked on synthetic images only; no accuracy claim for real photos (D17a). The closed-eye check is a heuristic on YuNet eye points, labelled "possible closed eyes", never run on a real face in the walkthrough | High | D17 |
-| P20-2 | No installer, auto-update, code signing or tray icon: the app is a Python process started from the project folder (`python -m eventlens_desktop`) and must be running to upload. Windows only was exercised | Med | owner |
+| P20-2 | **Partly closed in 22.6**: a PyInstaller build, tray icon, start with Windows and signed auto-update exist; the program was built and run. **The installer script was not compiled** (Inno Setup is not on the development computer) and **the program is not code-signed** (certificate needed). Limits in B21 | Med | owner |
 | P20-3 | The watcher polls the folder (default every few seconds, files must stop changing for 5 s); not tested on network drives or cloud-synced folders | Low | - |
-| P20-4 | RAW uploads the **embedded preview** (smaller than the sensor image), not the RAW; HEIC needs a decoder already installed (none here); video is not handled; the server stays JPEG/PNG/WebP | Med | D17 |
+| P20-4 | **Closed in 22.6 for RAW**: full-size development with `rawpy` when installed (falls back to the embedded preview; **not yet run on a real camera RAW file**, see P226-3). HEIC still needs a decoder that is not bundled (GPL); video is not handled; the server stays JPEG/PNG/WebP | Low | D17 |
 | P20-5 | The desktop screens are plain HTML and JavaScript, not Vite and React: no `tsc` or `vitest` for them. They are covered by API tests, a static safety test and the Chromium walkthrough; no screen-reader check (D6) | Low | - |
-| P20-6 | The device key sits in a private app-data file unless `keyring` is installed (it is not); the file's permissions were deliberately not tightened because an attempt locked the user out of their own file | Med | D17c |
+| P20-6 | **Closed in 22.6**: Windows Credential Manager via `keyring` (verified in the built program); an older file key moves there and is deleted | closed | D17c |
 | P20-7 | Direct uploads need an S3-compatible provider; on the old disk store the app shows the server's "direct uploads are not enabled" sentence for every file | Low | - |
 | P20-8 | Speed was measured on a synthetic folder only (section 5 of the report); 10,000 photos was **not** measured | Low | - |
-| P20-9 | A folder that is stopped and added again shows "0 of 0 done" on its row although the queue already holds those files as done (counts belong to the folder record); nothing is uploaded twice | Low | - |
+| P20-9 | **Closed in 22.6**: counts are by path and event | closed | - |
 | P20-10 | Several computers uploading the same event rely on the server's duplicate detection only; there is no conflict resolution beyond that | Low | - |
 | P20-11 | "Fewer to upload" on the cull summary counts every photo not kept (rejected and undecided); it is a computed number for the chosen settings, not a promise such as "70% fewer" | Low | - |
 
@@ -262,13 +262,13 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | P22-1 | **No payment has ever been made.** Checkout window, recurring payments, refunds and studio client payments are built and tested with the practice gateway and signed test webhooks; **live: NOT RUN, waits for the owner's Razorpay test keys**. The default provider is `none`; `fake` is refused in production | High for commercial | keys step |
 | P22-2 | **The plan ladder, prices, cycle discounts, pass sizes, add-on prices, GST 18% and the 7 grace days are drafts** from the market-research file, not settled terms (**D19**) | High for commercial | D19 |
 | P22-3 | **Invoices are not tax-certified.** Layout draft; not reviewed by a chartered accountant; supplier details are empty until the owner sets them in the admin console; no server-made PDF (print from the browser); no e-invoicing (IRN) | High for commercial | D19 |
-| P22-4 | **Only three limits are enforced**: Frames, live events, team seats. The rest of the feature ladder (watermark removal, branded gallery, proofing and CRM tiers, portfolio, desktop uploader) is **not gated by plan** | Med | D19 |
-| P22-5 | **Add-ons**: only Extra Frames and Studio seat exist. Original Vault, Keepsake Extension, Sponsor Strip, own domain and Darkroom ordering are **not built and not listed** | Med | D19 |
+| P22-4 | **Closed in 22.5**: each plan carries a list of features (editable in the admin console) and the server refuses what the plan lacks (402 `plan_feature`); locked screens say so and link to the plans. Founders and workspaces without a plan keep everything; losing a feature makes it read-only, never deletes. Limits in B20 | closed | - |
+| P22-5 | **Partly closed in 22.5**: Keepsake Extension and Sponsor Strip are sold per event; the Darkroom enquiry form exists. **Not built: Original Vault** (originals are kept on every plan today; selling it would mean expiring originals, which conflicts with never deleting) and **own domain** (needs the domain routing of Phase 23; hidden from customers until then) | Med | D19, 23 |
 | P22-6 | **Closed in 22.4**: automatic payment (cards, UPI autopay) with cancel, retries and reminders; limits in B19 | closed | - |
 | P22-7 | **Closed in 22.4**: full and part refunds through the gateway with a credit note. A refund still does not change the plan | closed | - |
-| P22-8 | **An ended Event Pass hides nothing**: its event's photos count against the plan again, and if the plan is full new uploads are refused. Whether guests should lose the gallery at pass end is a product decision | Med | D19 |
+| P22-8 | **Changed in 22.5**: new Pinhole and Event Pass galleries close to guests after 60 / 90 days and a subscription keeps them open; the studio keeps every photo and can buy a 12-month extension. Existing events are unaffected | closed | D19e |
 | P22-9 | Photos indexed before Phase 22 have no quality-gate fingerprint and are **not** treated as stale (nothing to compare); they get one the next time they are scanned. The re-scan sweep runs every 10 minutes | Low | - |
-| P22-10 | **Up to 10 free Pinhole workspaces per studio account** (the Phase 8 creation limit) is a way to multiply free limits; no abuse control beyond that | Med | D19 |
+| P22-10 | **Closed in 22.5**: free Pinhole workspaces per account are limited (platform setting, default 2) | closed | D19h |
 | P22-11 | **Abandoned uploads hold Frames until they expire** (upload sessions in flight count); a failed browser upload frees its place when the session expires, not at once | Low | - |
 | P22-12 | The administrator console has no second approver (re-authentication and one-time codes were added in 22.2); admins are granted from the server command line only | Low | 23 |
 | P22-13 | Billing and account mail is delivered only when a mail provider is configured (**D10**); until then the portal says so and the in-app bell is the only notice (22.4 added the reminders during grace) | Med | D10 |
@@ -422,3 +422,27 @@ Added in 22.1:
 | P224-4 | Above Rs 15,000 every automatic charge needs the bank's approval and UPI autopay is refused | Low | - |
 | P224-5 | Client payments are INR only and always for the whole balance; no part payment online | Low | - |
 | P224-6 | Phase 23's security headers must allow `checkout.razorpay.com` | Med | 23 |
+
+## B20. New in 22.5 (known limits)
+
+| # | Item | Severity | When |
+|---|---|---|---|
+| P225-1 | **Original Vault is not sold.** Originals are never expired, so there is nothing to buy; decide whether a paid storage tier should exist | Low | D19 |
+| P225-2 | **Own domain is in the catalogue but not delivered**: no plan card or customer screen offers it; the admin editor marks it. Phase 23 builds the domain routing | Med | 23 |
+| P225-3 | The cull quota is a **meter**: only culls of a linked computer are counted, an unlinked or offline desktop is not | Low | - |
+| P225-4 | Analytics tiers follow the approved plan (basic Zoom, full Wide); the market-research table said basic Prime, full Zoom. Editable in the admin console | Low | D19f |
+| P225-5 | `no_badge` removes the EventLens bar at the top of guest pages only; the help and privacy pages and e-mails to guests were not changed and may still name the product | Low | - |
+| P225-6 | A lapsed subscription closes galleries 30 days after the period ends, never earlier than the free window; a paid Event Pass keeps its event open until the pass ends | Low | D19e |
+
+## B21. New in 22.6 (known limits)
+
+| # | Item | Severity | When |
+|---|---|---|---|
+| P226-1 | **`installer.iss` was never compiled or run.** The program build, its start, its icon, key store, signed-update check and download were run; the installer, silent upgrade over a running copy and uninstall were not | High for release | owner: allow installing Inno Setup |
+| P226-2 | **No code-signing certificate**: Windows warns "unknown publisher" on the installer and the program; some antivirus products distrust unsigned PyInstaller programs | High for release | owner |
+| P226-3 | Full RAW development was tested with the decoder replaced by a stand-in and in the built program only for "decoder present"; **no real camera RAW file was decoded** (the owner's photos are private and were not read). Colour and speed are unmeasured; large RAWs make large JPEGs | Med | D17, owner sample file |
+| P226-4 | The release signing key lives only on this computer (`~/.eventlens-release`); losing it ends updates for installed apps | High | owner: back it up |
+| P226-5 | Nothing hosts `<server>/desktop-updates/` yet; Phase 23's web server must serve those three files (read-only) | Med | 23 |
+| P226-6 | An update replaces the program only after the person presses Install; there is no automatic rollback if a new version fails to start (the old installer must be run again) | Low | - |
+| P226-7 | Windows only; the tray, autostart and single-instance code paths for other systems exist but were not run | Low | - |
+| P226-8 | The tray icon was not looked at on a screen (it runs; its menu is tested as text) | Low | - |

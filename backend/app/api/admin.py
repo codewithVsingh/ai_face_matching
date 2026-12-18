@@ -39,6 +39,7 @@ from app.models import (
     AuditEvent,
     BillingInvoice,
     BillingProfile,
+    DarkroomRequest,
     DeletionTombstone,
     DesktopDevice,
     Event,
@@ -1074,6 +1075,8 @@ def plans(admin: PlatformAdmin, db: DbSession) -> list[dict]:
         {"key": p.key, "name": p.name, "kind": p.kind, "frame_limit": p.frame_limit,
          "event_limit": p.live_event_limit, "seat_limit": p.seat_limit, "prices": p.prices or {},
          "message_allowance": p.message_allowance,
+         "features": sorted(catalog.FEATURES if p.features is None else p.features),
+         "cull_allowance": p.cull_allowance, "gallery_days": p.gallery_days,
          "active": p.active, "sort": p.sort}
         for p in catalog.list_plans(db, include_inactive=True)
     ]
@@ -1086,9 +1089,19 @@ class PlanEdit(BaseModel):
     event_limit: int | None = Field(default=None, ge=0)
     seat_limit: int | None = Field(default=None, ge=1)
     message_allowance: int | None = Field(default=None, ge=0, le=1_000_000)  # SMS + WhatsApp a month
+    features: list[str] | None = None  # 22.5
+    cull_allowance: int | None = Field(default=None, ge=0, le=10_000_000)
+    gallery_days: int | None = Field(default=None, ge=1, le=3650)
     prices: dict[str, int] = {}
     active: bool = True
     reason: Reason
+
+    @field_validator("features")
+    @classmethod
+    def _features(cls, v: list[str] | None) -> list[str] | None:
+        if v is not None and not set(v) <= set(catalog.FEATURES):
+            raise ValueError("unknown feature")
+        return None if v is None else sorted(set(v))
 
     @field_validator("prices")
     @classmethod
@@ -1115,6 +1128,9 @@ def edit_plan(key: str, body: PlanEdit, admin: PlatformAdmin, db: DbSession) -> 
     p.name, p.frame_limit, p.live_event_limit, p.seat_limit = body.name, body.frame_limit, body.event_limit, body.seat_limit
     if "message_allowance" in body.model_fields_set:
         p.message_allowance = body.message_allowance
+    for name in ("features", "cull_allowance", "gallery_days"):  # only what was sent
+        if name in body.model_fields_set:
+            setattr(p, name, getattr(body, name))
     p.prices, p.active, p.updated_at, p.updated_by = body.prices, body.active, datetime.now(UTC), admin.id
     audit(db, "admin.plan_edited", actor=admin.id, object_type="plan", object_id=key, reason=body.reason)
     db.commit()
@@ -1129,6 +1145,7 @@ class SettingsIn(BaseModel):
     sac_code: str | None = Field(default=None, max_length=12)
     invoice_footer: str | None = Field(default=None, max_length=400)
     grace_days: int = Field(default=7, ge=0, le=60)
+    free_workspace_limit: int | None = Field(default=None, ge=1, le=10)  # 22.5
     reason: Reason
 
     @field_validator("supplier_name", "supplier_gstin", "supplier_address", "sac_code", "invoice_footer", mode="before")
@@ -1143,6 +1160,7 @@ def _settings_out(ps) -> dict:
         "supplier_name": ps.supplier_name, "supplier_gstin": ps.supplier_gstin,
         "supplier_address": ps.supplier_address, "supplier_state_code": ps.supplier_state_code,
         "sac_code": ps.sac_code, "invoice_footer": ps.invoice_footer, "grace_days": ps.grace_days,
+        "free_workspace_limit": ps.free_workspace_limit,
         "gst_percent": get_settings().gst_rate_percent,
     }
 
@@ -1166,6 +1184,8 @@ def put_platform_settings(body: SettingsIn, admin: PlatformAdmin, db: DbSession)
     ps.supplier_name, ps.supplier_gstin, ps.supplier_address = body.supplier_name, gstin, body.supplier_address
     ps.supplier_state_code = invoices.gstin_state(gstin)
     ps.sac_code, ps.invoice_footer, ps.grace_days = body.sac_code, body.invoice_footer, body.grace_days
+    if body.free_workspace_limit is not None:
+        ps.free_workspace_limit = body.free_workspace_limit
     ps.updated_at, ps.updated_by = datetime.now(UTC), admin.id
     audit(db, "admin.settings_saved", actor=admin.id, object_type="platform_setting", object_id="1", reason=body.reason)
     db.commit()
@@ -2020,3 +2040,31 @@ def storage_by_user(
             }
         )
     return {"total": int(total), "platform_total_bytes": platform_total, "items": items}
+
+
+@router.get("/darkroom")
+def darkroom_requests(admin: PlatformAdmin, db: DbSession) -> list[dict]:
+    """22.5: studios asking about the custom plan."""
+    _read(db, admin)
+    rows = db.execute(
+        select(DarkroomRequest, Organization.name).join(Organization, Organization.id == DarkroomRequest.org_id)
+        .order_by(DarkroomRequest.handled_at.is_not(None), DarkroomRequest.created_at.desc()).limit(200)
+    ).all()
+    return [
+        {"id": str(r.id), "org_id": str(r.org_id), "org_name": name, "contact_name": r.contact_name,
+         "email": r.email, "phone": r.phone, "message": r.message, "created_at": r.created_at,
+         "handled_at": r.handled_at}
+        for r, name in rows
+    ]
+
+
+@router.post("/darkroom/{request_id}/handled")
+def darkroom_handled(request_id: uuid.UUID, admin: PlatformAdmin, db: DbSession) -> dict:
+    _write(db, admin)
+    row = db.get(DarkroomRequest, request_id)
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Request not found")
+    row.handled_at = datetime.now(UTC)
+    audit(db, "admin.darkroom_handled", actor=admin.id, object_type="darkroom_request", object_id=row.id)
+    db.commit()
+    return {"status": "handled"}

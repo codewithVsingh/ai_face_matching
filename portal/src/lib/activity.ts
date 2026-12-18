@@ -141,6 +141,7 @@ const labels: Record<string, string | ((d: ActivityItem['details']) => string)> 
   'billing.autopay_started': 'Set up automatic payment',
   'billing.autopay_stopped': 'Turned automatic payment off',
   'billing.refunded': 'Money was returned, with a credit note',
+  'billing.darkroom_asked': 'Asked about the Darkroom plan',
   'admin.plan_changed': 'Platform support changed the plan',
   'admin.limits_changed': 'Platform support changed the limits',
   'admin.period_extended': (d) => `Platform support extended the paid period${d.days ? ` by ${plural(d.days, 'day')}` : ''}`,

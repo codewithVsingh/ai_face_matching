@@ -17,7 +17,7 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
-from eventlens_desktop import formats, paths, reconcile, store, tokenstore, watcher
+from eventlens_desktop import autostart, formats, paths, reconcile, store, tokenstore, updater, watcher
 from eventlens_desktop.api import DeviceClient, Offline, ServerBusy, ServerRefused, Unauthorized
 from eventlens_desktop.culling import decide, export, runner
 from eventlens_desktop.culling.faces import load_default
@@ -44,6 +44,32 @@ class Runtime:
         self.reconcile_job = Job()
         self.export_jobs: dict[int, Job] = {}
         self.face_model = load_default() is not None
+        # updates (22.6): what was found, whether its installer is downloaded and verified
+        self.update: updater.Update | None = None
+        self.update_ready = False
+        self.update_error: str | None = None
+        self.update_checked_at: float | None = None
+        self.transport = None  # tests replace the network
+        self.registry = None  # tests replace the Windows registry
+        self.run_installer = None  # tests replace starting the installer
+        self.quit = lambda: None  # set by the program: close the app
+        self.tray_running = False
+
+    def check_update(self) -> None:
+        """Ask the server, keep the answer. Never raises; the sentence to show is kept."""
+        try:
+            self.update = updater.check(transport=self.transport)
+            self.update_ready = False
+            self.update_error = None
+        except updater.UpdateError as e:
+            self.update, self.update_error = None, str(e)
+        self.update_checked_at = store.now()
+
+
+def tray_available() -> bool:
+    from eventlens_desktop import tray
+
+    return tray.available()
 
 
 def host_ok(host: str, port: int) -> bool:
@@ -86,6 +112,11 @@ def build_app(rt: Runtime) -> FastAPI:
             r.set_cookie(COOKIE, rt.secret, httponly=True, samesite="strict", path="/")
             return r
         return FileResponse(STATIC / "index.html", media_type="text/html")
+
+    @app.get("/health", include_in_schema=False)
+    def health():
+        """Tells a second start of the app that this copy is running. Carries nothing else."""
+        return {"app": "eventlens-desktop"}
 
     @app.get("/static/{name}", include_in_schema=False)
     def static(name: str):
@@ -138,8 +169,66 @@ def build_app(rt: Runtime) -> FastAPI:
             "current": cur,
             "token_store": tokenstore.backend_name(),
             "heic_decoder": formats.heic_decoder_available(),
+            "raw_decoder": formats.raw_decoder_available(),
+            "raw_full": formats.raw_full_wanted(),
             "face_model": rt.face_model,
         }
+
+    def update_view():
+        u = rt.update
+        return {
+            "installed_app": paths.frozen(),
+            "found": {"version": u.version, "notes": u.notes, "size": u.size} if u else None,
+            "ready": rt.update_ready,
+            "error": rt.update_error,
+            "checked_at": rt.update_checked_at,
+            "startup": {"supported": autostart.supported(rt.registry), "enabled": autostart.is_enabled(rt.registry)},
+            "tray": {"available": tray_available(), "running": rt.tray_running},
+        }
+
+    @app.get("/api/update")
+    def update_state():
+        return update_view()
+
+    @app.post("/api/update/check")
+    def update_check():
+        rt.check_update()
+        return update_view()
+
+    @app.post("/api/update/download")
+    def update_download():
+        if rt.update is None:
+            raise HTTPException(409, "There is no update to download. Check for updates first.")
+        try:
+            updater.download(rt.update, transport=rt.transport)
+        except updater.UpdateError as e:
+            rt.update_error, rt.update_ready = str(e), False
+            raise HTTPException(502, str(e)) from None
+        rt.update_ready, rt.update_error = True, None
+        return update_view()
+
+    @app.post("/api/update/install")
+    def update_install():
+        if rt.update is None or not rt.update_ready:
+            raise HTTPException(409, "Download the update first.")
+        try:
+            updater.install(rt.update, run=rt.run_installer, frozen=True if rt.run_installer else None)
+        except updater.UpdateError as e:
+            rt.update_ready, rt.update_error = False, str(e)
+            raise HTTPException(409, str(e)) from None
+        threading.Timer(1.0, rt.quit).start()  # the installer replaces this program
+        return {"ok": True}
+
+    class StartupIn(BaseModel):
+        enabled: bool
+
+    @app.post("/api/startup")
+    def startup(body: StartupIn):
+        try:
+            autostart.set_enabled(body.enabled, rt.registry)
+        except OSError as e:
+            raise HTTPException(409, str(e)) from None
+        return update_view()
 
     class Connect(BaseModel):
         server: str = Field(max_length=300)
@@ -200,7 +289,13 @@ def build_app(rt: Runtime) -> FastAPI:
     def folders():
         out = store.rows("SELECT * FROM folder ORDER BY id")
         for f in out:
-            q = store.one("SELECT COUNT(*) n, SUM(state='done') d FROM job WHERE folder_id = ?", (f["id"],))
+            # counted by where the file is, not by which record queued it: a folder that was stopped and
+            # added again still owns the photos it already sent (P20-9)
+            prefix = f["path"].rstrip("/") + "/"
+            q = store.one(
+                "SELECT COUNT(*) n, SUM(state='done') d FROM job WHERE event_id = ? AND substr(path, 1, ?) = ?",
+                (f["event_id"], len(prefix), prefix),
+            )
             f["queued_total"], f["done"] = q["n"], q["d"] or 0
         return out
 
@@ -288,9 +383,12 @@ def build_app(rt: Runtime) -> FastAPI:
     class SettingsIn(BaseModel):
         bandwidth_kbps: int | None = Field(default=None, ge=0, le=10_000_000)
         active_hours: dict | None = None
+        raw_full: bool | None = None
 
     @app.post("/api/settings")
     def settings(body: SettingsIn):
+        if body.raw_full is not None:
+            store.set_setting("raw_full", body.raw_full)
         if body.bandwidth_kbps is not None:
             eng.set_bandwidth(body.bandwidth_kbps)
         if body.active_hours is not None:
@@ -365,8 +463,29 @@ def build_app(rt: Runtime) -> FastAPI:
     class CullIn(BaseModel):
         path: str = Field(max_length=1000)
 
+    def count_for_plan(folder: str) -> None:
+        """A linked computer's culling counts against the plan's monthly number. Not linked, or no
+        connection (a venue with no internet): culling still works and is not counted."""
+        c = eng.client()
+        root = Path(folder)
+        if c is None or not root.is_dir():
+            return
+        photos = sum(1 for _ in watcher.walk(root))
+        if not photos:
+            return
+        try:
+            c.cull_allowance(photos)
+        except (Offline, ServerBusy):
+            return
+        except Unauthorized:
+            eng.needs_reconnect = True
+        except ServerRefused as exc:
+            if exc.status == 402:
+                raise HTTPException(402, exc.message) from None
+
     @app.post("/api/cull", status_code=201)
     def cull_start(body: CullIn):
+        count_for_plan(body.path)
         try:
             sid = runner.start(body.path)
         except ValueError as exc:

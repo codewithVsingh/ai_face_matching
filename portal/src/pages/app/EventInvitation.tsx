@@ -16,6 +16,7 @@ import { ShareCard } from '../../features/invitation/ShareCard'
 import { COVER_LAYOUTS, MODES, TEMPLATES, templateById } from '../../features/invitation/templates'
 import { cn } from '../../lib/format'
 import { useAssets } from './queries'
+import { FeatureNotice } from '../../features/billing/FeatureNotice'
 
 const selectCls = 'select-control h-11 w-full rounded-lg border border-line-strong bg-surface pl-3 pr-9 text-[15px]'
 
@@ -155,6 +156,7 @@ export default function EventInvitation() {
 
   return (
     <div className="space-y-5">
+      <FeatureNotice feature="invitations" />
       <div className="flex flex-wrap items-center gap-3">
         <Badge tone={st.tone}>{st.label}</Badge>
         {dirty && <Badge tone="warn">Unsaved changes</Badge>}

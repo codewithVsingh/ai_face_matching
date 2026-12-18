@@ -17,6 +17,7 @@ from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy import ColumnElement, select
 
 from app import collections, register
+from app.billing import keepsake
 from app.closed import workspace_closed
 from app.deps import DbSession
 from app.models import AccessGrant, Event, GuestSession, MediaAsset
@@ -88,6 +89,7 @@ def current_guest(request: Request, db: DbSession) -> GuestContext:
     if row is None or workspace_closed(db, row[2].org_id):
         raise unauth
     ensure_not_paused(row[2], row[1])
+    keepsake.ensure_open(db, row[2], preview=row[1].preview)
     return GuestContext(session=row[0], grant=row[1], event=row[2])
 
 

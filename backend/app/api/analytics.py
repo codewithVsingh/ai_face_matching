@@ -20,9 +20,10 @@ from sqlalchemy import select
 
 from app import analytics, mailtokens
 from app.audit import audit
+from app.billing import entitlements
 from app.closed import workspace_closed
 from app.deps import CurrentUser, DbSession, load_event, load_membership
-from app.models import Event, EventReportLink
+from app.models import Event, EventReportLink, Organization
 from app.proofing_export import neutralise
 from app.ratelimit import client_ip, enforce
 
@@ -64,6 +65,7 @@ def get_analytics(
     grain: str | None = None,
 ) -> analytics.Analytics:
     event = load_event(db, user, event_id, need="analytics.view")
+    entitlements.require_feature(db, db.get(Organization, event.org_id), "analytics_basic")
     enforce(db, "analytics.read", f"user:{user.id}")
     return analytics.build(db, event, _window(db, event, first, last, tz, grain))
 
@@ -81,6 +83,7 @@ def export_analytics(
     """The same numbers as a file, built now and never stored. Every text cell is made safe to open in
     a spreadsheet (a link label that starts with '=' is shown as text, not run)."""
     event = load_event(db, user, event_id, need="analytics.view")
+    entitlements.require_feature(db, db.get(Organization, event.org_id), "analytics_full")
     enforce(db, "analytics.read", f"user:{user.id}")
     data = analytics.build(db, event, _window(db, event, first, last, tz, grain))
     out = io.StringIO(newline="")
@@ -114,6 +117,7 @@ def get_workspace_analytics(
 ) -> analytics.WorkspaceAnalytics:
     """All events of the workspace together."""
     load_membership(db, user, org_id, perm="analytics.manage")
+    entitlements.require_feature(db, db.get(Organization, org_id), "analytics_full")
     enforce(db, "analytics.read", f"user:{user.id}")
     w = analytics.make_window(
         first, last, tz, "day", default_tz=analytics.workspace_zone(db, org_id)
@@ -194,6 +198,7 @@ def make_report_link(
     """Turn the read-only report link on, or (`replace=true`) make a new one: the old address stops
     working at once."""
     event = load_event(db, user, event_id, need="analytics.manage")
+    entitlements.require_feature(db, db.get(Organization, event.org_id), "analytics_full")
     link = db.get(EventReportLink, event.id)
     if link is None:
         link = EventReportLink(event_id=event.id, org_id=event.org_id, enabled=True, link_version=1)

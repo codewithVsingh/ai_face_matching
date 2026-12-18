@@ -15,6 +15,7 @@ import {
   patchFrom,
 } from '../../features/workspace/ProfileFields'
 import type { ProfileDraft } from '../../features/workspace/ProfileFields'
+import { FeatureNotice } from '../../features/billing/FeatureNotice'
 
 function LogoCard({ ws, canEdit }: { ws: Workspace; canEdit: boolean }) {
   const qc = useQueryClient()
@@ -119,6 +120,7 @@ export default function Brand() {
             : `The studio profile of ${ws.name}. Only owners and admins can change it.`
         }
       />
+      <FeatureNotice feature="logo" className="mb-4" />
       <form
         className="space-y-6"
         onSubmit={(e) => {

@@ -283,3 +283,10 @@ Privacy: no card data, no face data and no photo content in any billing table; t
 * `subscription.dunning_step`; `payment.gateway_ref` (unique per workspace) and payment method `online`.
 * A workspace deletion keeps `gateway_refund` and `gateway_subscription` (money records) and removes the studio's keys and orders.
 * Downgrade turns `online` payments into `other`.
+
+## Phase 22.5 - plan features and add-ons (migration `0028`, additive)
+
+* `plan.features` (JSONB, `NULL` = everything), `plan.cull_allowance`, `plan.gallery_days`; seeded plans get their feature lists and 60-day window (Pinhole).
+* `event.keepsake_from`, `keepsake_extended_until`, `keepsake_warned_at`, `sponsor_strip`; `platform_setting.free_workspace_limit` (2).
+* New `darkroom_request`.
+* Downgrade drops them; nothing else changes.

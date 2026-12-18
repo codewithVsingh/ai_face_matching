@@ -5,15 +5,16 @@ from __future__ import annotations
 import re
 import uuid
 
-from fastapi import HTTPException, status
+from fastapi import HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from app import permissions
 from app.audit import audit
-from app.deps import load_membership
-from app.models import CrmSettings, Membership, User
+from app.billing import entitlements
+from app.deps import CurrentUser, DbSession, load_membership
+from app.models import CrmSettings, Event, Membership, Organization, User
 
 _WS = re.compile(r"[ \t\f\v]+")
 
@@ -22,6 +23,34 @@ def gate(db: Session, user: User, org_id: uuid.UUID, perm: str) -> Membership:
     """The caller's membership if they hold `perm` in this workspace. Outsiders get 404, members
     without the permission 403. Event-scoped roles can never hold a CRM permission."""
     return load_membership(db, user, org_id, perm=perm)
+
+
+# removing something, or sending money back, is never refused
+_ALWAYS = ("/erase", "/void", "/archive", "/refund", "/gateway/remove", "/enquiry/replace", "/enquiry")
+
+
+def plan_writes(request: Request, user: CurrentUser, db: DbSession) -> None:
+    """22.5, on every CRM router: making or changing needs a plan with the CRM; reading and deleting
+    do not. Runs after membership is established, so an outsider still learns nothing (404)."""
+    if request.method not in ("POST", "PUT", "PATCH") or request.url.path.endswith(_ALWAYS):
+        return
+    org_id = request.path_params.get("org_id")
+    if org_id is None:  # the two routes under an event
+        event = db.get(Event, _uuid(request.path_params.get("event_id")))
+        org_id = event.org_id if event else None
+    org_id = _uuid(org_id)
+    if org_id is None or db.scalar(
+        select(Membership.org_id).where(Membership.org_id == org_id, Membership.user_id == user.id)
+    ) is None:
+        return  # the route itself answers
+    entitlements.require_feature(db, db.get(Organization, org_id), "crm")
+
+
+def _uuid(value) -> uuid.UUID | None:
+    try:
+        return value if isinstance(value, uuid.UUID) else uuid.UUID(str(value))
+    except ValueError:
+        return None
 
 
 def holds(m: Membership, perm: str) -> bool:

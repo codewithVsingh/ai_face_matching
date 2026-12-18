@@ -1,0 +1,15 @@
+# What the installed program contains. Install into a clean virtual environment, then run build_windows.py.
+# Licences are listed in docs/THIRD_PARTY_NOTICES.md; the LGPL parts (pystray, LibRaw inside rawpy) stay
+# separate files in the one-folder build so they can be replaced.
+fastapi
+uvicorn
+httpx
+pydantic
+cryptography
+pillow
+numpy
+opencv-python-headless
+keyring
+pystray
+rawpy
+pyinstaller

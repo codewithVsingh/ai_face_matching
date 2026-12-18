@@ -109,10 +109,45 @@ function viewLink(v) {
       h('p', { class: 'muted small', id: 'bwhelp' }, 'A speed limit applies at once, even to a file that is already uploading.'), sm))
     linkLive = h('div', { class: 'card', id: 'live' }); v.append(linkLive); refreshLinkLive()
   }
+  v.append(h('div', { id: 'app-card' }))
+  viewApp($('#app-card', v))
   v.append(h('div', { class: 'card muted small' },
-    h('p', {}, `RAW files: the preview image stored inside the file is uploaded (smaller than the full sensor image); the RAW itself is not.`),
+    h('p', {}, s.raw_full ? 'RAW files: developed to a full-size JPEG on this computer before upload; the RAW file itself is not uploaded.' : 'RAW files: the preview image stored inside the file is uploaded (smaller than the full sensor image); the RAW itself is not.'),
     h('p', {}, s.heic_decoder ? 'HEIC photos are converted to JPEG on this computer before upload.' : 'HEIC photos cannot be read on this computer (no decoder is installed), so they are skipped with a note. Export them as JPEG first.'),
     h('p', {}, `Version ${s.version || ''}. Your original photos are only ever read: this app never deletes, moves or renames them.`)))
+}
+// ---- this app: start with Windows, icon, updates ------------------------------------------------
+async function viewApp(box) {
+  const note = h('div', { id: 'app-msg' })
+  let u
+  try { u = await api('GET', '/api/update') } catch (e) { return }
+  const s = state || {}
+  const body = [h('h1', {}, 'This app')]
+  body.push(u.startup.supported
+    ? h('label', { class: 'inline' }, h('input', { id: 'startup', type: 'checkbox', checked: u.startup.enabled, onchange: async (e) => {
+        try { await api('POST', '/api/startup', { enabled: e.target.checked }); note.replaceChildren(msg('Saved.')) } catch (err) { e.target.checked = !e.target.checked; note.replaceChildren(msg(err.message, true)) }
+      } }), 'Start EventLens when I sign in to Windows')
+    : h('p', { class: 'muted small' }, 'Starting with Windows is only available on Windows.'))
+  body.push(h('p', { class: 'muted small' }, u.tray.running ? 'An EventLens icon is in the notification area (near the clock). Closing this page does not stop uploads; choose Quit from the icon to stop.' : 'No notification-area icon is shown in this run, so the app stops when its window or program is closed.'))
+  if (s.raw_decoder) {
+    body.push(h('label', { class: 'inline' }, h('input', { id: 'rawfull', type: 'checkbox', checked: s.raw_full, onchange: async (e) => {
+      try { await api('POST', '/api/settings', { raw_full: e.target.checked }); await poll() } catch (err) { note.replaceChildren(msg(err.message, true)) }
+    } }), 'Upload RAW photos as full-size JPEG (slower, bigger; off = the preview inside the file)'))
+  }
+  const found = u.found
+  body.push(h('p', {}, found ? `Version ${found.version} is available${u.ready ? ' and downloaded' : ''}. ${found.notes || ''}` : `Version ${s.version || ''}. ${u.checked_at ? 'You have the newest version.' : ''}`))
+  if (u.error) body.push(msg(u.error, true))
+  const act = async (path, okText) => {
+    try { await api('POST', path); note.replaceChildren(msg(okText)); box.replaceChildren(); viewApp(box) } catch (err) { note.replaceChildren(msg(err.message, true)) }
+  }
+  body.push(h('div', { class: 'row' },
+    h('button', { class: 'btn', type: 'button', id: 'chk', onclick: () => act('/api/update/check', 'Checked.') }, 'Check for updates'),
+    found && !u.ready ? h('button', { class: 'btn primary', type: 'button', id: 'dl', onclick: () => act('/api/update/download', 'Downloaded and checked against the signed update information.') }, 'Download update') : null,
+    found && u.ready ? h('button', { class: 'btn primary', type: 'button', id: 'inst', disabled: !u.installed_app, onclick: () => { if (confirm('Install now? EventLens closes, updates and starts again. Uploads that are in progress resume.')) act('/api/update/install', 'Installing...') } }, 'Install and restart') : null))
+  if (found && u.ready && !u.installed_app) body.push(h('p', { class: 'muted small' }, 'Updates are installed by the installed app; this is a development run.'))
+  body.push(note)
+  box.className = 'card'
+  box.replaceChildren(...body)
 }
 function refreshLinkLive() {
   if (!linkLive || !state) return

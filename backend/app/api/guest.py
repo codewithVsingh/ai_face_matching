@@ -42,6 +42,7 @@ from app import (
 )
 from app.api.assets import bytes_response, file_response
 from app.audit import audit
+from app.billing import entitlements, keepsake
 from app.closed import workspace_closed
 from app.config import get_settings
 from app.deps import DbSession
@@ -178,6 +179,7 @@ class GuestSessionOut(BaseModel):
     push_key: str | None = None  # 22.3: the public key a browser needs to ask for alerts
     removal_available: bool = True
     proofing: ProofingBrief | None = None
+    platform_badge: bool = True  # 22.5: a plan can show the gallery without the EventLens name
 
 
 class GuestAssetOut(BaseModel):
@@ -299,6 +301,7 @@ def _session_out(db, ctx: GuestContext) -> GuestSessionOut:
         alerts_available=mailer.configured() and not grant.preview,
         push_key=None if grant.preview else push.public_key(),
         removal_available=not grant.preview,
+        platform_badge="no_badge" not in entitlements.effective(db, db.get(Organization, ctx.event.org_id)).features,
         proofing=ProofingBrief(id=mine[0], title=mine[1], state=mine[2]) if mine else None,
         album_id=ctx.grant.album_id,
         can_download=ctx.grant.can_download,
@@ -414,6 +417,7 @@ def request_otp(body: OtpRequestIn, request: Request, db: DbSession) -> OtpReque
     ):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "This link is not valid any more")
     ensure_not_paused(event, grant)
+    keepsake.ensure_open(db, event, preview=grant.preview)
     if not guest_otp.available():
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -517,6 +521,7 @@ def admit(
         # identical answer for unknown / revoked / expired: nothing to learn from probing
         raise HTTPException(status.HTTP_404_NOT_FOUND, "This link is not valid any more")
     ensure_not_paused(event, grant)
+    keepsake.ensure_open(db, event, preview=grant.preview)
 
     if grant.kind == "password":
         gkey = f"grant:{grant.id}"

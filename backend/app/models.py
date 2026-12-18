@@ -262,6 +262,11 @@ class Event(Base):
     # Text stamped across guest-facing previews and web-size downloads (NULL = no watermark).
     # Originals are never stamped: the photographer decides per link who may have those.
     watermark_text: Mapped[str | None] = mapped_column(sa.Text)
+    # 22.5: the keepsake window. NULL `keepsake_from` (every event made before 22.5) never closes.
+    keepsake_from: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    keepsake_extended_until: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    keepsake_warned_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    sponsor_strip: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("false"))
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         sa.ForeignKey("app_user.id", ondelete="SET NULL")
     )
@@ -2565,6 +2570,11 @@ class Plan(Base):
     seat_limit: Mapped[int | None] = mapped_column(sa.Integer)
     # 22.3: SMS + WhatsApp messages a workspace may send each month (NULL = no limit)
     message_allowance: Mapped[int | None] = mapped_column(sa.Integer)
+    # 22.5: what the plan includes (NULL = everything), photos the desktop app may cull a month
+    # (NULL = no limit) and how long a gallery made on this plan stays open (NULL = while it is paid)
+    features: Mapped[list | None] = mapped_column(JSONB(none_as_null=True))
+    cull_allowance: Mapped[int | None] = mapped_column(sa.Integer)
+    gallery_days: Mapped[int | None] = mapped_column(sa.Integer)
     prices: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
     sort: Mapped[int] = mapped_column(sa.Integer, server_default=text("0"))
     active: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("true"))
@@ -2684,6 +2694,8 @@ class PlatformSetting(Base):
     sac_code: Mapped[str | None] = mapped_column(sa.Text)
     invoice_footer: Mapped[str | None] = mapped_column(sa.Text)
     grace_days: Mapped[int] = mapped_column(sa.Integer, server_default=text("7"))
+    # 22.5: how many workspaces on the free plan one person may own
+    free_workspace_limit: Mapped[int] = mapped_column(sa.Integer, server_default=text("2"))
     storage_caps: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
     updated_at: Mapped[datetime] = created()
     updated_by: Mapped[uuid.UUID | None] = mapped_column(
@@ -2891,3 +2903,19 @@ class PaymentEvent(Base):
         CheckConstraint(_in("state", PAYMENT_EVENT_STATES), name="state_valid"),
         UniqueConstraint("provider", "event_id", name="uq_payment_event_provider_event"),
     )
+
+
+class DarkroomRequest(Base):
+    """22.5: a studio asking about the custom (Darkroom) plan."""
+
+    __tablename__ = "darkroom_request"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("organization.id", ondelete="CASCADE"))
+    user_id: Mapped[uuid.UUID | None] = mapped_column(sa.ForeignKey("app_user.id", ondelete="SET NULL"))
+    contact_name: Mapped[str] = mapped_column(sa.Text)
+    email: Mapped[str] = mapped_column(sa.Text)
+    phone: Mapped[str | None] = mapped_column(sa.Text)
+    message: Mapped[str] = mapped_column(sa.Text)
+    created_at: Mapped[datetime] = created()
+    handled_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    __table_args__ = (Index("ix_darkroom_request_org_id", "org_id"),)

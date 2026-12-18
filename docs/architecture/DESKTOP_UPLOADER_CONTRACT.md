@@ -45,3 +45,14 @@ The app serves its screens on `127.0.0.1` only (random port by default): `Host` 
 ## 6. Non-destructive guarantee
 
 The app **reads** originals and **copies** for export. It has no delete, move or rename of a source file anywhere; a static test fails if such a call appears outside the app's own cache and state folders, and a test hashes a folder (content, size and modification time) before and after every operation. Culling only suggests; a manual keep or reject always wins; undo is available; export and upload act only on photos the person kept.
+
+## 7. Installed program, key store and updates (22.6)
+
+* **Key.** The device key goes to Windows Credential Manager (`keyring`); a key saved earlier in the private file moves there the next time it is read and the file is removed. Without `keyring` the private file is still used and the screen says so.
+* **One copy.** A Windows mutex; a second start reads `session.json` (port and local key, in the app's own folder) and opens the first copy's page. `GET /health` answers without a key and says nothing else.
+* **Start with Windows.** One value, `EventLensDesktop`, under the current user's `Run` key (`HKCU`), set from the screen or the installer; turning it off deletes exactly that value.
+* **Icon.** `pystray`; menu: open, pause/resume, check for updates, version, quit. Without `pystray` there is no icon and the screen says so.
+* **Updates.** `<server>/desktop-updates/latest.json` + `latest.json.sig` (Ed25519 over the exact manifest bytes; public key compiled in). Manifest: `{version, released, notes, installer: {file, sha256, size}}`. Offered only if the signature verifies, the version is newer, the file is a plain `*.exe` name and the numbers are sane; the download is kept only if its size and SHA-256 match, and checked again just before `/SILENT /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS /NOCANCEL` is started, only by the installed program and only when the person presses Install. Plain `http` is accepted for this computer only.
+* **Screens API.** `GET /api/update`, `POST /api/update/check|download|install`, `POST /api/startup {enabled}`, `POST /api/settings {raw_full}`; state adds `raw_decoder`, `raw_full`.
+* **RAW.** With `rawpy` (LibRaw) the sensor image is developed to a full-size JPEG on this computer (setting `raw_full`, default on); on any failure for a file, or when off, the embedded preview is uploaded as before. The server still accepts JPEG, PNG and WebP only.
+* **Folders.** A folder's "done" count is by where the file is (path and event), so a folder that was stopped and added again keeps its counts (P20-9).

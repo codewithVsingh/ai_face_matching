@@ -29,6 +29,7 @@ from app import proofing_messages, tombstones
 from app.api.assets import Storage
 from app.api.grants import _revoke, build_grant
 from app.audit import audit
+from app.billing import entitlements
 from app.config import get_settings
 from app.deps import CurrentUser, DbSession, load_event
 from app.messaging import addresses
@@ -38,6 +39,7 @@ from app.models import (
     Collection,
     Folder,
     MediaAsset,
+    Organization,
     ProofClient,
     Proofing,
     ProofSelection,
@@ -210,6 +212,11 @@ def _load(db, user, proofing_id: uuid.UUID, need: str) -> tuple[Proofing, object
     return p, event
 
 
+def _plan(db, event) -> None:
+    """22.5: making and changing proofing needs the plan to include it; reading and stopping do not."""
+    entitlements.require_feature(db, db.get(Organization, event.org_id), "proofing")
+
+
 def _load_client(db, p: Proofing, client_id: uuid.UUID) -> ProofClient:
     c = db.get(ProofClient, client_id)
     if c is None or c.proofing_id != p.id:
@@ -347,6 +354,7 @@ def create_proofing(
     event_id: uuid.UUID, body: ProofingIn, user: CurrentUser, db: DbSession
 ) -> ProofingOut:
     event = load_event(db, user, event_id, need="proofing.manage")
+    _plan(db, event)
     if event.state != "active":
         raise HTTPException(status.HTTP_409_CONFLICT, "Event is archived")
     now = datetime.now(UTC)
@@ -403,7 +411,11 @@ def get_proofing(proofing_id: uuid.UUID, user: CurrentUser, db: DbSession) -> Pr
 def update_proofing(
     proofing_id: uuid.UUID, body: ProofingPatch, user: CurrentUser, db: DbSession
 ) -> ProofingOut:
-    p, _ = _load(db, user, proofing_id, "proofing.manage")
+    p, event = _load(db, user, proofing_id, "proofing.manage")
+    # closing a selection early is stopping something, which is always allowed
+    stopping = body.model_fields_set == {"deadline_at"} and body.deadline_at is not None and body.deadline_at <= datetime.now(UTC)
+    if not stopping:
+        _plan(db, event)
     data = body.model_dump(exclude_unset=True)
     if data.get("title", "x") is None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "A proofing needs a title")
@@ -532,7 +544,8 @@ def _phone(raw: str | None) -> str | None:
 def edit_client_contact(
     proofing_id: uuid.UUID, client_id: uuid.UUID, body: ContactIn, user: CurrentUser, db: DbSession
 ) -> ClientOut:
-    p, _ = _load(db, user, proofing_id, "proofing.manage")
+    p, event = _load(db, user, proofing_id, "proofing.manage")
+    _plan(db, event)
     c = _load_client(db, p, client_id)
     data = body.model_dump(exclude_unset=True)
     if "email" in data:
@@ -560,6 +573,7 @@ def send_to_client(
 ) -> SendOut:
     """The studio asks us to send this client their own link (P16-1)."""
     p, event = _load(db, user, proofing_id, "proofing.manage")
+    _plan(db, event)
     if event.state != "active":
         raise HTTPException(status.HTTP_409_CONFLICT, "Event is archived")
     c = _load_client(db, p, client_id)
@@ -616,7 +630,8 @@ def reopen_client(
     db: DbSession,
     body: ReopenIn | None = None,
 ) -> ClientOut:
-    p, _ = _load(db, user, proofing_id, "proofing.manage")
+    p, event = _load(db, user, proofing_id, "proofing.manage")
+    _plan(db, event)
     c = _load_client(db, p, client_id)
     rules.reopen(db, c, user.id, (body.note if body else None) or None)
     _audit(db, p, user, "proofing.reopen", client_id=str(c.id), round=c.round)

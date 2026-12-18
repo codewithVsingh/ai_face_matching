@@ -68,10 +68,34 @@ class Entitlements:
     extra_seats: int
     degraded: bool  # expired/canceled: the free plan's limits apply
     message_allowance: int | None = None  # SMS + WhatsApp a month (22.3)
+    features: frozenset[str] = frozenset(catalog.FEATURES)  # 22.5
+    cull_allowance: int | None = None
 
 
 def _now() -> datetime:
     return datetime.now(UTC)
+
+
+def _features(plan) -> frozenset[str]:
+    return frozenset(catalog.FEATURES if plan.features is None else plan.features)
+
+
+def require_feature(db: Session, org: Organization, key: str) -> None:
+    """22.5: before something of a plan feature is made or changed. Reading what already exists,
+    removing it and switching it off are never refused: losing a feature makes it read-only."""
+    ent = effective(db, org)
+    if key in ent.features:
+        return
+    cheapest = next(
+        (p for p in catalog.list_plans(db) if p.kind == "paid" and key in _features(p)), None
+    )
+    raise PlanLimit(
+        "plan_feature",
+        f"{catalog.FEATURES[key]} is not part of your {ent.plan_name} plan. "
+        + (f"It comes with {cheapest.name} and larger plans. " if cheapest else "")
+        + "See Subscription. Nothing you already made is removed.",
+        what=key, from_plan=cheapest.key if cheapest else None,
+    )
 
 
 def effective(db: Session, org: Organization) -> Entitlements:
@@ -109,6 +133,8 @@ def effective(db: Session, org: Organization) -> Entitlements:
         extra_frames=extra_frames, extra_seats=extra_seats,
         degraded=degraded,
         message_allowance=ov.get("messages", plan.message_allowance),
+        features=_features(plan),
+        cull_allowance=plan.cull_allowance,
     )
 
 

@@ -65,7 +65,14 @@ def load() -> str | None:
         except Exception:  # noqa: BLE001
             pass
     f = _file()
-    return f.read_text(encoding="utf-8").strip() or None if f.exists() else None
+    token = f.read_text(encoding="utf-8").strip() or None if f.exists() else None
+    if token and kr is not None:
+        # a key saved before the Windows credential store was available moves there, then the file goes
+        # keep the file when that fails; it is tried again next time
+        with contextlib.suppress(Exception):
+            kr.set_password(SERVICE, ACCOUNT, token)
+            f.unlink()
+    return token
 
 
 def clear() -> None:

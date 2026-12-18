@@ -29,6 +29,8 @@ class FakeServer:
         self.calls: list[str] = []
         self.busy_next = 0
         self.refuse_quota = False
+        self.cull_left = 1000
+        self.culled: list[int] = []
         self._n = 0
         self.token = "tok-test"
 
@@ -58,6 +60,12 @@ class FakeServer:
             if body["code"] != "GOOD-CODE12":
                 return self._json(400, {"detail": "That code is not valid. Make a new one in the portal."})
             return self._json(200, {"token": self.token, "device_id": "d1", "workspace_name": "Studio", "user_name": "Asha"})
+        if path == "/api/device/cull":
+            photos = json.loads(req.content)["photos"]
+            if photos > self.cull_left:
+                return self._json(402, {"detail": {"code": "plan_limit", "message": "Your plan culls no more photos this month."}})
+            self.culled.append(photos)
+            return self._json(200, {"allowed": True, "used": photos, "limit": self.cull_left})
         if path == "/api/device/me":
             return self._json(200, {"device_id": "d1", "label": "Test", "workspace_id": "w1", "workspace_name": "Studio", "user_name": "Asha"})
         m = re.fullmatch(r"/api/device/events/([^/]+)/uploads", path)

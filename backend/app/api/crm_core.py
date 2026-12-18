@@ -9,10 +9,11 @@ import uuid
 from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Depends, Query, status
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 from sqlalchemy import func, or_, select
 
+from app.billing import entitlements
 from app.crm import docs as crmdocs
 from app.crm import erase, intake
 from app.crm.common import (
@@ -26,6 +27,7 @@ from app.crm.common import (
     not_found,
     opt_block,
     opt_line,
+    plan_writes,
     settings_of,
 )
 from app.deps import CurrentUser, DbSession, load_event, load_membership
@@ -45,8 +47,8 @@ from app.models import (
     User,
 )
 
-router = APIRouter(prefix="/api/workspaces/{org_id}/crm", tags=["crm"])
-events_router = APIRouter(prefix="/api/events", tags=["crm"])
+router = APIRouter(prefix="/api/workspaces/{org_id}/crm", tags=["crm"], dependencies=[Depends(plan_writes)])
+events_router = APIRouter(prefix="/api/events", tags=["crm"], dependencies=[Depends(plan_writes)])
 
 _PHONE = re.compile(r"^[0-9+()\-. ]{5,30}$")
 
@@ -197,6 +199,8 @@ def get_enquiry(org_id: uuid.UUID, user: CurrentUser, db: DbSession) -> EnquiryO
 @router.put("/enquiry", response_model=EnquiryOut)
 def put_enquiry(org_id: uuid.UUID, body: EnquiryIn, user: CurrentUser, db: DbSession) -> EnquiryOut:
     gate(db, user, org_id, "crm.manage")
+    if body.enabled:  # switching the form off is never refused
+        entitlements.require_feature(db, db.get(Organization, org_id), "crm")
     s = settings_of(db, org_id, lock=True)
     notice = block(body.notice, 600)
     if notice != s.enquiry_notice:

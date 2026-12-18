@@ -9,6 +9,7 @@ import { AlbumSuggestDialog } from '../../features/ai/AiAssist'
 import { can, dateRange, eventStatus, eventTypeLabel, setupChecklist, STATUS_HELP } from '../../lib/events'
 import { formatDate, formatDateTime } from '../../lib/format'
 import { useAlbums, useEventTeam, useProcessing } from './queries'
+import { EventAddOn } from '../../features/billing/EventAddOn'
 
 const SETUP_ICONS: Record<string, IconName> = {
   info: 'settings',
@@ -63,6 +64,20 @@ export default function EventOverview() {
           {pending > 0 && <small>{pending} photo{pending === 1 ? '' : 's'} being prepared</small>}
         </div>
       </div>
+
+      {event.closes_at && (
+        <Card>
+          <SectionHeading icon="share" title={event.closed ? 'This gallery has closed to guests' : 'This gallery closes to guests'}>
+            {event.closed
+              ? `It closed on ${formatDate(event.closes_at)}. Every photo is still here for you.`
+              : `Guests can open it until ${formatDate(event.closes_at)}. Your photos stay after that.`}{' '}
+            A paid plan keeps your galleries open while it lasts.
+          </SectionHeading>
+          <div className="mt-3">
+            <EventAddOn eventId={event.id} addon="keepsake" />
+          </div>
+        </Card>
+      )}
 
       <Card>
         <div className="flex flex-wrap items-start justify-between gap-3">

@@ -21,6 +21,7 @@ from sqlalchemy import func, select
 
 from app import permissions, team
 from app.audit import audit
+from app.billing import entitlements
 from app.billing import service as billing_service
 from app.config import get_settings
 from app.deps import CurrentUser, DbSession, load_membership
@@ -347,6 +348,7 @@ def create_workspace(body: WorkspaceCreate, user: CurrentUser, db: DbSession) ->
         raise HTTPException(
             status.HTTP_409_CONFLICT, f"You can own up to {MAX_OWNED_WORKSPACES} workspaces."
         )
+    billing_service.check_free_workspaces(db, user.id)
     org = Organization(
         id=uuid.uuid4(),
         name=body.name,
@@ -448,6 +450,7 @@ async def put_logo(
 ) -> WorkspaceOut:
     org, m = _ctx(db, user, org_id)
     _need(m, "workspace.manage")
+    entitlements.require_feature(db, org, "logo")
     enforce(db, "workspace.logo", f"user:{user.id}")
     limit = get_settings().logo_max_bytes
     raw = await file.read(limit + 1)

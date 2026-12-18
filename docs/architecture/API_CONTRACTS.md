@@ -568,3 +568,11 @@ See `BILLING_CONTRACT.md` sections 4 and 6 for the rules.
 * Platform: `POST /api/workspaces/{org}/billing/checkout` (+`autopay`), `.../checkout/confirm`, `.../autopay/on|off|simulate`; `POST /api/admin/invoices/{id}/refund`, `.../credit-note` (+`amount_paise`).
 * Studio (`/api/workspaces/{org}/crm`): `GET /gateway` (`finance.view`) -> `{configured, provider, key_id, enabled, usable, webhook_url, events, can_edit, simulation_allowed}`; `PUT /gateway` `{provider, key_id, key_secret?, webhook_secret?, enabled, current_password}` and `POST /gateway/remove` `{current_password}` (owner only); `POST /payments/{id}/refund` `{amount_minor?, reason}` -> `{state, amount_minor}` (`finance.manage`). `DELETE /payments/{id}` answers `409` for method `online`.
 * Public: `GET /api/doc/{token}` carries `online_pay` (`{simulated}` or `null`); `POST /api/doc/{token}/pay` -> `{kind, order_ref, key_id?, amount_paise}`; `.../pay/confirm` `{order_ref, payment_ref, signature}` -> `{state}` (`400 bad_signature`); `.../pay/simulate` (dev/test practice service only); `POST /api/billing/studio/{hook_id}` (signed webhook).
+
+## Phase 22.5 - plan features and add-ons (migration `0028`)
+
+* Any gated write answers `402 {detail: {code: "plan_feature", message, what, from_plan}}`; a closed gallery answers guests `410 {code: "gallery_closed"}`.
+* `GET /api/auth/me` memberships carry `features` (sorted list). `GET /api/events/{id}` adds `closes_at`, `closed`, `sponsor_strip`. `GET /api/guest/session` adds `platform_badge`.
+* Billing overview adds `features`, `feature_labels`, `event_addons {keepsake|sponsor: {label, price_paise}}`; plans add `features`, `cull_allowance`, `message_allowance`, `gallery_days`. `POST .../billing/darkroom {contact_name, email, phone?, message}`.
+* Admin: plans accept `features`, `cull_allowance`, `gallery_days`; `GET /api/admin/darkroom`, `POST /api/admin/darkroom/{id}/handled`; platform settings `free_workspace_limit`.
+* Desktop: `POST /api/device/cull {photos}` -> `{allowed, used, limit}`.

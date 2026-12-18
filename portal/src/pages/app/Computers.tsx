@@ -5,6 +5,7 @@ import type { LinkedComputer, Pairing } from '../../api/devices'
 import { Alert, Badge, Button, Card, ConfirmDialog, EmptyState, ErrorState, SectionHeading, Skeleton, useToast } from '../../components/ui'
 import { formatDateTime } from '../../lib/format'
 import { useActiveWorkspace } from '../../lib/workspace'
+import { FeatureNotice } from '../../features/billing/FeatureNotice'
 
 /** Settings > Computers: link a desktop computer for large uploads and local culling, and remove it again. */
 export function ComputersSettings() {
@@ -54,6 +55,7 @@ export function ComputersSettings() {
 
   return (
     <div className="settings-grid">
+      <FeatureNotice feature="desktop" />
       <Card>
         <SectionHeading icon="download" title="Link a desktop computer">
           The EventLens desktop app uploads large shoots from folders on your computer, keeps going after a lost

@@ -6,7 +6,7 @@ from __future__ import annotations
 import uuid
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import select
 
@@ -16,13 +16,13 @@ from app.billing import gateway, refunds, studio
 from app.closed import workspace_closed
 from app.config import get_settings
 from app.crm import docs as crmdocs
-from app.crm.common import gate
+from app.crm.common import gate, plan_writes
 from app.deps import CurrentUser, DbSession
 from app.models import CrmDoc, Payment, StudioGateway
 from app.ratelimit import client_ip, enforce
 from app.security import verify_password
 
-router = APIRouter(prefix="/api/workspaces/{org_id}/crm", tags=["crm-payments"])
+router = APIRouter(prefix="/api/workspaces/{org_id}/crm", tags=["crm-payments"], dependencies=[Depends(plan_writes)])
 public_router = APIRouter(prefix="/api", tags=["crm-public"])
 
 NO_STORE = {"Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow"}

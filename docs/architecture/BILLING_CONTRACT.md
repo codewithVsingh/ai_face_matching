@@ -31,6 +31,25 @@ Where limits are enforced (each answers **402 `plan_limit`**, detail `{code, mes
 | `POST /api/events`, event restore / unarchive | live events |
 | Team invitation create and accept | seats (members + open invitations) |
 
+**Plan features (22.5).** Each plan has `features` (a list; `NULL` = everything, used by founders and Darkroom).
+`require_feature` answers **402 `plan_feature`** `{code, message, what, from_plan}` for: `proofing` (create, edit, send,
+reopen; closing past a deadline stays allowed), `invitations` (draft, publish, settings, reminders), `logo`, `watermark`,
+`no_badge` (guest pages drop the platform bar), `analytics_basic` (event analytics), `analytics_full` (export, workspace
+analytics, report links), `crm` (every CRM write except erase, void, archive, refund, gateway removal and enquiry switch-off),
+`desktop` (pairing and uploads), `own_domain` (catalogue only). Reading is never refused: losing a feature makes it
+read-only. Founders and a workspace without a subscription keep everything. Also per plan: `cull_allowance` (a meter,
+`POST /api/device/cull`) and `gallery_days`.
+
+**Gallery window (22.5, `billing/keepsake.py`).** An event created while the workspace is on a plan with `gallery_days` closes to
+guests at creation + days (`closes_at`); a subscription keeps it open until period end + 30 days, an Event Pass until the pass
+ends, a bought Keepsake Extension adds 365 days. Closed galleries answer guests **410 `gallery_closed`**; the studio's own
+preview and every photo are untouched. The worker warns the owner 7 days ahead once. Existing events have no window.
+
+**Per-event add-ons.** `POST .../billing/checkout` `{kind: "event_addon", addon: "keepsake"|"sponsor", event_id}`; invoice kind
+`addon`; Sponsor Strip is needed to add sponsors (founders exempt). Darkroom: `POST .../billing/darkroom` (stored,
+`GET /api/admin/darkroom`, `POST /api/admin/darkroom/{id}/handled`). Free workspaces per owner: platform setting
+`free_workspace_limit` (402 `plan_limit`, what `workspaces`).
+
 A **suspended** workspace answers **423 `workspace_suspended`** to the same writes plus new share links;
 its public portfolio answers 404 and leaves the sitemap. **Billing never deletes or hides data.** An
 expired, past-due or suspended workspace can still view and download everything. The byte quota is a
@@ -193,8 +212,7 @@ SMTP provider is configured (D10); until then the portal says so.
 
 ## 9. Not built (also in `MASTER_PENDING_ITEMS.md`)
 
-Live Razorpay or any real payment (waits for the owner's test keys); gating of the feature ladder by plan
-(22.5); Original Vault, Keepsake Extension, Sponsor Strip, own-domain and Darkroom ordering (22.5);
+Live Razorpay or any real payment (waits for the owner's test keys); Original Vault and own domain (see B20);
 server-made invoice PDFs;
 certified GST invoicing; hiding galleries when an Event Pass ends (the pass stops
 shielding its event, so the event's photos count against the plan again; if the plan is full, new uploads

@@ -165,3 +165,18 @@ def test_try_all_failed_again_requeues_only_failed_files(web, server, photos):
     r = post(web, "/api/jobs/retry-failed")
     assert r.status_code == 200 and r.json()["requeued"] == 2
     assert sorted(x["state"] for x in store.rows("SELECT state FROM job")) == ["done", "queued", "queued", "skipped"]
+
+
+def test_culling_on_a_linked_computer_is_counted_and_refused_over_the_plan(web, server, photos, monkeypatch):
+    monkeypatch.setattr(runner, "start", lambda folder: 7)
+    write(photos / "a.jpg", jpeg(1, size=(300, 200)))
+    write(photos / "b.jpg", jpeg(2, size=(300, 200)))
+    # not linked: culling works and nothing is asked
+    assert post(web, "/api/cull", {"path": str(photos)}).status_code == 201 and server.culled == []
+    linked(web)
+    assert post(web, "/api/cull", {"path": str(photos)}).status_code == 201 and server.culled == [2]
+    server.cull_left = 1
+    refused = post(web, "/api/cull", {"path": str(photos)})
+    assert refused.status_code == 402 and "no more photos" in refused.json()["detail"]
+    server.offline = True  # no internet at the venue: still works, not counted
+    assert post(web, "/api/cull", {"path": str(photos)}).status_code == 201 and server.culled == [2]

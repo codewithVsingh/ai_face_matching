@@ -11,6 +11,8 @@ import { RangeControls } from '../../features/analytics/RangeControls'
 import { ReportLinkCard } from '../../features/analytics/ReportLinkCard'
 import { initialRange, rangeText, toQuery, type RangeState } from '../../features/analytics/model'
 import { can } from '../../lib/events'
+import { FeatureNotice } from '../../features/billing/FeatureNotice'
+import { planLimitOf } from '../../lib/plan'
 
 /**
  * Event analytics: privacy-conscious aggregates only. Nobody is listed, named or followed here, and
@@ -25,6 +27,7 @@ export default function EventAnalytics() {
   const printQs = new URLSearchParams({ first: range.first, last: range.last, ...(range.tz ? { tz: range.tz } : {}), ...(range.grain ? { grain: range.grain } : {}) }).toString()
   return (
     <div className="space-y-5">
+      <FeatureNotice feature="analytics_basic" />
       <div className="flex flex-wrap items-start justify-between gap-3">
         <p className="max-w-2xl text-[15px] text-muted">
           How guests used this event, as totals. Nothing here names, lists or follows a person, and face data is never used for statistics.
@@ -42,7 +45,7 @@ export default function EventAnalytics() {
       </div>
       <RangeControls value={range} onChange={setRange} workspaceZone={q.data?.tz} />
       {q.isPending && <PageSpinner label="Counting" />}
-      {q.error && <Alert>{q.error.message}</Alert>}
+      {q.error && planLimitOf(q.error)?.kind !== 'plan_feature' && <Alert>{q.error.message}</Alert>} {/* a plan refusal is the notice above */}
       {q.data && (
         <>
           <p className="text-sm text-muted">
