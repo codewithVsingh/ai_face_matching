@@ -21,6 +21,7 @@ import {
   themeById,
 } from '../../features/gallery/themes'
 import { cn } from '../../lib/format'
+import { useUnsavedGuard } from '../../lib/unsavedGuard'
 import { useActiveWorkspace, useWorkspaceProfile } from '../../lib/workspace'
 import { useAssets, useCollections } from './queries'
 
@@ -102,6 +103,8 @@ export default function EventDesign() {
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
   }, [dirty])
+
+  const leaveGuard = useUnsavedGuard(dirty)
 
   const set = <K extends keyof DesignConfig>(k: K, v: DesignConfig[K]) => setForm((f) => ({ ...f, [k]: v }))
   const done = (next: DesignState, message: string) => {
@@ -195,6 +198,7 @@ export default function EventDesign() {
 
   return (
     <div className="space-y-5">
+      {leaveGuard}
       <div className="flex flex-wrap items-center gap-3">
         <Badge tone={st.tone}>{st.label}</Badge>
         {dirty && <Badge tone="warn">Unsaved changes</Badge>}

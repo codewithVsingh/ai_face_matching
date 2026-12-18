@@ -12,6 +12,8 @@ type Props = {
   selectedId: string | null
   /** When set, only shows ready photos inside this album (with an optional folder filter). */
   lockedAlbumId?: string
+  /** When set, only shows ready photos that belong to this collection (a collection's cover must be one of its photos). */
+  collectionId?: string
   title?: string
   onClose: () => void
   onSelect: (asset: Asset) => void
@@ -29,6 +31,7 @@ export function CoverPickerDialog({
   eventId,
   selectedId,
   lockedAlbumId,
+  collectionId,
   title = 'Choose a cover photo',
   onClose,
   onSelect,
@@ -49,6 +52,7 @@ export function CoverPickerDialog({
 
   const filter = useMemo(() => {
     const f: Parameters<typeof assets.page>[1] = { status: 'ready' }
+    if (collectionId) f.collection_id = collectionId
     if (lockedAlbumId) {
       f.album_id = lockedAlbumId
       if (folderId) {
@@ -68,7 +72,7 @@ export function CoverPickerDialog({
     }
     if (search.trim()) f.q = search.trim()
     return f
-  }, [lockedAlbumId, scope, folderId, search])
+  }, [lockedAlbumId, collectionId, scope, folderId, search])
 
   const q = useInfiniteQuery({
     queryKey: ['cover-picker-assets', eventId, filter],

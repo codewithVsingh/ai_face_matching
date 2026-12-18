@@ -1,11 +1,11 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useNavigate, useOutletContext, useParams } from 'react-router'
 import { messagingApi } from '../../api/messaging'
 import type { SendChannel } from '../../api/messaging'
-import { grants, proofings } from '../../api/photographer'
+import { grants, guestPreview, proofings } from '../../api/photographer'
 import type { EventItem, ProofClient, ProofClientCreated } from '../../api/types'
-import { Alert, Badge, Button, Card, ConfirmDialog, Dialog, EmptyState, ErrorState, PageSpinner, TextAreaField, TextField, useToast } from '../../components/ui'
+import { Alert, Badge, Button, Card, ConfirmDialog, Dialog, EmptyState, ErrorState, PageSpinner, SelectField, TextAreaField, TextField, useToast } from '../../components/ui'
 import { ClientLinkDialog } from '../../features/proofing/ClientLinkDialog'
 import { ProofBar, ProofStateChip } from '../../features/proofing/ProofBits'
 import { ProofingDialog } from '../../features/proofing/ProofingDialog'
@@ -33,12 +33,27 @@ export default function ProofingDetail() {
   const [contactFor, setContactFor] = useState<ProofClient | null>(null)
   const [removing, setRemoving] = useState<ProofClient | null>(null)
   const [replacing, setReplacing] = useState<ProofClient | null>(null)
+  const [roundsFor, setRoundsFor] = useState<ProofClient | null>(null)
   const [deleting, setDeleting] = useState(false)
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ['proofing', proofingId] })
     qc.invalidateQueries({ queryKey: ['proofings', event.id] })
     qc.invalidateQueries({ queryKey: ['grants', event.id] })
   }
+  const previewAs = useMutation({
+    mutationFn: async (c: ProofClient) => {
+      const w = window.open('', '_blank') // inside the click, so the browser does not block it
+      try {
+        const r = await guestPreview.start(event.id, { proof_client_id: c.id })
+        if (w) w.location.href = r.path
+        else window.location.assign(r.path)
+      } catch (e) {
+        w?.close()
+        throw e
+      }
+    },
+    onError: (e) => toast.show(e.message, 'error'),
+  })
   const approve = useMutation({
     mutationFn: (c: ProofClient) => proofings.approve(proofingId, c.id),
     onSuccess: (c) => (refresh(), toast.show(`${c.name}’s selection is approved.`, 'success')),
@@ -144,6 +159,7 @@ export default function ProofingDetail() {
                         <h4 className="font-semibold">{c.name}</h4>
                         <ProofStateChip state={c.display_state} />
                         {c.round > 1 && <Badge tone="neutral">Round {c.round}</Badge>}
+                        {c.joint_with && <Badge tone="neutral">Shares {c.joint_with_name}’s selection</Badge>}
                         {c.link !== 'active' && <Badge tone="bad">{c.link === 'ended' ? 'Link ended' : c.link === 'expired' ? 'Link expired' : 'No link'}</Badge>}
                         {c.lock_reason === 'deadline_passed' && <Badge tone="warn">Deadline passed</Badge>}
                       </div>
@@ -157,6 +173,16 @@ export default function ProofingDetail() {
                       >
                         Review
                       </Link>
+                      {links && c.link === 'active' && (
+                        <Button size="sm" variant="ghost" loading={previewAs.isPending && previewAs.variables?.id === c.id} onClick={() => previewAs.mutate(c)} aria-label={`Preview as ${c.name}`}>
+                          Preview as client
+                        </Button>
+                      )}
+                      {!c.joint_with && (c.round > 1 || c.submitted_at) && (
+                        <Button size="sm" variant="ghost" onClick={() => setRoundsFor(c)} aria-label={`Earlier rounds of ${c.name}`}>
+                          Earlier rounds
+                        </Button>
+                      )}
                       {manage && c.state === 'submitted' && (
                         <Button size="sm" onClick={() => approve.mutate(c)} loading={approve.isPending && approve.variables?.id === c.id} aria-label={`Approve ${c.name}’s selection`}>
                           Approve
@@ -212,9 +238,13 @@ export default function ProofingDetail() {
       <Dialog open={!!contactFor} onClose={() => setContactFor(null)} title={`${contactFor?.name ?? ''}: contact details`} size="md">
         {contactFor && <ContactForm proofingId={proofingId} client={contactFor} onClose={() => setContactFor(null)} />}
       </Dialog>
+      <Dialog open={!!roundsFor} onClose={() => setRoundsFor(null)} title={`${roundsFor?.name ?? ''}: earlier rounds`} size="lg">
+        {roundsFor && <RoundsList proofingId={proofingId} client={roundsFor} />}
+      </Dialog>
       <AddClientDialog
         open={adding}
         proofingId={p.id}
+        others={p.clients.filter((x) => !x.joint_with)}
         onClose={() => setAdding(false)}
         onCreated={(c, password) => {
           refresh()
@@ -327,22 +357,23 @@ function ContactForm({ proofingId, client, onClose }: { proofingId: string; clie
   )
 }
 
-function AddClientDialog({ open, proofingId, onClose, onCreated }: { open: boolean; proofingId: string; onClose: () => void; onCreated: (c: ProofClientCreated, password: boolean) => void }) {
+function AddClientDialog({ open, proofingId, others, onClose, onCreated }: { open: boolean; proofingId: string; others: ProofClient[]; onClose: () => void; onCreated: (c: ProofClientCreated, password: boolean) => void }) {
   return (
     <Dialog open={open} onClose={onClose} title="Add a client" size="md">
-      <AddClientForm proofingId={proofingId} onClose={onClose} onCreated={onCreated} />
+      <AddClientForm proofingId={proofingId} others={others} onClose={onClose} onCreated={onCreated} />
     </Dialog>
   )
 }
 
-function AddClientForm({ proofingId, onClose, onCreated }: { proofingId: string; onClose: () => void; onCreated: (c: ProofClientCreated, password: boolean) => void }) {
+function AddClientForm({ proofingId, others, onClose, onCreated }: { proofingId: string; others: ProofClient[]; onClose: () => void; onCreated: (c: ProofClientCreated, password: boolean) => void }) {
+  const [jointWith, setJointWith] = useState('')
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [phone, setPhone] = useState('')
   const [kind, setKind] = useState<'invite' | 'password'>('invite')
   const [password, setPassword] = useState('')
   const create = useMutation({
-    mutationFn: () => proofings.addClient(proofingId, { name: name.trim(), email: email.trim() || null, phone: phone.trim() || null, kind, password: kind === 'password' ? password : undefined }),
+    mutationFn: () => proofings.addClient(proofingId, { name: name.trim(), email: email.trim() || null, phone: phone.trim() || null, kind, password: kind === 'password' ? password : undefined, joint_with: jointWith || undefined }),
     onSuccess: (c) => onCreated(c, kind === 'password'),
   })
   const pwBad = kind === 'password' && password.length < 8
@@ -355,6 +386,16 @@ function AddClientForm({ proofingId, onClose, onCreated }: { proofingId: string;
       className="space-y-4"
     >
       <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder="Asha Mehta" required autoFocus />
+      {others.length > 0 && (
+        <SelectField label="Shares a selection with (optional)" value={jointWith} onChange={(e) => setJointWith(e.target.value)} hint="For a couple or a family: they get their own link, and everything either of them marks is one selection.">
+          <option value="">Nobody: their own selection</option>
+          {others.map((o) => (
+            <option key={o.id} value={o.id}>
+              {o.name}
+            </option>
+          ))}
+        </SelectField>
+      )}
       <TextField label="E-mail (optional)" type="email" value={email} onChange={(e) => setEmail(e.target.value)} hint="Used only if you send the link from here, or turn on reminders." />
       <TextField label="Mobile number (optional)" type="tel" maxLength={24} value={phone} onChange={(e) => setPhone(e.target.value)} />
       <fieldset className="space-y-2">
@@ -387,6 +428,40 @@ function AddClientForm({ proofingId, onClose, onCreated }: { proofingId: string;
         </Button>
       </div>
     </form>
+  )
+}
+
+/** 22.7: every selection this client submitted, as it was then. */
+function RoundsList({ proofingId, client }: { proofingId: string; client: ProofClient }) {
+  const q = useQuery({ queryKey: ['proofing', proofingId, 'rounds', client.id], queryFn: () => proofings.rounds(proofingId, client.id) })
+  if (q.isPending) return <PageSpinner />
+  if (q.error) return <Alert>{q.error.message}</Alert>
+  if (q.data.length === 0) return <p className="text-sm text-muted">Nothing was submitted yet.</p>
+  return (
+    <ol className="space-y-5">
+      {q.data.map((r) => (
+        <li key={r.round}>
+          <h4 className="font-semibold">
+            Round {r.round} <span className="font-normal text-muted">· {r.selected_count} photo{r.selected_count === 1 ? '' : 's'} · submitted {formatDateTime(r.submitted_at)}</span>
+          </h4>
+          <p className="text-sm text-muted">
+            {r.resolution === 'approved' ? `Approved ${formatDateTime(r.resolved_at)}` : r.resolution === 'reopened' ? `Reopened ${formatDateTime(r.resolved_at)}` : 'Waiting for you'}
+          </p>
+          {r.client_note && <p className="mt-1 rounded-lg bg-paper px-3 py-2 text-sm">“{r.client_note}”</p>}
+          <ul className="mt-2 grid grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-2">
+            {r.photos.map((ph) => (
+              <li key={ph.asset_id} className="text-xs">
+                {ph.thumb_url ? <img src={ph.thumb_url} alt={ph.filename} loading="lazy" className="aspect-square w-full rounded-lg object-cover" /> : <div className="grid aspect-square place-items-center rounded-lg bg-paper text-muted">No longer available</div>}
+                <span className="mt-1 block truncate" title={ph.filename}>
+                  {ph.filename}
+                </span>
+                {ph.renamed_since_submission && <span className="text-muted">now {ph.current_filename}</span>}
+              </li>
+            ))}
+          </ul>
+        </li>
+      ))}
+    </ol>
   )
 }
 

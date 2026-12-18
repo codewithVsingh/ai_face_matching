@@ -138,7 +138,14 @@ export function useStageChange() {
 function LeadCard({ lead, onStage, canManage }: { lead: Lead; onStage: (l: Lead, s: Stage) => void; canManage: boolean }) {
   const currency = useCrmSettings().data?.currency ?? 'INR'
   return (
-    <li className="rounded-xl border border-line bg-surface p-3">
+    <li
+      className={cn('rounded-xl border border-line bg-surface p-3', canManage && 'cursor-grab active:cursor-grabbing')}
+      draggable={canManage}
+      onDragStart={(e) => {
+        e.dataTransfer.setData('text/plain', lead.id)
+        e.dataTransfer.effectAllowed = 'move'
+      }}
+    >
       <Link to={`/app/crm/leads/${lead.id}`} className="block font-medium hover:underline">
         {lead.name}
       </Link>
@@ -164,7 +171,7 @@ function LeadCard({ lead, onStage, canManage }: { lead: Lead; onStage: (l: Lead,
   )
 }
 
-/** Enquiries as a board (one column per stage) or a list; the stage is written on every card, so nothing depends on colour or on dragging. */
+/** Enquiries as a board (one column per stage) or a list. Cards can be dragged to another column; the stage is written on every card and each has a menu, so nothing depends on colour or on dragging. */
 export default function Leads() {
   const { org, canManage } = useCrm()
   const [view, setView] = useState<'board' | 'list'>('board')
@@ -173,6 +180,7 @@ export default function Leads() {
   const [source, setSource] = useState('')
   const [adding, setAdding] = useState(false)
   const stage = useStageChange()
+  const [over, setOver] = useState<Stage | null>(null)
   const list = useQuery({ queryKey: ['crm', org, 'leads', term, source], queryFn: () => crmApi.leads(org, { q: term, source }), enabled: !!org })
   const listPage = useClientPagination(list.data ?? [], 25)
   return (
@@ -225,7 +233,23 @@ export default function Leads() {
           {STAGES.map((s) => {
             const items = list.data.filter((l) => l.stage === s)
             return (
-              <section key={s} aria-label={`${STAGE_LABEL[s]}, ${items.length}`} className="rounded-2xl bg-paper p-3">
+              <section
+                key={s}
+                aria-label={`${STAGE_LABEL[s]}, ${items.length}`}
+                className={cn('rounded-2xl bg-paper p-3', over === s && 'ring-2 ring-brand-600')}
+                onDragOver={(e) => {
+                  if (!canManage) return
+                  e.preventDefault() // allow a drop here
+                  setOver(s)
+                }}
+                onDragLeave={() => setOver((o) => (o === s ? null : o))}
+                onDrop={(e) => {
+                  e.preventDefault()
+                  setOver(null)
+                  const lead = list.data?.find((l) => l.id === e.dataTransfer.getData('text/plain'))
+                  if (canManage && lead && lead.stage !== s) stage.change(lead, s) // dropping on Lost asks why first, like the menu does
+                }}
+              >
                 <h2 className="mb-2 flex items-center justify-between text-sm font-semibold">
                   {STAGE_LABEL[s]}
                   <span className="rounded-full bg-ink/5 px-2 py-0.5 text-xs">{items.length}</span>

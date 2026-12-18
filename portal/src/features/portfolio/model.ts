@@ -41,6 +41,7 @@ export function emptyContent(): PortfolioContent {
     social: [],
     enquiry_title: '',
     enquiry_intro: '',
+    watermark: false,
     seo: { title: '', description: '', image_asset_id: null },
   }
 }
@@ -67,12 +68,13 @@ export function tidy(c: PortfolioContent): PortfolioContent {
     photographer_name: t(c.photographer_name),
     bio: c.bio.replace(/\r\n?/g, '\n').trim(),
     services: c.services.map((s) => ({ title: t(s.title), text: t(s.text), from_text: t(s.from_text) })).filter((s) => s.title),
-    galleries: c.galleries.map((g) => ({ ...g, title: t(g.title), text: t(g.text) })),
+    galleries: c.galleries.map((g) => ({ ...g, title: t(g.title), text: t(g.text), captions: Object.fromEntries(Object.entries(g.captions ?? {}).map(([id, s]) => [id, t(s)]).filter(([id, s]) => s && g.photo_ids.includes(id))) })),
     testimonials: c.testimonials.map((x) => ({ ...x, quote: t(x.quote), name: t(x.name), detail: t(x.detail) })).filter((x) => x.quote || x.name),
     people: c.people.map((p) => ({ name: t(p.name), role: t(p.role), bio: t(p.bio) })).filter((p) => p.name),
     contact: { ...c.contact, location_text: t(c.contact.location_text), map_url: c.contact.map_url?.trim() || null },
     enquiry_title: t(c.enquiry_title),
     enquiry_intro: t(c.enquiry_intro),
+    watermark: !!c.watermark,
     seo: { ...c.seo, title: t(c.seo.title), description: t(c.seo.description) },
   }
 }

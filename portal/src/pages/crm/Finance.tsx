@@ -1,11 +1,81 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { crmApi } from '../../api/crm'
+import type { Expense } from '../../api/crm'
 import { Alert, Button, Card, CheckField, Dialog, EmptyState, Icon, PageHeader, PageSpinner, Pager, TextField, useClientPagination } from '../../components/ui'
 import { todayIso, useCrm, useCurrency } from '../../features/crm/bits'
 import { formatMoney, parseMajor } from '../../features/crm/money'
 import { formatDate } from '../../lib/format'
+
+const linkCls = 'inline-flex h-9 items-center rounded-lg border border-line-strong px-3 text-sm font-medium hover:bg-paper'
+
+/** 22.7: the three CSV files an accountant can open (or import into Tally, Zoho Books or QuickBooks) */
+function AccountingExport({ org }: { org: string }) {
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
+  return (
+    <Card>
+      <h2 className="font-display text-lg font-semibold">Export for your accountant</h2>
+      <p className="mt-1 text-sm text-muted">Plain CSV files: money as decimals, one row per invoice, payment or expense. Leave the dates empty for everything.</p>
+      <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <TextField label="From" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+        <TextField label="To" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {(['invoices', 'payments', 'expenses'] as const).map((w) => (
+          <a key={w} className={linkCls} href={crmApi.accountingUrl(org, w, from || undefined, to || undefined)} download>
+            Download {w}
+          </a>
+        ))}
+      </div>
+    </Card>
+  )
+}
+
+/** the receipt of one expense: view it, replace it, take it off, or attach the first one */
+function Receipt({ org, e, canEdit, onChange }: { org: string; e: Expense; canEdit: boolean; onChange: () => void }) {
+  const input = useRef<HTMLInputElement>(null)
+  const attach = useMutation({ mutationFn: (f: File) => crmApi.setReceipt(org, e.id, f), onSuccess: onChange })
+  const remove = useMutation({ mutationFn: () => crmApi.removeReceipt(org, e.id), onSuccess: onChange })
+  const err = attach.error ?? remove.error
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {e.receipt_name && (
+        <a className="text-sm text-brand-700 hover:underline" href={crmApi.receiptUrl(org, e.id)} download>
+          {e.receipt_name}
+        </a>
+      )}
+      {canEdit && (
+        <>
+          <input
+            ref={input}
+            type="file"
+            className="sr-only"
+            tabIndex={-1}
+            aria-label={`Receipt file for ${e.description}`}
+            accept="image/jpeg,image/png,image/webp,application/pdf"
+            onChange={(ev) => {
+              const f = ev.target.files?.[0]
+              if (f) attach.mutate(f)
+              ev.target.value = ''
+            }}
+          />
+          <Button size="sm" variant="ghost" loading={attach.isPending} onClick={() => input.current?.click()}>
+            {e.receipt_name ? 'Replace' : 'Attach receipt'}
+          </Button>
+          {e.receipt_name && (
+            <Button size="sm" variant="ghost" loading={remove.isPending} onClick={() => remove.mutate()}>
+              Remove
+            </Button>
+          )}
+        </>
+      )}
+      {!canEdit && !e.receipt_name && <span className="text-sm text-muted">—</span>}
+      {err && <span role="alert" className="w-full text-sm text-red-700">{err.message}</span>}
+    </div>
+  )
+}
 
 /** Every payment and refund recorded against invoices, newest first. Recording happens on the invoice itself. */
 export function Payments() {
@@ -111,6 +181,7 @@ export function Expenses() {
                 <th className="px-4 py-3 font-medium">Category</th>
                 <th className="px-4 py-3 font-medium">Job</th>
                 <th className="px-4 py-3 text-right font-medium">Amount</th>
+                <th className="px-4 py-3 font-medium">Receipt</th>
                 {financeManage && <th className="px-4 py-3" />}
               </tr>
             </thead>
@@ -125,6 +196,9 @@ export function Expenses() {
                   <td className="px-4 py-3">{e.category}{e.billable ? ' · billable' : ''}</td>
                   <td className="px-4 py-3">{e.job_id ? <Link className="hover:underline" to={`/app/crm/jobs/${e.job_id}`}>{e.job_name}</Link> : '—'}</td>
                   <td className="px-4 py-3 text-right tabular-nums">{formatMoney(e.amount_minor, currency)}</td>
+                  <td className="px-4 py-3">
+                    <Receipt org={org} e={e} canEdit={financeManage} onChange={refresh} />
+                  </td>
                   {financeManage && (
                     <td className="px-4 py-3 text-right">
                       <Button size="sm" variant="ghost" onClick={() => del.mutate(e.id)}>
@@ -139,6 +213,7 @@ export function Expenses() {
           <Pager offset={expPage.offset} limit={expPage.limit} total={expPage.total} onPage={expPage.setOffset} />
         </Card>
       )}
+      <AccountingExport org={org} />
       <Dialog open={open} onClose={() => setOpen(false)} title="Record an expense">
         <form
           className="space-y-4"

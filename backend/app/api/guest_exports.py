@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel
 from sqlalchemy import func, select
 
+from app import collections as collection_sets
 from app import exports, tombstones
 from app.api.export_common import ExportOut, export_out, zip_response
 from app.audit import audit
@@ -36,6 +37,7 @@ _ORDER = (MediaAsset.captured_at.asc().nulls_last(), MediaAsset.created_at, Medi
 class ExportRequest(BaseModel):
     scope: Literal["all", "matches", "favorites", "selected"]
     album_id: uuid.UUID | None = None  # only with scope "all": just that album
+    collection_id: uuid.UUID | None = None  # only with scope "all": just that collection (22.7)
     asset_ids: list[uuid.UUID] | None = None  # only with scope "selected": the photos ticked
 
 
@@ -60,8 +62,10 @@ def request_export(body: ExportRequest, ctx: Guest, db: DbSession) -> ExportOut:
     if not ctx.grant.can_download:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Downloads are not allowed for this link")
     enforce(db, "export.create", f"guest:{ctx.session.id}")
-    if body.album_id is not None and body.scope != "all":
-        raise _bad("bad_request", "album_id can only be used with scope 'all'.")
+    if (body.album_id is not None or body.collection_id is not None) and body.scope != "all":
+        raise _bad("bad_request", "album_id and collection_id can only be used with scope 'all'.")
+    if body.album_id is not None and body.collection_id is not None:
+        raise _bad("bad_request", "Choose an album or a collection, not both.")
     active = (
         db.scalar(
             select(func.count())
@@ -102,6 +106,9 @@ def request_export(body: ExportRequest, ctx: Guest, db: DbSession) -> ExportOut:
         )
     elif body.album_id is not None:
         q = q.where(MediaAsset.album_id == body.album_id)
+    elif body.collection_id is not None:
+        # only the photos this link may already see (a private collection never opens through an event-wide link)
+        q = q.where(collection_sets.member_of(body.collection_id))
     ids = list(db.scalars(q.order_by(*_ORDER).limit(settings.export_max_files + 1)))
     if not ids:
         raise _bad("no_photos", "There are no photos to download for that choice.")

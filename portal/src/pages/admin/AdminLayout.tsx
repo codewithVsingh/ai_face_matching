@@ -52,6 +52,24 @@ export default function AdminLayout() {
     setDrawerOpen(false)
   }, [location.pathname])
 
+  // label every table cell with its column's name, for the phone layout (admin.css)
+  useEffect(() => {
+    const label = () => {
+      document.querySelectorAll<HTMLTableElement>('table.admin-table').forEach((table) => {
+        const names = Array.from(table.querySelectorAll('thead th')).map((th) => (th.textContent ?? '').trim())
+        table.querySelectorAll('tbody tr').forEach((tr) =>
+          Array.from(tr.children).forEach((td, i) => {
+            if (names[i] && td.getAttribute('data-label') !== names[i] && !td.hasAttribute('colspan')) td.setAttribute('data-label', names[i])
+          }),
+        )
+      })
+    }
+    label()
+    const watch = new MutationObserver(label)
+    watch.observe(document.body, { childList: true, subtree: true })
+    return () => watch.disconnect()
+  }, [])
+
   const logout = useMutation({
     mutationFn: auth.logout,
     onSuccess: () => {

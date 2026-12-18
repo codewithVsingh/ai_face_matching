@@ -576,3 +576,21 @@ See `BILLING_CONTRACT.md` sections 4 and 6 for the rules.
 * Billing overview adds `features`, `feature_labels`, `event_addons {keepsake|sponsor: {label, price_paise}}`; plans add `features`, `cull_allowance`, `message_allowance`, `gallery_days`. `POST .../billing/darkroom {contact_name, email, phone?, message}`.
 * Admin: plans accept `features`, `cull_allowance`, `gallery_days`; `GET /api/admin/darkroom`, `POST /api/admin/darkroom/{id}/handled`; platform settings `free_workspace_limit`.
 * Desktop: `POST /api/device/cull {photos}` -> `{allowed, used, limit}`.
+
+## Phase 22.7 - backlog sweep (migration `0029`)
+
+All additions are additive; no existing field or status code changed (new fields have defaults).
+
+**Platform.** `POST /api/event-assignments` (bulk: many people, many events, optional `until`); `PATCH` on an assignment accepts `until`; `GET/PATCH /api/workspaces/{id}` carry `guest_hidden` (which studio details guests must not see); `GET /api/workspaces/{id}/name-history`; `GET/DELETE /api/account/push/browsers`. The platform admin is e-mailed when the worker heartbeat stops and again when it returns.
+
+**Proofing.** A client takes `joint_with` (another client of the same proofing; at most 3 share one selection); client rows carry `joint_with` / `joint_with_name`; `GET /api/proofings/{id}/clients/{cid}/rounds` lists earlier rounds; the guest-preview start body accepts `proof_client_id` (read-only view of that client's page).
+
+**Collections and galleries.** `POST /api/guest/exports` accepts `collection_id` with scope `all`.
+
+**Invitations.** `GET|POST /api/events/{id}/invitation/guests`, `POST .../guests/import` (CSV, strict: a bad line is reported and skipped), `PATCH|DELETE .../guests/{gid}`, `POST .../guests/send` (e-mail, SMS or WhatsApp; the guest's own opt-out is honoured), `GET .../invitation/reminders` (the log). The public invitation takes `?g=<personal token>`; its reply carries `companions` (plus-one names) and `can_decline` when full.
+
+**CRM.** Client documents: `GET|PUT /api/workspaces/{org}/crm/docs/{id}/link-settings` (`password`, `remove_password`, `expires_on`), `POST /api/doc/{token}/unlock` -> `{pass}` sent back as header `X-Doc-Pass` on `GET /api/doc/{token}`, `/logo`, `/pdf`, `/decision`, `/pay*`; a locked page answers `401 {code: password_required}` on the page itself and a plain 404 elsewhere. PDFs: `GET .../docs/{id}/pdf` (staff) and `GET /api/doc/{token}/pdf` (client). Expenses: `PUT|GET|DELETE .../expenses/{id}/receipt` (multipart `file`; JPEG, PNG, WebP or PDF; 3 MB; the type is read from the bytes). Accountant exports: `GET .../accounting.csv?what=invoices|payments|expenses&from&to`. Calendar: `GET|PUT .../calendar-feed`, `POST .../calendar-feed/replace`, public `GET /api/studio-feed/{token}.ics` (read-only; `404` when off or replaced).
+
+**Portfolio.** Gallery blocks take `captions` (photo id -> text, 140 characters); content takes `watermark` (stamp the studio name on shown photos; publishing is refused when the name cannot be drawn). `GET /p/{slug}` returns the page's HTML with its own tags and text when `AFM_PORTAL_INDEX_PATH` is set (404 otherwise). An old address answers `301` on `/p/{slug}` and `/api/portfolio/{slug}`.
+
+**Reports.** `GET|PUT /api/events/{id}/report-link/settings` (`password`, `remove_password`, `expires_on`, `schedule` weekly|monthly, `recipients` = team members); `POST /api/report/{token}/unlock` -> pass sent as `X-Report-Pass`. The worker sends the scheduled summaries (only when mail is set up; nothing is marked sent otherwise).

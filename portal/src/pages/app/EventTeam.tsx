@@ -1,8 +1,10 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
 import { Link, useOutletContext } from 'react-router'
 import { eventTeam } from '../../api/photographer'
 import type { EventItem, EventTeamMember } from '../../api/types'
 import { Alert, Badge, Button, Card, SectionHeading, Skeleton, buttonClass, useToast } from '../../components/ui'
+import { formatDate } from '../../lib/format'
 import { can } from '../../lib/events'
 import { useEventTeam } from './queries'
 
@@ -20,6 +22,7 @@ function MemberRow({ m, action }: { m: EventTeamMember; action?: React.ReactNode
       <span className="flex items-center gap-2">
         <Badge tone={m.access === 'assigned' ? 'accent' : 'neutral'}>
           {m.access === 'assigned' ? 'Assigned to this event' : m.assigned ? 'Marked on this event' : 'Through their workspace role'}
+          {m.until ? ` until ${formatDate(m.until)}` : ''}
         </Badge>
         {action}
       </span>
@@ -32,12 +35,13 @@ export default function EventTeamPage() {
   const qc = useQueryClient()
   const toast = useToast()
   const team = useEventTeam(event.id)
+  const [until, setUntil] = useState('')
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ['event-team', event.id] })
     qc.invalidateQueries({ queryKey: ['event', event.id] })
   }
   const assign = useMutation({
-    mutationFn: (m: EventTeamMember) => eventTeam.assign(event.id, m.user_id),
+    mutationFn: (m: EventTeamMember) => eventTeam.assign(event.id, m.user_id, until ? new Date(`${until}T23:59:59`).toISOString() : null),
     onSuccess: (_, m) => {
       refresh()
       toast.show(`${m.display_name} was assigned and notified.`, 'success')
@@ -82,6 +86,17 @@ export default function EventTeamPage() {
         {manage && team.data && team.data.candidates.length > 0 && (
           <>
             <h3 className="mt-6 text-sm font-semibold">Assign someone</h3>
+            <label className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+              Only until (optional)
+              <input
+                type="date"
+                value={until}
+                min={new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)}
+                onChange={(e) => setUntil(e.target.value)}
+                className="h-9 rounded-lg border border-line-strong bg-surface px-2"
+              />
+              <span className="text-muted">Access ends by itself at the end of that day.</span>
+            </label>
             <ul className="mt-2 divide-y divide-line rounded-xl border border-line">
               {team.data.candidates.map((m) => (
                 <MemberRow

@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request, status
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app import permissions, register
@@ -124,7 +124,9 @@ def _assigned(db: Session, user_id: uuid.UUID, event_id: uuid.UUID) -> bool:
     return (
         db.scalar(
             select(EventAssignment.id).where(
-                EventAssignment.event_id == event_id, EventAssignment.user_id == user_id
+                EventAssignment.event_id == event_id,
+                EventAssignment.user_id == user_id,
+                or_(EventAssignment.expires_at.is_(None), EventAssignment.expires_at > datetime.now(UTC)),
             )
         )
         is not None

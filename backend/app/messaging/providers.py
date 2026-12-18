@@ -21,7 +21,7 @@ from app.mailer import MailError
 log = logging.getLogger("afm.messaging")
 
 FAKE_SENT: list[dict] = []  # what the `fake` provider "sent" (tests)
-PURPOSES = ("otp", "phone", "proofing_invite", "proofing_reminder", "document", "billing")
+PURPOSES = ("otp", "phone", "proofing_invite", "proofing_reminder", "document", "billing", "invitation_invite", "invitation_reminder")
 LABELS = {"sms": "SMS", "whatsapp": "WhatsApp"}
 
 

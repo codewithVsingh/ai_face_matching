@@ -4,6 +4,7 @@ import { Link, useOutletContext } from 'react-router'
 import { collectionsApi } from '../../api/photographer'
 import type { Collection, EventItem } from '../../api/types'
 import { Alert, Badge, Button, Card, CheckField, ConfirmDialog, Dialog, EmptyState, ErrorState, PageSpinner, TextAreaField, TextField, useToast } from '../../components/ui'
+import { CoverPickerDialog } from '../../features/gallery/CoverPickerDialog'
 import { can } from '../../lib/events'
 import { useCollections } from './queries'
 
@@ -22,6 +23,7 @@ export default function EventCollections() {
   const [editing, setEditing] = useState<Editing | null>(null)
   const [deleting, setDeleting] = useState<Collection | null>(null)
   const [toggling, setToggling] = useState<Collection | null>(null)
+  const [coverFor, setCoverFor] = useState<Collection | null>(null)
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ['collections', event.id] })
     qc.invalidateQueries({ queryKey: ['assets', event.id] })
@@ -42,6 +44,14 @@ export default function EventCollections() {
       refresh()
       setToggling(null)
       toast.show(c.private ? 'Now private: its photos only show on links made for it.' : 'Now public: its photos show on event and album links again.', 'success')
+    },
+  })
+  const cover = useMutation({
+    mutationFn: (v: { c: Collection; assetId: string | null }) => collectionsApi.patch(v.c.id, { cover_asset_id: v.assetId }),
+    onSuccess: (c) => {
+      refresh()
+      setCoverFor(null)
+      toast.show(c.cover_asset_id ? 'Cover photo set.' : 'The cover is chosen automatically again.', 'success')
     },
   })
   const order = useMutation({
@@ -114,6 +124,9 @@ export default function EventCollections() {
                     <Button size="sm" variant="secondary" disabled={!builder || locked} onClick={() => setEditing({ mode: 'edit', c })}>
                       Edit
                     </Button>
+                    <Button size="sm" variant="secondary" disabled={!builder || locked || c.asset_count === 0} onClick={() => setCoverFor(c)}>
+                      Choose cover
+                    </Button>
                     {writer && (
                       <>
                         <Button size="sm" variant="secondary" onClick={() => setToggling(c)}>
@@ -132,6 +145,17 @@ export default function EventCollections() {
         </ul>
       )}
       {order.error && <Alert>{order.error.message}</Alert>}
+      {cover.error && <Alert>{cover.error.message}</Alert>}
+      <CoverPickerDialog
+        open={coverFor !== null}
+        eventId={event.id}
+        collectionId={coverFor?.id}
+        selectedId={coverFor?.cover_asset_id ?? null}
+        title={coverFor ? `Cover for ${coverFor.title}` : 'Choose a cover photo'}
+        onClose={() => setCoverFor(null)}
+        onSelect={(a) => coverFor && cover.mutate({ c: coverFor, assetId: a.id })}
+        onUseAutomatic={() => coverFor && cover.mutate({ c: coverFor, assetId: null })}
+      />
 
       <CollectionDialog
         event={event}

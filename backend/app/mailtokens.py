@@ -30,6 +30,8 @@ PURPOSES = (
     "unsub",
     "return",
     "invite",
+    "feed",  # 22.7: the studio calendar subscription address (the id is the workspace, `extra` its version)
+    "invite_guest",  # 22.7: a guest-list person's personal link on an invitation
     "rsvp",
     "rsvp_confirm",
     "rsvp_unsub",

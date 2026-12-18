@@ -1,6 +1,7 @@
 import { useCallback, useMemo } from 'react'
 import { Link, useParams } from 'react-router'
 import { Alert, EmptyState, PageSpinner } from '../../components/ui'
+import { GuestDownloads } from '../../features/exports/GuestDownloads'
 import { CollectionCard } from '../../features/gallery/FeaturedCollections'
 import { LayoutToggle } from '../../features/gallery/LayoutToggle'
 import { useLayoutChoice } from '../../features/gallery/layouts'
@@ -73,6 +74,7 @@ function CollectionView({ collectionId }: { collectionId: string }) {
         {q.isSuccess && plural(total)}
       </p>
       <div className="mt-4">
+        {q.isSuccess && total > 0 && <GuestDownloads scope="all" collectionId={collectionId} count={total} label={`Download this collection (${total}) as ZIP`} list={false} />}
         {q.isPending && <PageSpinner label="Loading photos" />}
         {q.error && <Alert>{q.error.message}</Alert>}
         {q.isSuccess && items.length === 0 && <EmptyState title="No photos here yet">Nothing in this collection is visible right now.</EmptyState>}

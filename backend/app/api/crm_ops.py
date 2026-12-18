@@ -18,7 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, or_, select
 
-from app import permissions
+from app import mailtokens, permissions
 from app.audit import audit
 from app.billing import keepsake
 from app.crm import docs as crmdocs
@@ -33,6 +33,7 @@ from app.crm.common import (
     opt_block,
     opt_line,
     plan_writes,
+    settings_of,
 )
 from app.deps import CurrentUser, DbSession, load_event, load_membership
 from app.invitations import _esc, _fold  # the one iCalendar line-escaping/folding implementation
@@ -903,6 +904,86 @@ def calendar(
     return _calendar(db, org_id, a, b, finance=holds(m, "finance.view"))
 
 
+def build_ics(items: list[CalItem], *, now: datetime, name: str = "EventLens") -> bytes:
+    fmt = "%Y%m%dT%H%M%SZ"
+    props = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//EventLens//Studio CRM//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
+             f"X-WR-CALNAME:{_esc(line(name, 80))}", "REFRESH-INTERVAL;VALUE=DURATION:PT6H", "X-PUBLISHED-TTL:PT6H"]
+    for i in items:
+        props += ["BEGIN:VEVENT", f"UID:crm-{i.kind}-{i.ref_id}-{i.day.isoformat()}@eventlens", f"DTSTAMP:{now.strftime(fmt)}"]
+        if i.all_day:
+            end = (i.end_day or i.day) + timedelta(days=1)
+            props += [f"DTSTART;VALUE=DATE:{i.day.strftime('%Y%m%d')}", f"DTEND;VALUE=DATE:{end.strftime('%Y%m%d')}"]
+        else:
+            s = i.start_at.astimezone(UTC)
+            e = (i.end_at or i.start_at + timedelta(minutes=30)).astimezone(UTC)
+            props += [f"DTSTART:{s.strftime(fmt)}", f"DTEND:{e.strftime(fmt)}"]
+        props += [f"SUMMARY:{_esc(line(i.title, 120))}", "END:VEVENT"]
+    props.append("END:VCALENDAR")
+    return ("\r\n".join(x for p in props for x in _fold(p)) + "\r\n").encode("utf-8")
+
+
+# ---- the subscription address (22.7) -----------------------------------------------------------------
+FEED_PAST_DAYS, FEED_AHEAD_DAYS = 30, 366
+
+
+def feed_token(org_id: uuid.UUID, version: int) -> str:
+    return mailtokens.sign("feed", org_id, str(version))
+
+
+def feed_items(db, org_id: uuid.UUID, *, invoices: bool) -> list[CalItem]:
+    today = datetime.now(UTC).date()
+    return _calendar(db, org_id, today - timedelta(days=FEED_PAST_DAYS), today + timedelta(days=FEED_AHEAD_DAYS), finance=invoices)
+
+
+class FeedOut(BaseModel):
+    enabled: bool
+    invoices: bool
+    path: str | None  # the address a calendar app subscribes to; only staff who manage the CRM see it
+
+
+class FeedIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: bool
+    invoices: bool = False  # invoice due dates ("Invoice INV-0003 due", never an amount); needs finance access
+
+
+def _feed_out(s) -> FeedOut:
+    return FeedOut(enabled=s.feed_enabled, invoices=s.feed_invoices,
+                   path=f"/api/studio-feed/{feed_token(s.org_id, s.feed_version)}.ics" if s.feed_enabled else None)
+
+
+@router.get("/calendar-feed", response_model=FeedOut)
+def get_feed(org_id: uuid.UUID, user: CurrentUser, db: DbSession) -> FeedOut:
+    gate(db, user, org_id, "crm.manage")
+    return _feed_out(settings_of(db, org_id))
+
+
+@router.put("/calendar-feed", response_model=FeedOut)
+def put_feed(org_id: uuid.UUID, body: FeedIn, user: CurrentUser, db: DbSession) -> FeedOut:
+    """Switch the subscription address on or off. Anyone holding the address can read the calendar (no
+    login), so it is only for the owner's own calendar apps; "Replace" below ends every copy of it."""
+    m = gate(db, user, org_id, "crm.manage")
+    if body.invoices and not holds(m, "finance.view"):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Your role does not allow this.")
+    s = settings_of(db, org_id, lock=True)
+    s.feed_enabled, s.feed_invoices = body.enabled, body.enabled and body.invoices
+    log(db, user, org_id, "crm.calendar_feed", "organization", org_id, enabled=s.feed_enabled, invoices=s.feed_invoices)
+    out = _feed_out(s)
+    db.commit()
+    return out
+
+
+@router.post("/calendar-feed/replace", response_model=FeedOut)
+def replace_feed(org_id: uuid.UUID, user: CurrentUser, db: DbSession) -> FeedOut:
+    gate(db, user, org_id, "crm.manage")
+    s = settings_of(db, org_id, lock=True)
+    s.feed_version += 1
+    log(db, user, org_id, "crm.calendar_feed_replace", "organization", org_id)
+    out = _feed_out(s)
+    db.commit()
+    return out
+
+
 @router.get("/calendar.ics")
 def calendar_ics(
     org_id: uuid.UUID,
@@ -916,22 +997,9 @@ def calendar_ics(
     gate(db, user, org_id, "crm.view")
     enforce(db, "crm.export", str(user.id))
     a, b = _range(frm, to)
-    now = datetime.now(UTC)
-    fmt = "%Y%m%dT%H%M%SZ"
-    props = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//EventLens//Studio CRM//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH"]
-    for i in _calendar(db, org_id, a, b, finance=False):
-        props += ["BEGIN:VEVENT", f"UID:crm-{i.kind}-{i.ref_id}-{i.day.isoformat()}@eventlens", f"DTSTAMP:{now.strftime(fmt)}"]
-        if i.all_day:
-            end = (i.end_day or i.day) + timedelta(days=1)
-            props += [f"DTSTART;VALUE=DATE:{i.day.strftime('%Y%m%d')}", f"DTEND;VALUE=DATE:{end.strftime('%Y%m%d')}"]
-        else:
-            s = i.start_at.astimezone(UTC)
-            e = (i.end_at or i.start_at + timedelta(minutes=30)).astimezone(UTC)
-            props += [f"DTSTART:{s.strftime(fmt)}", f"DTEND:{e.strftime(fmt)}"]
-        props += [f"SUMMARY:{_esc(line(i.title, 120))}", "END:VEVENT"]
-    props.append("END:VCALENDAR")
-    body = ("\r\n".join(x for p in props for x in _fold(p)) + "\r\n").encode("utf-8")
-    log(db, user, org_id, "crm.calendar_export", "organization", org_id, items=len(props))
+    items = _calendar(db, org_id, a, b, finance=False)
+    body = build_ics(items, now=datetime.now(UTC))
+    log(db, user, org_id, "crm.calendar_export", "organization", org_id, items=len(items))
     db.commit()
     return Response(body, media_type="text/calendar; charset=utf-8",
                     headers={"Content-Disposition": 'attachment; filename="studio-calendar.ics"'})

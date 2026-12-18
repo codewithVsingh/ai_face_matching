@@ -28,7 +28,7 @@ from app import tombstones
 from app.api.guest import GUEST_COOKIE, _end_session_data, _set_cookie
 from app.audit import audit
 from app.deps import CurrentUser, DbSession, load_event
-from app.models import AccessGrant, Album, Collection, GuestSession
+from app.models import AccessGrant, Album, Collection, GuestSession, ProofClient
 from app.security import new_token, token_hash
 from app.storage import get_storage
 from app.storage.base import StorageAdapter
@@ -44,6 +44,8 @@ class PreviewIn(BaseModel):
     collection_id: uuid.UUID | None = None  # ... or one collection (not together with an album)
     can_download: bool = False
     download_quality: Literal["web", "original"] = "web"
+    # 22.7: look at one proofing client's page exactly as they see it (read-only: nothing can be marked)
+    proof_client_id: uuid.UUID | None = None
     # "draft" shows the unpublished gallery design instead of the one guests see now
     design: Literal["published", "draft"] = "published"
 
@@ -78,6 +80,14 @@ def start_preview(
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "Choose an album or a collection, not both"
         )
+    as_client: ProofClient | None = None
+    if body.proof_client_id is not None:
+        as_client = db.scalar(
+            select(ProofClient).where(ProofClient.id == body.proof_client_id, ProofClient.event_id == event.id)
+        )
+        if as_client is None or as_client.grant_id is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Client not found")
+        body = body.model_copy(update={"grant_id": as_client.grant_id})  # the client's own link policy
     album_id, collection_id, can_download, quality, kind = (
         body.album_id,
         body.collection_id,
@@ -164,6 +174,7 @@ def start_preview(
         created_by=user.id,
         preview=True,
         preview_of_kind=kind,
+        preview_client_id=as_client.id if as_client else None,
     )
     db.add(grant)
     db.flush()
@@ -189,6 +200,7 @@ def start_preview(
         scoped_to_collection=collection_id is not None,
         can_download=can_download,
         design=body.design,
+        as_proof_client=as_client is not None,
     )
     db.commit()
     tombstones.run_and_commit(db, storage, ended)

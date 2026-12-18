@@ -396,7 +396,7 @@ describe('the platform administration console', () => {
     await waitFor(() => expect(calls.some((c) => c.key === 'POST /api/admin/users/u9/account-type')).toBe(true))
     await user.click(screen.getByRole('link', { name: 'Operations' }))
     expect(await screen.findByText('Operations & health')).toBeInTheDocument()
-    expect(screen.getByText('w1')).toBeInTheDocument()
+    expect(await screen.findByText('w1')).toBeInTheDocument()
   })
 
   it('renders /admin/storage providers, caps, free space, and per-user disk usage', async () => {

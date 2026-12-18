@@ -4,6 +4,7 @@ import { Link, useOutletContext } from 'react-router'
 import { invitationApi } from '../../api/photographer'
 import type { EventItem, RsvpAnswer, RsvpReply } from '../../api/types'
 import { Alert, Badge, Button, Card, ConfirmDialog, EmptyState, ErrorState, PageSpinner, Pager, TextField, buttonClass, useClientPagination, useToast } from '../../components/ui'
+import { GuestList } from '../../features/invitation/GuestList'
 import { useReplies, useStudioInvitation } from '../../features/invitation/hooks'
 import { REMIND_WORDS, answerLabel, reminderMessage } from '../../features/invitation/invitationModel'
 import { whatsappLink } from '../../features/qr/share'
@@ -110,6 +111,8 @@ export default function EventReplies() {
       </div>
       {error && <Alert>{error.message}</Alert>}
 
+      <GuestList eventId={event.id} canManage={canManage} live={state.live} />
+
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5" aria-label="Totals">
         <Chip label="Replies" value={t.replies} />
         <Chip label="Yes: people" value={t.yes_guests} />
@@ -188,7 +191,10 @@ export default function EventReplies() {
                   <td className="px-3 py-2">
                     <Badge tone={TONE[x.attending]}>{answerLabel(x.attending)}</Badge>
                   </td>
-                  <td className="px-3 py-2 tabular-nums">{x.attending === 'no' ? '–' : x.guests}</td>
+                  <td className="px-3 py-2 tabular-nums" title={x.companions?.length ? x.companions.join(', ') : undefined}>
+                    {x.attending === 'no' ? '–' : x.guests}
+                    {x.companions && x.companions.length > 0 && <span className="block text-xs text-muted">{x.companions.join(', ')}</span>}
+                  </td>
                   <td className="max-w-64 px-3 py-2 text-muted">{x.note ?? ''}</td>
                   <td className="px-3 py-2 text-muted">
                     {x.email_state === 'none' ? '–' : (

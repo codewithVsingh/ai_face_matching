@@ -25,6 +25,10 @@ dependencies = [
     "httpx>=0.27",  # the optional Groq text adapter (app/ai.py)
     "boto3>=1.35,<2",  # S3-compatible storage (IDrive e2, Backblaze B2, local S3 substitute)
     "tzdata>=2024.1",  # IANA time zones for zoneinfo on Windows and minimal images (invitation times)
+    "reportlab>=4.2,<5",  # client documents as PDF (app/crm/pdf.py); BSD
+    "chardet>=7",  # reportlab needs it; 7.x is 0BSD (older releases were LGPL)
+    "uharfbuzz>=0.40",  # shapes Devanagari text for watermarks and PDFs (app/typeset.py); Apache-2.0
+    "fonttools>=4.50",  # reads glyph outlines for that text; MIT
 ]
 
 [project.optional-dependencies]

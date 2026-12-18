@@ -25,7 +25,7 @@ from app.billing import entitlements
 from app.billing import service as billing_service
 from app.config import get_settings
 from app.deps import CurrentUser, DbSession, load_membership
-from app.models import Membership, Organization, User, WorkspaceInvitation
+from app.models import Membership, Organization, User, WorkspaceInvitation, WorkspaceNameHistory
 from app.ratelimit import client_ip, enforce
 
 router = APIRouter(prefix="/api/workspaces", tags=["workspaces"])
@@ -80,6 +80,7 @@ class WorkspaceOut(BaseModel):
     website: str | None
     location: str | None
     social_links: dict[str, str]
+    guest_hidden: list[str] = []
     brand_color: str | None
     timezone: str | None
     interests: list[str]
@@ -119,10 +120,21 @@ class ProfilePatch(BaseModel):
     website: str | None = Field(default=None, max_length=200)
     location: str | None = Field(default=None, max_length=120)
     social_links: dict[str, str] | None = None
+    guest_hidden: list[str] | None = None
     brand_color: str | None = None
     timezone: str | None = None
     interests: list[str] | None = None
     preferred_modules: list[str] | None = None
+
+    @field_validator("guest_hidden")
+    @classmethod
+    def _hidden(cls, v):
+        if v is None:
+            return v
+        for item in v:
+            if item != "website" and not re.fullmatch(r"social:[a-z0-9_]{1,30}", item):
+                raise ValueError("Unknown studio detail")
+        return sorted(set(v))
 
     @field_validator("contact_phone")
     @classmethod
@@ -265,6 +277,7 @@ def workspace_out(
         website=org.website,
         location=org.location,
         social_links=org.social_links or {},
+        guest_hidden=list(org.guest_hidden or []),
         brand_color=org.brand_color,
         timezone=(org.settings or {}).get("timezone"),
         interests=list(org.interests or []),
@@ -305,6 +318,8 @@ def _apply_profile(org: Organization, body: ProfilePatch) -> list[str]:
         org.contact_email = _blank(changes["contact_email"])
     if "social_links" in changes:
         org.social_links = changes["social_links"] or {}
+    if "guest_hidden" in changes:
+        org.guest_hidden = changes["guest_hidden"] or []
     if "timezone" in changes:
         settings = dict(org.settings or {})
         if changes["timezone"]:
@@ -406,7 +421,10 @@ def update_workspace(
 ) -> WorkspaceOut:
     org, m = _ctx(db, user, org_id)
     _need(m, "workspace.manage")
+    before = org.name
     fields = _apply_profile(org, body)
+    if org.name != before:
+        db.add(WorkspaceNameHistory(org_id=org.id, old_name=before, new_name=org.name, changed_by=user.id))
     audit(
         db,
         "workspace.update",
@@ -418,6 +436,28 @@ def update_workspace(
     )
     db.commit()
     return workspace_out(db, org, m.role, m.permissions)
+
+
+class NameChange(BaseModel):
+    old_name: str
+    new_name: str
+    changed_at: datetime
+    changed_by: str | None
+
+
+@router.get("/{org_id}/name-history", response_model=list[NameChange])
+def name_history(org_id: uuid.UUID, user: CurrentUser, db: DbSession) -> list[NameChange]:
+    """Every earlier name of the workspace, newest first (22.7)."""
+    _org, m = _ctx(db, user, org_id)
+    _need(m, "workspace.manage")
+    rows = db.execute(
+        select(WorkspaceNameHistory, User.display_name)
+        .outerjoin(User, User.id == WorkspaceNameHistory.changed_by)
+        .where(WorkspaceNameHistory.org_id == org_id)
+        .order_by(WorkspaceNameHistory.changed_at.desc())
+        .limit(100)
+    ).all()
+    return [NameChange(old_name=h.old_name, new_name=h.new_name, changed_at=h.changed_at, changed_by=n) for h, n in rows]
 
 
 @router.post("/{org_id}/onboarding", response_model=WorkspaceOut)

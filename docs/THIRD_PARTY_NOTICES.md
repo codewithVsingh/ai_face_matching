@@ -107,3 +107,17 @@ The OFL allows bundling and redistribution with software; the fonts are not sold
 | Inno Setup 6 (installer builder, **not installed yet**) | Inno Setup licence (free for commercial use) | would compile `installer.iss`; confirm before installing |
 
 No code was copied from any of them. `pillow-heif` is still not used (GPL wheel).
+
+## Phase 22.7 (2026-12-18): PDFs, Devanagari text, fonts
+
+| What | Licence | Use and conditions |
+|---|---|---|
+| `reportlab` 4.2.5 (backend runtime) | BSD-3-Clause | builds a quotation, contract or invoice as a PDF (`app/crm/pdf.py`); embeds Noto Sans |
+| `chardet` 7.7.0 (reportlab's own dependency) | 0BSD (the older 5.x line was LGPL-2.1; `pyproject.toml` requires `chardet>=7`) | installed with reportlab; not imported by EventLens code |
+| `uharfbuzz` 0.57 (backend runtime) | Apache-2.0 (its wheel bundles HarfBuzz, MIT) | shapes Devanagari so conjuncts and vowel signs are joined correctly (`app/typeset.py`) in watermarks and PDFs |
+| `fonttools` 4.69 (backend runtime) | MIT | reads glyph outlines to draw shaped text as a picture |
+| **Noto Sans** and **Noto Sans Devanagari** (Regular, Bold; `backend/app/fonts/`, from the Noto project) | SIL OFL 1.1 (`backend/app/fonts/OFL.txt`) | the PDF text font (Latin and ₹) and the Devanagari face. Bundling and redistribution are allowed; the fonts are not sold on their own |
+| `@fontsource-variable/noto-sans-devanagari` (portal runtime) | SIL OFL 1.1 | self-hosted Devanagari face for the guest galleries and the portal (D12) |
+
+No code was copied from any of them. Pillow 13 has no complex-text shaping (no `raqm`), which is why `uharfbuzz` is used.
+

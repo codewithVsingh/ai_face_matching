@@ -47,7 +47,8 @@ def test_usable_text_is_tidied(raw, clean):
 
 @pytest.mark.parametrize(
     "raw",
-    ["", "   \n\t", "x" * (MAX_WATERMARK_CHARS + 1), "नमस्ते", "名前", "party \U0001f600", "a\x00b"],
+    ["", "   \n\t", "x" * (MAX_WATERMARK_CHARS + 1), "தமிழ்", "名前",  # (Devanagari is drawable since 22.7; Tamil is not)
+      "party \U0001f600", "a\x00b"],
 )
 def test_unusable_text_is_refused_with_a_message(raw):
     with pytest.raises(ValueError, match=r"\w"):
@@ -139,3 +140,21 @@ def test_the_cache_stays_within_its_byte_budget_and_drops_the_oldest():
     c.put("huge", b"x" * 101)  # larger than the whole budget: not kept, nothing evicted for it
     assert c.get("huge") is None and c.get("a") is not None
     assert c._size <= 100
+
+
+# ---- 22.7: Devanagari text is drawn with real shaping ---------------------------------------------------
+def test_devanagari_text_is_accepted_and_drawn():
+    from app import watermark
+
+    assert watermark.validate_text("  \u0938\u094d\u091f\u0942\u0921\u093f\u092f\u094b  \u20b9 ") == "\u0938\u094d\u091f\u0942\u0921\u093f\u092f\u094b \u20b9"
+    for other in ("\u65e5\u672c\u8a9e", "\u041f\u0440\u0438\u0432\u0435\u0442"):  # Japanese, Cyrillic: still not drawable
+        with pytest.raises(ValueError):
+            watermark.validate_text(other)
+    tile = watermark._tile("\u0938\u094d\u091f\u0942\u0921\u093f\u092f\u094b", 30)
+    assert tile.getbbox() is not None and tile.width > 20
+    # the joined letter is one shape: the same text typed as separate letters is wider
+    from app import typeset
+
+    joined = typeset.measure("\u0938\u094d\u091f", 40)
+    apart = typeset.measure("\u0938", 40) + typeset.measure("\u094d", 40) + typeset.measure("\u091f", 40)
+    assert joined < apart

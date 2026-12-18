@@ -101,9 +101,10 @@ export default function InvitationPage() {
     next.delete('e')
     setParams(next, { replace: true })
   }, [params, setParams])
+  const guestSig = params.get('g')
   const [pass, setPass] = useState<string | null>(() => remembered.pass(token))
   // keep showing the previous answer while a new pass is tried, so the password box does not flash away and back
-  const q = useQuery({ queryKey: ['invite', token, pass], queryFn: () => inviteApi.get(token, pass), retry: false, refetchOnWindowFocus: false, placeholderData: (prev) => prev })
+  const q = useQuery({ queryKey: ['invite', token, pass, guestSig], queryFn: () => inviteApi.get(token, pass, guestSig), retry: false, refetchOnWindowFocus: false, placeholderData: (prev) => prev })
   const data = q.data
 
   // a stored pass that no longer works (12 hours, or the password or link changed): forget it and ask again
@@ -155,7 +156,7 @@ export default function InvitationPage() {
         pass={pass}
         calendar={data.content.starts_at ? <CalendarButton token={token} pass={pass} /> : null}
       >
-        <RsvpForm token={token} pass={pass} rules={data.rsvp} mailAvailable={data.mail_available} onChanged={() => void qc.invalidateQueries({ queryKey: ['invite', token] })} />
+        <RsvpForm token={token} pass={pass} rules={data.rsvp} mailAvailable={data.mail_available} guest={data.guest ?? null} guestSig={data.guest ? guestSig : null} onChanged={() => void qc.invalidateQueries({ queryKey: ['invite', token] })} />
       </InvitationView>
     </main>
   )

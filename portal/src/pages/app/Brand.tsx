@@ -1,19 +1,12 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { workspacesApi } from '../../api/photographer'
 import type { Workspace } from '../../api/types'
 import { Alert, Button, Card, ErrorState, PageHeader, SectionHeading, SkeletonPage, useToast } from '../../components/ui'
 import { initials } from '../../lib/account'
+import { formatDate } from '../../lib/format'
 import { useActiveWorkspace, useWorkspaceProfile } from '../../lib/workspace'
-import {
-  BrandFields,
-  BusinessFields,
-  ContactFields,
-  InterestFields,
-  SocialFields,
-  draftFrom,
-  patchFrom,
-} from '../../features/workspace/ProfileFields'
+import { BrandFields, BusinessFields, ContactFields, GuestVisibilityFields, InterestFields, SocialFields, draftFrom, patchFrom } from '../../features/workspace/ProfileFields'
 import type { ProfileDraft } from '../../features/workspace/ProfileFields'
 import { FeatureNotice } from '../../features/billing/FeatureNotice'
 
@@ -77,6 +70,32 @@ function LogoCard({ ws, canEdit }: { ws: Workspace; canEdit: boolean }) {
   )
 }
 
+/** 22.7: every earlier name of the workspace. */
+function NameHistoryCard({ orgId, name }: { orgId: string; name: string }) {
+  const q = useQuery({ queryKey: ['workspace', orgId, 'names'], queryFn: () => workspacesApi.nameHistory(orgId), staleTime: 60_000 })
+  if (!q.data || q.data.length === 0) return null
+  return (
+    <Card>
+      <SectionHeading icon="folder" title="Earlier names">
+        {name} was called this before. Old names never stay on galleries or invoices already shared.
+      </SectionHeading>
+      <ul className="mt-3 divide-y divide-line text-sm">
+        {q.data.map((h, i) => (
+          <li key={i} className="flex flex-wrap justify-between gap-2 py-2">
+            <span>
+              {h.old_name} <span className="text-muted">→ {h.new_name}</span>
+            </span>
+            <span className="text-muted">
+              {formatDate(h.changed_at)}
+              {h.changed_by ? ` · ${h.changed_by}` : ''}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  )
+}
+
 export default function Brand() {
   const { active, can } = useActiveWorkspace()
   const profile = useWorkspaceProfile()
@@ -95,7 +114,7 @@ export default function Brand() {
     mutationFn: () =>
       workspacesApi.update(
         active!.org_id,
-        patchFrom(draft!, ['name', 'business_type', 'description', 'contact_email', 'contact_phone', 'website', 'location', 'brand_color', 'timezone', 'social_links', 'interests', 'preferred_modules']),
+        patchFrom(draft!, ['name', 'business_type', 'description', 'contact_email', 'contact_phone', 'website', 'location', 'brand_color', 'timezone', 'social_links', 'guest_hidden', 'interests', 'preferred_modules']),
       ),
     onSuccess: (w) => {
       qc.setQueryData(['workspace', w.id], w)
@@ -142,6 +161,8 @@ export default function Brand() {
         <Card>
           <SectionHeading icon="share" title="Social links" />
           <SocialFields draft={draft} onChange={change} disabled={!canEdit} />
+          <h3 className="mb-2 mt-5 text-sm font-semibold">What guests see</h3>
+          <GuestVisibilityFields draft={draft} onChange={change} disabled={!canEdit} />
         </Card>
         <Card>
           <SectionHeading icon="brand" title="Brand and defaults" />
@@ -151,6 +172,7 @@ export default function Brand() {
           <SectionHeading icon="settings" title="Interests and preferences" />
           <InterestFields draft={draft} onChange={change} disabled={!canEdit} />
         </Card>
+        {canEdit && <NameHistoryCard orgId={ws.id} name={ws.name} />}
         {save.error && <Alert>{save.error.message}</Alert>}
         {canEdit && (
           <div className="flex justify-end">

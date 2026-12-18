@@ -1,13 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router'
-import { publicCrmApi } from '../../api/crm'
+import { docPass, publicCrmApi } from '../../api/crm'
 import type { PublicDoc } from '../../api/crm'
 import { ApiError } from '../../api/http'
 import { Alert, Button, CheckField, PageSpinner, TextAreaField, TextField } from '../../components/ui'
 import { DocumentView } from '../../features/crm/DocumentView'
 import { PayNow } from '../../features/crm/PayNow'
 import { APP_NAME } from '../../lib/brand'
+import { saveBlob } from '../../features/guest/download'
 import { formatDateTime } from '../../lib/format'
 import { PublicNotice } from './EnquiryPage'
 
@@ -76,10 +77,71 @@ function Decision({ token, d }: { token: string; d: PublicDoc }) {
   return null
 }
 
+function PasswordGate({ token, onOpen }: { token: string; onOpen: () => void }) {
+  const [password, setPassword] = useState('')
+  const unlock = useMutation({
+    mutationFn: () => publicCrmApi.unlock(token, password),
+    onSuccess: (r) => {
+      docPass.set(token, r.pass)
+      onOpen()
+    },
+  })
+  const wrong = unlock.error instanceof ApiError && unlock.error.status === 403
+  const limited = unlock.error instanceof ApiError && unlock.error.status === 429
+  return (
+    <main className="mx-auto max-w-md space-y-4 px-4 py-16">
+      <form
+        className="space-y-3 rounded-lg border border-line p-5"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (password) unlock.mutate()
+        }}
+      >
+        <h1 className="font-display text-xl font-semibold">This page has a password</h1>
+        <p className="text-sm text-muted">The studio will have told you the password. It is only used to open this page.</p>
+        <TextField label="Password" type="password" autoComplete="off" value={password} onChange={(e) => setPassword(e.target.value)} />
+        {unlock.error && <Alert>{limited ? 'Too many tries. Please wait a while and try again.' : wrong ? 'That password is not right.' : 'That did not work. Please try again.'}</Alert>}
+        <Button type="submit" loading={unlock.isPending} disabled={!password}>
+          Open
+        </Button>
+      </form>
+    </main>
+  )
+}
+
+/** the studio logo: a plain image, or (behind a password) fetched with the pass and shown from memory */
+function useLogo(token: string, has: boolean): string | null {
+  const locked = !!docPass.get(token)
+  const blob = useQuery({ queryKey: ['public-doc-logo', token], queryFn: () => publicCrmApi.logoBlob(token), enabled: has && locked, retry: false, staleTime: Infinity })
+  const [url, setUrl] = useState<string | null>(null)
+  useEffect(() => {
+    if (!blob.data) return
+    const u = URL.createObjectURL(blob.data)
+    setUrl(u)
+    return () => URL.revokeObjectURL(u)
+  }, [blob.data])
+  if (!has) return null
+  return locked ? url : publicCrmApi.docLogo(token)
+}
+
+function PdfButton({ token, name }: { token: string; name: string }) {
+  const get = useMutation({ mutationFn: () => publicCrmApi.pdf(token), onSuccess: (b) => saveBlob(b, name) })
+  return (
+    <>
+      <Button variant="secondary" loading={get.isPending} onClick={() => get.mutate()}>
+        Download PDF
+      </Button>
+      {get.error && <span role="alert" className="text-sm text-red-700">Could not make the PDF. Try again.</span>}
+    </>
+  )
+}
+
 /** `/d/:token` - a quotation, contract or invoice a studio shared. The link is the credential; every bad link answers the same. */
 export default function DocumentPage() {
   const { token = '' } = useParams()
+  const qc = useQueryClient()
   const q = useQuery({ queryKey: ['public-doc', token], queryFn: () => publicCrmApi.doc(token), retry: false })
+  const logo = useLogo(token, !!q.data?.has_logo)
   useEffect(() => {
     const meta = document.createElement('meta')
     meta.name = 'robots'
@@ -90,6 +152,9 @@ export default function DocumentPage() {
     }
   }, [])
   if (q.isPending) return <PageSpinner label="Opening the document" />
+  if (q.error instanceof ApiError && q.error.status === 401 && q.error.code === 'password_required') {
+    return <PasswordGate token={token} onOpen={() => void qc.invalidateQueries({ queryKey: ['public-doc', token] })} />
+  }
   if (q.error || !q.data) {
     const gone = q.error instanceof ApiError && q.error.status === 404
     return gone ? <PublicNotice title="This link is not working">It may have been replaced or withdrawn. Ask the studio for the current link.</PublicNotice> : <PublicNotice title="The document could not be opened">Check your connection and try again.</PublicNotice>
@@ -99,9 +164,12 @@ export default function DocumentPage() {
     <main className="crm-print-area mx-auto max-w-3xl space-y-4 px-4 py-8">
       <div className="no-print flex items-center justify-between">
         <p className="font-display text-lg font-semibold">{APP_NAME}</p>
-        <Button variant="secondary" onClick={() => window.print()}>
-          Print or save as PDF
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <PdfButton token={token} name={`${d.number ?? 'document'}.pdf`} />
+          <Button variant="secondary" onClick={() => window.print()}>
+            Print
+          </Button>
+        </div>
       </div>
       <DocumentView
         doc={{
@@ -109,7 +177,7 @@ export default function DocumentPage() {
           number: d.number,
           title: d.title,
           studio_name: d.studio_name,
-          logoUrl: d.has_logo ? publicCrmApi.docLogo(token) : null,
+          logoUrl: logo,
           brand_color: d.brand_color,
           client_name: d.client_name,
           client_address: d.client_address,

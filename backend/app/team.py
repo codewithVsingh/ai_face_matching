@@ -396,18 +396,31 @@ def member_count(db: Session, org_id: uuid.UUID) -> int:
 
 
 # ---- per-event assignment (Phase 9) -------------------------------------------------------------
-def event_assign(db: Session, event: Event, user_id: uuid.UUID, actor: uuid.UUID) -> bool:
-    """Assign a workspace member to one event. Idempotent; True when a new assignment was made. The
-    caller has already checked that the person may be assigned and commits."""
-    exists = db.scalar(
-        select(EventAssignment.id).where(
+def event_assign(
+    db: Session,
+    event: Event,
+    user_id: uuid.UUID,
+    actor: uuid.UUID,
+    expires_at: datetime | None = None,
+) -> bool:
+    """Assign a workspace member to one event, optionally until a date (22.7). Idempotent; True when a
+    new assignment was made (an existing one only gets its end date changed). The caller has already
+    checked that the person may be assigned and commits."""
+    row = db.scalar(
+        select(EventAssignment).where(
             EventAssignment.event_id == event.id, EventAssignment.user_id == user_id
         )
     )
-    if exists:
+    if row is not None:
+        if row.expires_at != expires_at:
+            row.expires_at = expires_at
+            audit(db, "event.assign_changed", org_id=event.org_id, event_id=event.id, actor=actor,
+                  object_type="user", object_id=user_id, until=expires_at.isoformat() if expires_at else None)
         return False
     db.add(
-        EventAssignment(org_id=event.org_id, event_id=event.id, user_id=user_id, assigned_by=actor)
+        EventAssignment(
+            org_id=event.org_id, event_id=event.id, user_id=user_id, assigned_by=actor, expires_at=expires_at
+        )
     )
     audit(
         db,
@@ -429,6 +442,27 @@ def event_assign(db: Session, event: Event, user_id: uuid.UUID, actor: uuid.UUID
         skip=actor,
     )
     return True
+
+
+def expire_assignments(db: Session, now: datetime | None = None) -> int:
+    """Remove assignments whose end date has passed and tell the person. Access was already refused from
+    that moment; this tidies the rows and the notices."""
+    now = now or datetime.now(UTC)
+    rows = db.scalars(
+        select(EventAssignment).where(EventAssignment.expires_at.is_not(None), EventAssignment.expires_at <= now)
+    ).all()
+    for row in rows:
+        event = db.get(Event, row.event_id)
+        db.delete(row)
+        audit(db, "event.assignment_expired", org_id=row.org_id, event_id=row.event_id, actor=None,
+              object_type="user", object_id=row.user_id)
+        notifications.notify(
+            db, row.org_id, [row.user_id], "team.unassigned", "Your time on an event has ended",
+            body=event.name if event else "", link="/app",
+        )
+    if rows:
+        db.commit()
+    return len(rows)
 
 
 def event_unassign(db: Session, event: Event, user_id: uuid.UUID, actor: uuid.UUID) -> bool:

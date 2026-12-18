@@ -443,7 +443,7 @@ describe('a guest opens the invitation link', () => {
     await user.click(screen.getByRole('button', { name: 'Send my reply' }))
     expect(await screen.findByText('You are on the list')).toBeInTheDocument()
     const post = m.calls.find((c) => c.key === 'POST /api/invite/tok.123/rsvp')!
-    expect(JSON.parse(String(post.body))).toEqual({ name: 'Meera', attending: 'yes', guests: 2, note: null, email: null, email_consent: false })
+    expect(JSON.parse(String(post.body))).toEqual({ name: 'Meera', attending: 'yes', guests: 2, note: null, email: null, email_consent: false, companions: [] })
     expect(remembered.edit('tok.123')).toBe('EDIT1')
     expect(screen.getByTestId('reply-summary')).toHaveTextContent('Meera: Yes · 2 people')
     // the edit token travels in a header, never in an address

@@ -37,6 +37,15 @@ export function MessagingCard() {
     },
     onSuccess: keep,
   })
+  const browsers = useQuery({ queryKey: [...KEY, 'browsers'], queryFn: messagingApi.browsers, enabled: !!q.data?.push_key })
+  const forget = useMutation({
+    mutationFn: (id: string) => messagingApi.forgetBrowser(id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: KEY })
+      toast.show('That browser no longer gets notifications.', 'success')
+    },
+    onError: (e) => toast.show(e.message, 'error'),
+  })
   const send = useMutation({ mutationFn: () => messagingApi.sendPhoneCode(phone.trim()), onSuccess: () => setCode('') })
   const confirm = useMutation({
     mutationFn: () => messagingApi.confirmPhone(send.data!.phone, code.trim(), send.data!.challenge_token),
@@ -76,6 +85,23 @@ export function MessagingCard() {
               </Button>
             )}
             {turnOn.error && <Alert>{turnOn.error.message}</Alert>}
+            {s.push_key && (browsers.data?.length ?? 0) > 0 && (
+              <div className="pt-2">
+                <p className="text-sm font-medium">Browsers and devices that get notifications</p>
+                <ul className="mt-1 divide-y divide-line rounded-lg border border-line text-sm">
+                  {browsers.data!.map((b) => (
+                    <li key={b.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                      <span>
+                        {b.label || 'A browser'} <span className="text-muted">· added {formatDateTime(b.added)}</span>
+                      </span>
+                      <Button size="sm" variant="ghost" loading={forget.isPending && forget.variables === b.id} onClick={() => forget.mutate(b.id)}>
+                        Remove
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </div>
 
           <div className="space-y-3 border-t border-line pt-4">

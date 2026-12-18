@@ -32,6 +32,9 @@ import type {
   Deletion,
   DownloadQuality,
   InvitationContent,
+  InvitationGuest,
+  InvitationGuestsPage,
+  InvitationSentRow,
   InvitationSettingsInput,
   InvitationState,
   RsvpAnswer,
@@ -78,6 +81,7 @@ import type {
   RemovalRequestPage,
   ProofClient,
   ProofClientCreated,
+  ProofRound,
   ProofExportCheck,
   ProofExportFormat,
   ProofExportInclude,
@@ -151,8 +155,10 @@ export const dashboardApi = { get: () => api<DashboardData>('/api/dashboard') }
 
 export const eventTeam = {
   get: (eventId: string) => api<EventTeam>(`/api/events/${eventId}/team`),
-  assign: (eventId: string, userId: string) =>
-    api(`/api/events/${eventId}/team`, { method: 'POST', json: { user_id: userId } }),
+  assign: (eventId: string, userId: string, expiresAt?: string | null) =>
+    api(`/api/events/${eventId}/team`, { method: 'POST', json: { user_id: userId, ...(expiresAt ? { expires_at: expiresAt } : {}) } }),
+  assignMany: (b: { user_ids: string[]; event_ids: string[]; expires_at?: string | null }) =>
+    api<{ created: number; already_assigned: number }>('/api/event-assignments', { method: 'POST', json: { ...b, expires_at: b.expires_at || undefined } }),
   unassign: (eventId: string, userId: string) => api(`/api/events/${eventId}/team/${userId}`, { method: 'DELETE' }),
 }
 
@@ -356,6 +362,7 @@ export const workspacesApi = {
   create: (b: { name: string; business_type?: string }) => api<Workspace>('/api/workspaces', { method: 'POST', json: b }),
   get: (id: string) => api<Workspace>(`/api/workspaces/${id}`),
   update: (id: string, b: WorkspacePatch) => api<Workspace>(`/api/workspaces/${id}`, { method: 'PATCH', json: b }),
+  nameHistory: (id: string) => api<{ old_name: string; new_name: string; changed_at: string; changed_by: string | null }[]>(`/api/workspaces/${id}/name-history`),
   onboarding: (id: string, status: 'completed' | 'skipped') =>
     api<Workspace>(`/api/workspaces/${id}/onboarding`, { method: 'POST', json: { status } }),
   uploadLogo: (id: string, file: File) => {
@@ -447,6 +454,8 @@ export const guestPreview = {
     eventId: string,
     b: {
       grant_id?: string | null
+      /** open one proofing client's page, read-only */
+      proof_client_id?: string | null
       album_id?: string | null
       collection_id?: string | null
       can_download?: boolean
@@ -491,11 +500,12 @@ export const proofings = {
   create: (eventId: string, b: ProofingInput) => api<Proofing>(`/api/events/${eventId}/proofings`, { method: 'POST', json: b }),
   patch: (id: string, b: ProofingPatch) => api<Proofing>(`/api/proofings/${id}`, { method: 'PATCH', json: b }),
   remove: (id: string) => api(`/api/proofings/${id}`, { method: 'DELETE' }),
-  addClient: (id: string, b: { name: string; email?: string | null; phone?: string | null; kind?: 'invite' | 'password'; password?: string }) =>
+  addClient: (id: string, b: { name: string; email?: string | null; phone?: string | null; kind?: 'invite' | 'password'; password?: string; joint_with?: string | null }) =>
     api<ProofClientCreated>(`/api/proofings/${id}/clients`, { method: 'POST', json: b }),
   setClientContact: (id: string, clientId: string, b: { email: string | null; phone: string | null }) =>
     api<ProofClient>(`/api/proofings/${id}/clients/${clientId}`, { method: 'PATCH', json: b }),
   removeClient: (id: string, clientId: string) => api(`/api/proofings/${id}/clients/${clientId}`, { method: 'DELETE' }),
+  rounds: (id: string, clientId: string) => api<ProofRound[]>(`/api/proofings/${id}/clients/${clientId}/rounds`),
   approve: (id: string, clientId: string) => api<ProofClient>(`/api/proofings/${id}/clients/${clientId}/approve`, { method: 'POST' }),
   reopen: (id: string, clientId: string, note?: string) =>
     api<ProofClient>(`/api/proofings/${id}/clients/${clientId}/reopen`, { method: 'POST', json: note?.trim() ? { note: note.trim() } : {} }),
@@ -535,6 +545,17 @@ export const invitationApi = {
   remind: (eventId: string) => api<{ queued: number }>(`/api/events/${eventId}/invitation/remind`, { method: 'POST' }),
   /** the address the browser opens to download the file (same site, signed in by the cookie) */
   exportUrl: (eventId: string) => `/api/events/${eventId}/invitation/replies/export.csv`,
+  /** 22.7: the guest list, personal links, and what was sent */
+  guests: (eventId: string) => api<InvitationGuestsPage>(`/api/events/${eventId}/invitation/guests`),
+  addGuest: (eventId: string, b: { name: string; email?: string | null; phone?: string | null; plus_ones?: number }) =>
+    api<InvitationGuest>(`/api/events/${eventId}/invitation/guests`, { method: 'POST', json: b }),
+  importGuests: (eventId: string, text: string) => api<{ added: number; problems: string[] }>(`/api/events/${eventId}/invitation/guests/import`, { method: 'POST', json: { text } }),
+  editGuest: (eventId: string, id: string, b: { name?: string; email?: string | null; phone?: string | null; plus_ones?: number }) =>
+    api<InvitationGuest>(`/api/events/${eventId}/invitation/guests/${id}`, { method: 'PATCH', json: b }),
+  removeGuest: (eventId: string, id: string) => api(`/api/events/${eventId}/invitation/guests/${id}`, { method: 'DELETE' }),
+  sendGuests: (eventId: string, b: { channel: 'email' | 'sms' | 'whatsapp'; kind: 'invite' | 'reminder'; guest_ids?: string[] }) =>
+    api<{ queued: number; skipped: Record<string, number> }>(`/api/events/${eventId}/invitation/guests/send`, { method: 'POST', json: b }),
+  sentLog: (eventId: string) => api<InvitationSentRow[]>(`/api/events/${eventId}/invitation/reminders`),
 }
 
 /** Phase 18: analytics. Aggregates only; the CSV is a plain download built on request, never stored. */
@@ -548,6 +569,8 @@ const analyticsQs = (q: AnalyticsQuery) => {
   const s = p.toString()
   return s ? `?${s}` : ''
 }
+export type ReportSettings = { has_password: boolean; expires_at: string | null; schedule: 'weekly' | 'monthly' | null; recipients: string[]; last_sent_at: string | null; mail_available: boolean }
+
 export const analyticsApi = {
   get: (eventId: string, q: AnalyticsQuery = {}) => api<EventAnalytics>(`/api/events/${eventId}/analytics${analyticsQs(q)}`),
   csvUrl: (eventId: string, q: AnalyticsQuery = {}) => `/api/events/${eventId}/analytics/export.csv${analyticsQs(q)}`,
@@ -559,8 +582,14 @@ export const analyticsApi = {
   enableReportLink: (eventId: string, replace = false) =>
     api<ReportLink>(`/api/events/${eventId}/report-link${replace ? '?replace=true' : ''}`, { method: 'POST' }),
   disableReportLink: (eventId: string) => api(`/api/events/${eventId}/report-link`, { method: 'DELETE' }),
-  /** the public read-only report: no sign-in, the link's secret is in the path */
-  report: (token: string, q: AnalyticsQuery = {}) => api<EventReport>(`/api/report/${encodeURIComponent(token)}${analyticsQs(q)}`),
+  /** 22.7: a password and end date on the link, and a summary e-mailed to chosen team members */
+  reportSettings: (eventId: string) => api<ReportSettings>(`/api/events/${eventId}/report-link/settings`),
+  setReportSettings: (eventId: string, j: { password?: string; remove_password?: boolean; expires_on: string | null; schedule: 'weekly' | 'monthly' | null; recipients: string[] }) =>
+    api<ReportSettings>(`/api/events/${eventId}/report-link/settings`, { method: 'PUT', json: j }),
+  unlockReport: (token: string, password: string) => api<{ pass: string }>(`/api/report/${encodeURIComponent(token)}/unlock`, { method: 'POST', json: { password } }),
+  /** the public read-only report: no sign-in, the link's secret is in the path (and the pass, when the host set a password) */
+  report: (token: string, q: AnalyticsQuery = {}, pass?: string | null) =>
+    api<EventReport>(`/api/report/${encodeURIComponent(token)}${analyticsQs(q)}`, { headers: pass ? { 'X-Report-Pass': pass } : undefined }),
 }
 
 /** Phase 18: sponsors, the photo overlay and the consent-based lead card. */

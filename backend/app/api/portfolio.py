@@ -17,11 +17,14 @@ from typing import Literal
 from xml.sax.saxutils import escape
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response, status
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app import portfolio as rules
+from app import portfolio_shell as shell
+from app import watermark
 from app.api.assets import file_response
 from app.api.crm_public import EVENT_TYPES, EnquiryIn
 from app.api.guest import Storage
@@ -31,9 +34,11 @@ from app.crm.common import gate, settings_of
 from app.deps import CurrentUser, DbSession
 from app.models import Organization, Portfolio, StorageObject
 from app.ratelimit import client_ip, enforce
+from app.storage.registry import resolve_obj
 
 router = APIRouter(prefix="/api/workspaces/{org_id}/portfolio", tags=["portfolio"])
 public_router = APIRouter(prefix="/api/portfolio", tags=["portfolio"])
+pages_router = APIRouter(tags=["portfolio"])  # `/p/<address>`: the HTML for crawlers (production proxy only)
 
 PERM = "portfolio.manage"
 _NOT_FOUND = "Portfolio not found"
@@ -193,6 +198,9 @@ def change_settings(org_id: uuid.UUID, body: SettingsIn, user: CurrentUser, db: 
         slug = body.slug.strip().lower()
         if (problem := rules.slug_problem(slug)) is not None:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, problem)
+        if rules.slug_taken(db, slug, org.id):
+            raise HTTPException(status.HTTP_409_CONFLICT, "That address is taken. Please choose another")
+        rules.retire_slug(db, org.id, p.slug, slug)
         p.slug = slug
         changed.append("slug")
     if body.indexable is not None and body.indexable != p.indexable:
@@ -233,7 +241,7 @@ def slug_check(org_id: uuid.UUID, user: CurrentUser, db: DbSession, slug: str = 
     _org, p = _load(db, user, org_id)
     slug = slug.strip().lower()
     problem = rules.slug_problem(slug)
-    if problem is None and slug != p.slug and rules.by_slug(db, slug) is not None:
+    if problem is None and slug != p.slug and rules.slug_taken(db, slug, p.org_id):
         problem = "That address is taken. Please choose another"
     return SlugCheck(slug=slug, available=problem is None, problem=problem)
 
@@ -259,7 +267,7 @@ def publish(org_id: uuid.UUID, body: PublishIn, user: CurrentUser, db: DbSession
         raise HTTPException(
             status.HTTP_409_CONFLICT, "The wording changed; please reload the page and confirm again"
         )
-    if (problem := rules.publish_problem(content)) is not None:
+    if (problem := rules.publish_problem(content, org.name)) is not None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, problem)
     if (missing := rules.missing_photos(db, org.id, content)):
         raise HTTPException(
@@ -379,6 +387,9 @@ def public_page(slug: str, request: Request, response: Response, db: DbSession) 
     enforce(db, "portfolio.view", client_ip(request))
     found = rules.live_by_slug(db, slug)
     if found is None:
+        moved = rules.current_slug_of_old(db, slug)
+        if moved is not None:  # an address the studio changed: send the visitor to the new one
+            return RedirectResponse(f"/api/portfolio/{moved}", status_code=status.HTTP_301_MOVED_PERMANENTLY)  # type: ignore[return-value]
         raise _nf()
     p, org, studio, content = found
     s = settings_of(db, org.id)
@@ -408,6 +419,27 @@ def public_page(slug: str, request: Request, response: Response, db: DbSession) 
     )
 
 
+@pages_router.get("/p/{slug}", include_in_schema=False)
+def public_html(slug: str, request: Request, db: DbSession) -> Response:
+    """The portfolio page as HTML with its own tags and text, for crawlers and link previews. The proxy
+    sends `/p/*` here in production; see `app/portfolio_shell.py`."""
+    enforce(db, "portfolio.view", client_ip(request))
+    html = shell.template()
+    if html is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not available here")
+    found = rules.live_by_slug(db, slug)
+    if found is None:
+        moved = rules.current_slug_of_old(db, slug)
+        if moved is not None:
+            return RedirectResponse(f"/p/{moved}", status_code=status.HTTP_301_MOVED_PERMANENTLY)
+        # the app's own page (it shows "not available"); never indexed
+        return Response(html, status_code=404, media_type="text/html; charset=utf-8", headers={"X-Robots-Tag": "noindex, nofollow", "Cache-Control": "no-store"})
+    p, org, studio, content = found
+    db.commit()
+    page = shell.render(html, content=content, studio_name=org.name, studio=studio, slug=p.slug, origin=str(request.base_url).rstrip("/"), indexable=p.indexable)
+    return Response(page, media_type="text/html; charset=utf-8", headers=_headers(p, "public, max-age=60"))
+
+
 @public_router.get("/{slug}/photo/{asset_id}")
 def public_photo(
     slug: str,
@@ -429,6 +461,14 @@ def public_photo(
     obj = db.scalar(select(StorageObject).where(StorageObject.asset_id == asset_id, StorageObject.kind == size))
     if obj is None:
         raise _nf()
+    if content.watermark:  # the page asked for the studio's stamp: every photo shown on it carries it
+        try:
+            spec = rules.watermark_spec(org.name)
+            store = resolve_obj(storage, obj)
+            data = watermark.watermarked(obj.sha256, lambda: store.read_bytes(obj.key), spec)
+        except (ValueError, OSError):
+            raise _nf() from None  # fail closed: never show the photo unstamped when a stamp was asked for
+        return Response(data, media_type="image/jpeg", headers=_headers(p, "public, max-age=300"))
     return file_response(storage, obj, _headers(p, "public, max-age=300"))
 
 

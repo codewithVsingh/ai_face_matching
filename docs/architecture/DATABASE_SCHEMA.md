@@ -290,3 +290,15 @@ Privacy: no card data, no face data and no photo content in any billing table; t
 * `event.keepsake_from`, `keepsake_extended_until`, `keepsake_warned_at`, `sponsor_strip`; `platform_setting.free_workspace_limit` (2).
 * New `darkroom_request`.
 * Downgrade drops them; nothing else changes.
+
+## Phase 22.7 - backlog sweep (migration `0029`)
+
+* `event_assignment.expires_at`; `organization.guest_hidden` (JSONB list); `platform_setting.worker_alert_state` / `worker_alert_at`.
+* New `workspace_name_history`.
+* `album` and `folder`: generated lower-case key columns and unique indexes (existing duplicate names are renamed by the migration; downgrade drops the indexes).
+* `proof_client.joint_with` (self reference, cascade); `access_grant.preview_client_id`.
+* New `invitation_guest`, `invitation_reminder_log`; `rsvp_response.guest_id` (unique, set null) and `companions` (JSONB).
+* CRM: `crm_doc.link_password_hash`, `crm_doc.link_expires_at`; new `expense_receipt` (one row per expense, cascade; the file is kept in the database beside the expense so a backup, an erase and an export cover it); `crm_settings.feed_version`, `feed_enabled`, `feed_invoices`.
+* Portfolio: new `portfolio_old_slug` (slug, org, retired_at).
+* Analytics: `event_report_link.password_hash`, `expires_at`, `schedule`, `recipients` (JSONB), `last_sent_at`.
+* Downgrade drops all of it, in reverse; rehearsed upgrade, downgrade, upgrade on a restore of `afm` with no model differences.

@@ -12,7 +12,7 @@ const passHeader = (pass: string | null | undefined): Record<string, string> => 
 const ownHeaders = (pass: string | null | undefined, edit: string): Record<string, string> => ({ ...passHeader(pass), 'X-Rsvp-Edit': edit })
 
 export const inviteApi = {
-  get: (token: string, pass?: string | null) => api<PublicInvitation>(path(token), { headers: passHeader(pass) }),
+  get: (token: string, pass?: string | null, guest?: string | null) => api<PublicInvitation>(path(token) + (guest ? `?g=${encodeURIComponent(guest)}` : ''), { headers: passHeader(pass) }),
   unlock: (token: string, password: string) => api<{ pass: string }>(path(token, '/unlock'), { method: 'POST', json: { password } }),
   /** a photo the host chose for the page (only those). Plain `<img>` use works without a password; with one, fetch it with `blob` */
   photoPath: (token: string, assetId: string, size: 'thumb' | 'preview') => path(token, `/photo/${assetId}?size=${size}`),

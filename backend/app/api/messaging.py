@@ -18,7 +18,7 @@ from app.billing import entitlements
 from app.config import get_settings
 from app.deps import CurrentUser, DbSession, load_membership
 from app.messaging import addresses, providers, push, suppression
-from app.models import Organization, OutboundMessage, ProofClient, PushSubscription
+from app.models import InvitationGuest, Organization, OutboundMessage, ProofClient, PushSubscription
 from app.ratelimit import client_ip, enforce
 
 account_router = APIRouter(prefix="/api/account", tags=["account-settings"])
@@ -187,6 +187,29 @@ def add_browser(body: BrowserIn, request: Request, user: CurrentUser, db: DbSess
     return _mine(db, user)
 
 
+class BrowserOut(BaseModel):
+    id: uuid.UUID
+    label: str | None
+    added: datetime
+
+
+@account_router.get("/push/browsers", response_model=list[BrowserOut])
+def list_browsers(user: CurrentUser, db: DbSession) -> list[BrowserOut]:
+    """The browsers that receive this person's notifications, so one can be removed from anywhere (22.7)."""
+    rows = db.scalars(
+        select(PushSubscription).where(PushSubscription.user_id == user.id).order_by(PushSubscription.created_at.desc())
+    ).all()
+    return [BrowserOut(id=r.id, label=r.label, added=r.created_at) for r in rows]
+
+
+@account_router.delete("/push/browsers/{browser_id}", status_code=status.HTTP_204_NO_CONTENT)
+def forget_browser(browser_id: uuid.UUID, user: CurrentUser, db: DbSession) -> None:
+    result = db.execute(delete(PushSubscription).where(PushSubscription.id == browser_id, PushSubscription.user_id == user.id))
+    if not result.rowcount:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "That browser is not on your list.")
+    db.commit()
+
+
 @account_router.post("/push/stop", response_model=MessagingOut)
 def remove_browser(body: EndpointIn, user: CurrentUser, db: DbSession) -> MessagingOut:
     db.execute(
@@ -273,6 +296,8 @@ def stop(body: StopIn, request: Request, db: DbSession) -> None:
     enforce(db, "guest.mail_link", f"ip:{client_ip(request)}")
     client_id = mailtokens.verify("stop", body.token)
     client = db.get(ProofClient, client_id) if client_id else None
+    if client is None and client_id:
+        client = db.get(InvitationGuest, client_id)  # 22.7: a guest-list entry says stop too
     if client is not None:
         if client.email:
             suppression.add(db, "email", client.email, "stopped")

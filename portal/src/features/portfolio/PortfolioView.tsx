@@ -44,7 +44,7 @@ export function PortfolioView({ content: c, studio, logoSrc, photoSrc, children,
   const [open, setOpen] = useState<number | null>(null)
 
   const flat = useMemo(
-    () => c.galleries.flatMap((g) => g.photo_ids.map((id, i) => ({ id, src: photoSrc(id, 'preview'), alt: `${g.title}, photo ${i + 1} of ${g.photo_ids.length}` }))),
+    () => c.galleries.flatMap((g) => g.photo_ids.map((id, i) => ({ id, src: photoSrc(id, 'preview'), alt: g.captions?.[id] || `${g.title}, photo ${i + 1} of ${g.photo_ids.length}` }))),
     [c.galleries, photoSrc],
   )
   const offset = (gi: number) => c.galleries.slice(0, gi).reduce((n, g) => n + g.photo_ids.length, 0)
@@ -112,9 +112,10 @@ export function PortfolioView({ content: c, studio, logoSrc, photoSrc, children,
                 <ul className="pf-grid" aria-label={`${g.title}: photos`}>
                   {g.photo_ids.map((id, i) => (
                     <li key={id}>
-                      <button type="button" className="pf-tile" aria-label={`Open photo ${i + 1} of ${g.photo_ids.length} in ${g.title}`} onClick={() => setOpen(offset(gi) + i)}>
+                      <button type="button" className="pf-tile" aria-label={`Open photo ${i + 1} of ${g.photo_ids.length} in ${g.title}${g.captions?.[id] ? `: ${g.captions[id]}` : ''}`} onClick={() => setOpen(offset(gi) + i)}>
                         <img src={photoSrc(id, 'thumb')} alt="" loading="lazy" decoding="async" />
                       </button>
+                      {g.captions?.[id] && <p className="pf-cap">{g.captions[id]}</p>}
                     </li>
                   ))}
                 </ul>

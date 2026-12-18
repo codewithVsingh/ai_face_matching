@@ -40,6 +40,7 @@ from app import (
     tombstones,
     watermark,
 )
+from app import proofing as proofing_rules
 from app.api.assets import bytes_response, file_response
 from app.audit import audit
 from app.billing import entitlements, keepsake
@@ -75,8 +76,6 @@ from app.models import (
     MediaAsset,
     Organization,
     ProcessingJob,
-    ProofClient,
-    Proofing,
     StorageObject,
 )
 from app.ratelimit import (
@@ -271,11 +270,8 @@ def _session_out(db, ctx: GuestContext) -> GuestSessionOut:
     kind = grant.preview_of_kind if grant.preview and grant.preview_of_kind else grant.kind
     sets = guest_view.guest_collections(db, ctx)
     design, design_cover = guest_view.design_for(db, ctx, {c.id for c in sets})
-    mine = db.execute(
-        select(Proofing.id, Proofing.title, ProofClient.state)
-        .join(ProofClient, ProofClient.proofing_id == Proofing.id)
-        .where(ProofClient.grant_id == grant.id)
-    ).first()
+    found = proofing_rules.client_for_grant(db, grant)
+    mine = (found[0].id, found[0].title, found[1].state) if found else None
     return GuestSessionOut(
         event=GuestEventOut(
             id=ctx.event.id,

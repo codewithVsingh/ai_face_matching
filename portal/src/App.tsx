@@ -1,97 +1,121 @@
 import { QueryClientProvider } from '@tanstack/react-query'
+import { lazy, Suspense } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
 import { AppLayout } from './components/layout/AppLayout'
 import { AuthLayout } from './components/layout/AuthLayout'
 import { GuestLayout } from './components/layout/GuestLayout'
-import { ToastProvider } from './components/ui'
+import { Spinner, ToastProvider } from './components/ui'
 import { queryClient, RequireAuth, RequireGuest } from './lib/session'
 import { Login, Register } from './pages/Auth'
-import { EmailChangeLink, ForgotPassword, PrivacyConfirm, ResetPassword, StopMessages, VerifyEmail } from './pages/AccountLinks'
-import { AdminSecurity } from './pages/admin/AdminSecurity'
-import AdminInvoiceDetail from './pages/admin/AdminInvoiceDetail'
 import AdminLayout from './pages/admin/AdminLayout'
-import { AdminOperations } from './pages/admin/AdminOperations'
-import { AdminHome, AdminInvoices, AdminPlans, AdminSettings, AdminWebhooks, AdminWorkspace } from './pages/admin/AdminPages'
-import { AdminStorage } from './pages/admin/AdminStorage'
-import { AdminUserDetail, AdminUsers } from './pages/admin/AdminUsers'
-import InvoicePage from './pages/app/InvoicePage'
-import EventAlbums from './pages/app/EventAlbums'
-import EventAnalytics from './pages/app/EventAnalytics'
-import EventAnalyticsReport from './pages/app/EventAnalyticsReport'
-import EventLeads from './pages/app/EventLeads'
-import EventSponsors from './pages/app/EventSponsors'
-import { LeadMailConfirm, LeadMailWithdraw } from './pages/lead/LeadMail'
 import CrmLayout from './pages/crm/CrmLayout'
-import CrmDashboard from './pages/crm/CrmDashboard'
-import Leads from './pages/crm/Leads'
-import LeadDetail from './pages/crm/LeadDetail'
-import Contacts from './pages/crm/Contacts'
-import ContactDetail from './pages/crm/ContactDetail'
-import Jobs from './pages/crm/Jobs'
-import JobDetail from './pages/crm/JobDetail'
-import CrmCalendar from './pages/crm/CrmCalendar'
-import Documents from './pages/crm/Documents'
-import DocDetail from './pages/crm/DocDetail'
-import { Expenses, Payments } from './pages/crm/Finance'
-import Assets from './pages/crm/Assets'
-import Templates from './pages/crm/Templates'
-import Reports from './pages/crm/Reports'
-import CrmSettings from './pages/crm/CrmSettings'
-import EnquiryPage from './pages/crm/EnquiryPage'
-import DocumentPage from './pages/crm/DocumentPage'
-import ReportPage from './pages/report/ReportPage'
-import EventCollections from './pages/app/EventCollections'
-import EventDesign from './pages/app/EventDesign'
-import Galleries from './pages/app/Galleries'
-import EventGuestPreview from './pages/app/EventGuestPreview'
-import EventHighlights from './pages/app/EventHighlights'
-import EventInvitation from './pages/app/EventInvitation'
-import EventReplies from './pages/app/EventReplies'
 import EventLayout from './pages/app/EventLayout'
-import EventAIDelivery from './pages/app/EventAIDelivery'
-import EventPhotos from './pages/app/EventPhotos'
-import EventProofing from './pages/app/EventProofing'
-import ProofingDetail from './pages/app/ProofingDetail'
-import ProofingReview from './pages/app/ProofingReview'
-import EventRequests from './pages/app/EventRequests'
-import EventReview from './pages/app/EventReview'
-import EventTrash from './pages/app/EventTrash'
-import EventSettings from './pages/app/EventSettings'
-import EventSharing from './pages/app/EventSharing'
-import EventActivity from './pages/app/EventActivity'
-import EventOverview from './pages/app/EventOverview'
-import EventProcessing from './pages/app/EventProcessing'
-import EventTeamPage from './pages/app/EventTeam'
-import NewEvent from './pages/app/NewEvent'
-import Events from './pages/app/Events'
-import Activity from './pages/app/Activity'
-import { NotificationSettings, PrivacySettings, Profile, Security, SettingsLayout, WorkspacesTab } from './pages/app/Account'
-import Brand from './pages/app/Brand'
-import Portfolio from './pages/app/Portfolio'
-import PortfolioPage from './pages/PortfolioPage'
-import Help from './pages/app/Help'
-import Home from './pages/app/Home'
-import Notifications from './pages/app/Notifications'
-import Subscription from './pages/app/Subscription'
-import Team from './pages/app/Team'
-import InviteAccept from './pages/InviteAccept'
-import Onboarding from './pages/Onboarding'
-import Storage from './pages/app/Storage'
-import { ComputersSettings } from './pages/app/Computers'
-import GuestEnter, { GuestEnded } from './pages/guest/GuestEnter'
-import { GuestAlertConfirm, GuestAlertUnsubscribe } from './pages/guest/GuestAlerts'
-import GuestFavorites from './pages/guest/GuestFavorites'
-import GuestFind from './pages/guest/GuestFind'
-import GuestAccess from './pages/guest/GuestAccess'
-import GuestAlbums from './pages/guest/GuestAlbums'
-import GuestCollections from './pages/guest/GuestCollections'
-import GuestDownloadsPage from './pages/guest/GuestDownloadsPage'
-import GuestHelp from './pages/guest/GuestHelp'
-import GuestHighlights from './pages/guest/GuestHighlights'
-import GuestHome from './pages/guest/GuestHome'
-import GuestProofing from './pages/guest/GuestProofing'
-import InvitationPage from './pages/invite/InvitationPage'
-import { InviteMailConfirm, InviteMailUnsubscribe } from './pages/invite/MailConfirm'
+
+// Every page is its own chunk: the first screen loads only what it shows (P8-12).
+const EmailChangeLink = lazy(() => import('./pages/AccountLinks').then((m) => ({ default: m.EmailChangeLink })))
+const ForgotPassword = lazy(() => import('./pages/AccountLinks').then((m) => ({ default: m.ForgotPassword })))
+const PrivacyConfirm = lazy(() => import('./pages/AccountLinks').then((m) => ({ default: m.PrivacyConfirm })))
+const ResetPassword = lazy(() => import('./pages/AccountLinks').then((m) => ({ default: m.ResetPassword })))
+const StopMessages = lazy(() => import('./pages/AccountLinks').then((m) => ({ default: m.StopMessages })))
+const VerifyEmail = lazy(() => import('./pages/AccountLinks').then((m) => ({ default: m.VerifyEmail })))
+const AdminSecurity = lazy(() => import('./pages/admin/AdminSecurity').then((m) => ({ default: m.AdminSecurity })))
+const AdminInvoiceDetail = lazy(() => import('./pages/admin/AdminInvoiceDetail'))
+const AdminOperations = lazy(() => import('./pages/admin/AdminOperations').then((m) => ({ default: m.AdminOperations })))
+const AdminHome = lazy(() => import('./pages/admin/AdminPages').then((m) => ({ default: m.AdminHome })))
+const AdminInvoices = lazy(() => import('./pages/admin/AdminPages').then((m) => ({ default: m.AdminInvoices })))
+const AdminPlans = lazy(() => import('./pages/admin/AdminPages').then((m) => ({ default: m.AdminPlans })))
+const AdminSettings = lazy(() => import('./pages/admin/AdminPages').then((m) => ({ default: m.AdminSettings })))
+const AdminWebhooks = lazy(() => import('./pages/admin/AdminPages').then((m) => ({ default: m.AdminWebhooks })))
+const AdminWorkspace = lazy(() => import('./pages/admin/AdminPages').then((m) => ({ default: m.AdminWorkspace })))
+const AdminStorage = lazy(() => import('./pages/admin/AdminStorage').then((m) => ({ default: m.AdminStorage })))
+const AdminUserDetail = lazy(() => import('./pages/admin/AdminUsers').then((m) => ({ default: m.AdminUserDetail })))
+const AdminUsers = lazy(() => import('./pages/admin/AdminUsers').then((m) => ({ default: m.AdminUsers })))
+const InvoicePage = lazy(() => import('./pages/app/InvoicePage'))
+const EventAlbums = lazy(() => import('./pages/app/EventAlbums'))
+const EventAnalytics = lazy(() => import('./pages/app/EventAnalytics'))
+const EventAnalyticsReport = lazy(() => import('./pages/app/EventAnalyticsReport'))
+const EventLeads = lazy(() => import('./pages/app/EventLeads'))
+const EventSponsors = lazy(() => import('./pages/app/EventSponsors'))
+const LeadMailConfirm = lazy(() => import('./pages/lead/LeadMail').then((m) => ({ default: m.LeadMailConfirm })))
+const LeadMailWithdraw = lazy(() => import('./pages/lead/LeadMail').then((m) => ({ default: m.LeadMailWithdraw })))
+const CrmDashboard = lazy(() => import('./pages/crm/CrmDashboard'))
+const Leads = lazy(() => import('./pages/crm/Leads'))
+const LeadDetail = lazy(() => import('./pages/crm/LeadDetail'))
+const Contacts = lazy(() => import('./pages/crm/Contacts'))
+const ContactDetail = lazy(() => import('./pages/crm/ContactDetail'))
+const Jobs = lazy(() => import('./pages/crm/Jobs'))
+const JobDetail = lazy(() => import('./pages/crm/JobDetail'))
+const CrmCalendar = lazy(() => import('./pages/crm/CrmCalendar'))
+const Documents = lazy(() => import('./pages/crm/Documents'))
+const DocDetail = lazy(() => import('./pages/crm/DocDetail'))
+const Expenses = lazy(() => import('./pages/crm/Finance').then((m) => ({ default: m.Expenses })))
+const Payments = lazy(() => import('./pages/crm/Finance').then((m) => ({ default: m.Payments })))
+const Assets = lazy(() => import('./pages/crm/Assets'))
+const Templates = lazy(() => import('./pages/crm/Templates'))
+const Reports = lazy(() => import('./pages/crm/Reports'))
+const CrmSettings = lazy(() => import('./pages/crm/CrmSettings'))
+const EnquiryPage = lazy(() => import('./pages/crm/EnquiryPage'))
+const DocumentPage = lazy(() => import('./pages/crm/DocumentPage'))
+const ReportPage = lazy(() => import('./pages/report/ReportPage'))
+const EventCollections = lazy(() => import('./pages/app/EventCollections'))
+const EventDesign = lazy(() => import('./pages/app/EventDesign'))
+const Galleries = lazy(() => import('./pages/app/Galleries'))
+const EventGuestPreview = lazy(() => import('./pages/app/EventGuestPreview'))
+const EventHighlights = lazy(() => import('./pages/app/EventHighlights'))
+const EventInvitation = lazy(() => import('./pages/app/EventInvitation'))
+const EventReplies = lazy(() => import('./pages/app/EventReplies'))
+const EventAIDelivery = lazy(() => import('./pages/app/EventAIDelivery'))
+const EventPhotos = lazy(() => import('./pages/app/EventPhotos'))
+const EventProofing = lazy(() => import('./pages/app/EventProofing'))
+const ProofingDetail = lazy(() => import('./pages/app/ProofingDetail'))
+const ProofingReview = lazy(() => import('./pages/app/ProofingReview'))
+const EventRequests = lazy(() => import('./pages/app/EventRequests'))
+const EventReview = lazy(() => import('./pages/app/EventReview'))
+const EventTrash = lazy(() => import('./pages/app/EventTrash'))
+const EventSettings = lazy(() => import('./pages/app/EventSettings'))
+const EventSharing = lazy(() => import('./pages/app/EventSharing'))
+const EventActivity = lazy(() => import('./pages/app/EventActivity'))
+const EventOverview = lazy(() => import('./pages/app/EventOverview'))
+const EventProcessing = lazy(() => import('./pages/app/EventProcessing'))
+const EventTeamPage = lazy(() => import('./pages/app/EventTeam'))
+const NewEvent = lazy(() => import('./pages/app/NewEvent'))
+const Events = lazy(() => import('./pages/app/Events'))
+const Activity = lazy(() => import('./pages/app/Activity'))
+const NotificationSettings = lazy(() => import('./pages/app/Account').then((m) => ({ default: m.NotificationSettings })))
+const PrivacySettings = lazy(() => import('./pages/app/Account').then((m) => ({ default: m.PrivacySettings })))
+const Profile = lazy(() => import('./pages/app/Account').then((m) => ({ default: m.Profile })))
+const Security = lazy(() => import('./pages/app/Account').then((m) => ({ default: m.Security })))
+const SettingsLayout = lazy(() => import('./pages/app/Account').then((m) => ({ default: m.SettingsLayout })))
+const WorkspacesTab = lazy(() => import('./pages/app/Account').then((m) => ({ default: m.WorkspacesTab })))
+const Brand = lazy(() => import('./pages/app/Brand'))
+const Portfolio = lazy(() => import('./pages/app/Portfolio'))
+const PortfolioPage = lazy(() => import('./pages/PortfolioPage'))
+const Help = lazy(() => import('./pages/app/Help'))
+const Home = lazy(() => import('./pages/app/Home'))
+const Notifications = lazy(() => import('./pages/app/Notifications'))
+const Subscription = lazy(() => import('./pages/app/Subscription'))
+const Team = lazy(() => import('./pages/app/Team'))
+const InviteAccept = lazy(() => import('./pages/InviteAccept'))
+const Onboarding = lazy(() => import('./pages/Onboarding'))
+const Storage = lazy(() => import('./pages/app/Storage'))
+const ComputersSettings = lazy(() => import('./pages/app/Computers').then((m) => ({ default: m.ComputersSettings })))
+const GuestEnter = lazy(() => import('./pages/guest/GuestEnter'))
+const GuestEnded = lazy(() => import('./pages/guest/GuestEnter').then((m) => ({ default: m.GuestEnded })))
+const GuestAlertConfirm = lazy(() => import('./pages/guest/GuestAlerts').then((m) => ({ default: m.GuestAlertConfirm })))
+const GuestAlertUnsubscribe = lazy(() => import('./pages/guest/GuestAlerts').then((m) => ({ default: m.GuestAlertUnsubscribe })))
+const GuestFavorites = lazy(() => import('./pages/guest/GuestFavorites'))
+const GuestFind = lazy(() => import('./pages/guest/GuestFind'))
+const GuestAccess = lazy(() => import('./pages/guest/GuestAccess'))
+const GuestAlbums = lazy(() => import('./pages/guest/GuestAlbums'))
+const GuestCollections = lazy(() => import('./pages/guest/GuestCollections'))
+const GuestDownloadsPage = lazy(() => import('./pages/guest/GuestDownloadsPage'))
+const GuestHelp = lazy(() => import('./pages/guest/GuestHelp'))
+const GuestHighlights = lazy(() => import('./pages/guest/GuestHighlights'))
+const GuestHome = lazy(() => import('./pages/guest/GuestHome'))
+const GuestProofing = lazy(() => import('./pages/guest/GuestProofing'))
+const InvitationPage = lazy(() => import('./pages/invite/InvitationPage'))
+const InviteMailConfirm = lazy(() => import('./pages/invite/MailConfirm').then((m) => ({ default: m.InviteMailConfirm })))
+const InviteMailUnsubscribe = lazy(() => import('./pages/invite/MailConfirm').then((m) => ({ default: m.InviteMailUnsubscribe })))
 
 function NotFound() {
   return (
@@ -104,6 +128,7 @@ function NotFound() {
 
 export function AppRoutes() {
   return (
+    <Suspense fallback={<div className="grid min-h-[50vh] place-items-center"><Spinner label="Loading" /></div>}>
     <Routes>
       {/* the portal has no marketing page: the bare address goes to the dashboard, and RequireAuth sends signed-out visitors to /login */}
       <Route index element={<Navigate to="/app" replace />} />
@@ -278,6 +303,7 @@ export function AppRoutes() {
         <Route path="proofing" element={<GuestProofing />} />
       </Route>
     </Routes>
+    </Suspense>
   )
 }
 

@@ -9,9 +9,9 @@ from __future__ import annotations
 
 import re
 from datetime import UTC, date, datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Request, Response, status
+from fastapi import APIRouter, Header, HTTPException, Request, Response, status
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 from sqlalchemy import select
 
@@ -21,10 +21,18 @@ from app.billing import studio as studio_pay
 from app.closed import workspace_closed
 from app.crm import docs as crmdocs
 from app.crm import intake
+from app.crm import pdf as crmpdf
 from app.crm.common import line, opt_block, opt_line, settings_of
 from app.deps import DbSession
-from app.models import CrmDoc, Organization
-from app.ratelimit import client_ip, enforce
+from app.models import CrmDoc, CrmSettings, Organization
+from app.ratelimit import (
+    RateLimited,
+    client_ip,
+    enforce,
+    grant_password_limiter,
+    guest_entry_limiter,
+)
+from app.security import verify_password
 
 router = APIRouter(prefix="/api", tags=["crm-public"])
 
@@ -216,12 +224,35 @@ def _public(db, d: CrmDoc) -> PublicDoc:
     return out
 
 
+@router.get("/studio-feed/{token}.ics")
+def studio_feed(token: str, request: Request, db: DbSession) -> Response:
+    """The studio calendar a calendar app subscribes to. The address is the key: it stops working when
+    the studio switches it off or replaces it, and every refusal is the same 404."""
+    from app.api import (
+        crm_ops,  # late: crm_ops is a staff module, only its calendar helpers are used here
+    )
+
+    enforce(db, "crm.feed", client_ip(request))
+    org_id = mailtokens.peek(token)
+    s = db.get(CrmSettings, org_id) if org_id else None
+    if s is None or not s.feed_enabled or mailtokens.verify("feed", token, str(s.feed_version)) != s.org_id or workspace_closed(db, s.org_id):
+        raise _nf()
+    org = db.get(Organization, s.org_id)
+    body = crm_ops.build_ics(crm_ops.feed_items(db, s.org_id, invoices=s.feed_invoices), now=datetime.now(UTC), name=org.name if org else "EventLens")
+    return Response(body, media_type="text/calendar; charset=utf-8", headers={"Cache-Control": "private, max-age=900", "X-Robots-Tag": "noindex"})
+
+
+PassHeader = Annotated[str | None, Header(alias="X-Doc-Pass")]
+
+
 @router.get("/doc/{token}", response_model=PublicDoc)
-def public_doc(token: str, request: Request, response: Response, db: DbSession) -> PublicDoc:
+def public_doc(token: str, request: Request, response: Response, db: DbSession, x_doc_pass: PassHeader = None) -> PublicDoc:
     enforce(db, "doc.view", client_ip(request))
-    d = crmdocs.doc_for_token(db, token)
+    d = crmdocs.doc_for_link(db, token)
     if d is None:
         raise _nf()
+    if not crmdocs.pass_ok(d, x_doc_pass):  # the studio set a password: say so, show nothing else
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, {"code": "password_required", "message": "This page has a password."})
     if d.viewed_at is None:
         d.viewed_at = datetime.now(UTC)
     out = _public(db, d)
@@ -230,10 +261,47 @@ def public_doc(token: str, request: Request, response: Response, db: DbSession) 
     return out
 
 
+class UnlockIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    password: str = Field(min_length=1, max_length=128)
+
+
+@router.post("/doc/{token}/unlock")
+def unlock_doc(token: str, body: UnlockIn, request: Request, db: DbSession) -> dict:
+    ip_key = f"ip:{client_ip(request)}"
+    if guest_entry_limiter.blocked(db, ip_key):
+        raise RateLimited(guest_entry_limiter.retry_after(), "Too many attempts. Try again later.")
+    enforce(db, "doc.view", client_ip(request))
+    d = crmdocs.doc_for_link(db, token)
+    if d is None:
+        guest_entry_limiter.record_failure(db, ip_key)
+        raise _nf()
+    link_key = f"doc:{d.id}"
+    grant_password_limiter.raise_if_blocked(db, link_key)
+    if d.link_password_hash is not None and not verify_password(body.password, d.link_password_hash):
+        grant_password_limiter.record_failure(db, link_key)
+        guest_entry_limiter.record_failure(db, ip_key)
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "That password is not right")
+    return {"pass": crmdocs.make_pass(d)}
+
+
+@router.get("/doc/{token}/pdf")
+def doc_pdf(token: str, request: Request, db: DbSession, x_doc_pass: PassHeader = None) -> Response:
+    """The document as a PDF, the same text the page shows (the studio's copy has its own endpoint)."""
+    enforce(db, "doc.view", client_ip(request))
+    d = crmdocs.doc_for_token(db, token, x_doc_pass)
+    if d is None:
+        raise _nf()
+    return Response(
+        crmpdf.build(db, d), media_type="application/pdf",
+        headers={**NO_STORE, "Content-Disposition": f'attachment; filename="{crmpdf.file_name(d)}"'},
+    )
+
+
 @router.get("/doc/{token}/logo")
-def doc_logo(token: str, request: Request, db: DbSession) -> Response:
+def doc_logo(token: str, request: Request, db: DbSession, x_doc_pass: PassHeader = None) -> Response:
     enforce(db, "doc.logo", client_ip(request))
-    d = crmdocs.doc_for_token(db, token)
+    d = crmdocs.doc_for_token(db, token, x_doc_pass)
     if d is None:
         raise _nf()
     org = db.get(Organization, d.org_id)
@@ -264,9 +332,9 @@ DECISION_TITLE = {
 
 
 @router.post("/doc/{token}/decision", response_model=PublicDoc)
-def decide(token: str, body: DecisionIn, request: Request, response: Response, db: DbSession) -> PublicDoc:
+def decide(token: str, body: DecisionIn, request: Request, response: Response, db: DbSession, x_doc_pass: PassHeader = None) -> PublicDoc:
     enforce(db, "doc.decide", client_ip(request))
-    found = crmdocs.doc_for_token(db, token)
+    found = crmdocs.doc_for_token(db, token, x_doc_pass)
     if found is None:
         raise _nf()
     d = db.scalar(select(CrmDoc).where(CrmDoc.id == found.id).with_for_update())

@@ -5,17 +5,20 @@ taken online."""
 
 from __future__ import annotations
 
+import csv
+import io
 import uuid
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, or_, select
 
 from app import mailer, mailtext, outbox
 from app.crm import docs as crmdocs
 from app.crm import money
+from app.crm import pdf as crmpdf
 from app.crm.common import (
     block,
     conflict,
@@ -38,11 +41,14 @@ from app.models import (
     CrmPackage,
     CrmTemplate,
     Expense,
+    ExpenseReceipt,
     Job,
     Organization,
     Payment,
 )
+from app.proofing_export import neutralise
 from app.ratelimit import enforce
+from app.security import hash_password
 
 router = APIRouter(prefix="/api/workspaces/{org_id}/crm", tags=["crm"], dependencies=[Depends(plan_writes)])
 
@@ -598,6 +604,79 @@ def replace_doc_link(org_id: uuid.UUID, doc_id: uuid.UUID, user: CurrentUser, db
     return out
 
 
+class LinkSettingsIn(BaseModel):
+    """Sent whole: the password (new, or null to keep the current one) / remove it, and the end date."""
+
+    model_config = ConfigDict(extra="forbid")
+    password: str | None = Field(default=None, min_length=6, max_length=128)
+    remove_password: bool = False
+    expires_on: date | None = None  # the link stops working at the end of this day (UTC); null = never
+
+
+class LinkSettingsOut(BaseModel):
+    has_password: bool
+    expires_at: datetime | None
+
+
+def _link_settings(d: CrmDoc) -> LinkSettingsOut:
+    return LinkSettingsOut(has_password=d.link_password_hash is not None, expires_at=d.link_expires_at)
+
+
+def _load_issued_for_link(db, org_id, doc_id, m, *, lock: bool = False) -> CrmDoc:
+    d = load_doc(db, org_id, doc_id, lock=lock)
+    if not holds(m, WRITE[d.kind]):
+        raise _forbidden()
+    if d.state != "issued":
+        raise conflict("Issue the document first")
+    return d
+
+
+@router.get("/docs/{doc_id}/link-settings", response_model=LinkSettingsOut)
+def get_link_settings(org_id: uuid.UUID, doc_id: uuid.UUID, user: CurrentUser, db: DbSession) -> LinkSettingsOut:
+    m = gate(db, user, org_id, "crm.view")
+    return _link_settings(_load_issued_for_link(db, org_id, doc_id, m))
+
+
+@router.put("/docs/{doc_id}/link-settings", response_model=LinkSettingsOut)
+def put_link_settings(org_id: uuid.UUID, doc_id: uuid.UUID, body: LinkSettingsIn, user: CurrentUser, db: DbSession) -> LinkSettingsOut:
+    """A password and/or an end date on the client's link. Changing or removing the password ends every
+    page already opened with the old one (the pass is tied to the password)."""
+    m = gate(db, user, org_id, "crm.view")
+    d = _load_issued_for_link(db, org_id, doc_id, m, lock=True)
+    if body.password is not None and body.remove_password:
+        raise invalid("Set a password or remove it, not both")
+    if body.password is not None:
+        d.link_password_hash = hash_password(body.password)
+    elif body.remove_password:
+        d.link_password_hash = None
+    if body.expires_on is None:
+        d.link_expires_at = None
+    else:
+        if body.expires_on < crmdocs.today():
+            raise invalid("The end date cannot be in the past")
+        d.link_expires_at = datetime.combine(body.expires_on, time(23, 59, 59), tzinfo=UTC)
+    log(db, user, org_id, "crm.doc_link_settings", "crm_doc", d.id,
+        protected=d.link_password_hash is not None, expires=d.link_expires_at is not None)
+    out = _link_settings(d)
+    db.commit()
+    return out
+
+
+@router.get("/docs/{doc_id}/pdf")
+def staff_pdf(org_id: uuid.UUID, doc_id: uuid.UUID, user: CurrentUser, db: DbSession) -> Response:
+    """The studio's copy as a PDF (a draft too, so it can be checked before issuing)."""
+    m = gate(db, user, org_id, "crm.view")
+    d = load_doc(db, org_id, doc_id)
+    if not holds(m, READ[d.kind]):
+        raise _forbidden()
+    enforce(db, "crm.export", str(user.id))
+    body = crmpdf.build(db, d)
+    log(db, user, org_id, "crm.doc_pdf", "crm_doc", d.id)
+    db.commit()
+    return Response(body, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{crmpdf.file_name(d)}"', "Cache-Control": "no-store"})
+
+
 @router.post("/docs/{doc_id}/mark-sent", response_model=DocOut)
 def mark_sent(org_id: uuid.UUID, doc_id: uuid.UUID, user: CurrentUser, db: DbSession) -> DocOut:
     """The host's own note that they passed the link on (the platform sends nothing)."""
@@ -882,9 +961,11 @@ class ExpenseOut(BaseModel):
     amount_minor: int
     incurred_on: date
     billable: bool
+    receipt_name: str | None = None
 
 
 def _exp_out(db, rows: list[Expense]) -> list[ExpenseOut]:
+    receipts = dict(db.execute(select(ExpenseReceipt.expense_id, ExpenseReceipt.name).where(ExpenseReceipt.expense_id.in_([r.id for r in rows]))).all()) if rows else {}
     jobs = dict(db.execute(select(Job.id, Job.name).where(Job.id.in_([r.job_id for r in rows if r.job_id]))).all()) if any(r.job_id for r in rows) else {}
     vendors = dict(db.execute(select(Contact.id, Contact.name).where(Contact.id.in_([r.vendor_id for r in rows if r.vendor_id]))).all()) if any(r.vendor_id for r in rows) else {}
     return [
@@ -892,6 +973,7 @@ def _exp_out(db, rows: list[Expense]) -> list[ExpenseOut]:
             id=r.id, job_id=r.job_id, job_name=jobs.get(r.job_id), vendor_id=r.vendor_id,
             vendor_name=vendors.get(r.vendor_id), category=r.category, description=r.description,
             amount_minor=r.amount_minor, incurred_on=r.incurred_on, billable=r.billable,
+            receipt_name=receipts.get(r.id),
         )
         for r in rows
     ]
@@ -976,3 +1058,148 @@ def delete_expense(org_id: uuid.UUID, expense_id: uuid.UUID, user: CurrentUser, 
     db.delete(e)
     log(db, user, org_id, "crm.expense_delete", "expense", expense_id)
     db.commit()
+
+
+# =========================================================================================
+# 22.7: receipts on expenses
+# =========================================================================================
+RECEIPT_MAX = 3 * 1024 * 1024
+_RECEIPT_MAGIC = {
+    b"\xff\xd8\xff": "image/jpeg",
+    b"\x89PNG\r\n\x1a\n": "image/png",
+    b"%PDF-": "application/pdf",
+}
+
+
+def _receipt_type(raw: bytes) -> str | None:
+    for magic, kind in _RECEIPT_MAGIC.items():
+        if raw.startswith(magic):
+            return kind
+    if raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+@router.put("/expenses/{expense_id}/receipt", response_model=ExpenseOut)
+async def put_receipt(org_id: uuid.UUID, expense_id: uuid.UUID, user: CurrentUser, db: DbSession, file: Annotated[UploadFile, File()]) -> ExpenseOut:
+    """Attach (or replace) the receipt: a JPEG, PNG, WebP or PDF up to 3 MB. The type is read from the
+    bytes, not from the name or the header the browser sent."""
+    gate(db, user, org_id, "finance.manage")
+    enforce(db, "crm.receipt", str(user.id))
+    e = _load_expense(db, org_id, expense_id)
+    raw = await file.read(RECEIPT_MAX + 1)
+    if len(raw) > RECEIPT_MAX:
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "A receipt can be at most 3 MB.")
+    kind = _receipt_type(raw)
+    if kind is None:
+        raise invalid("Upload a JPEG, PNG, WebP or PDF file")
+    name = line(file.filename or "receipt", 120).replace("/", "-").replace("\\", "-") or "receipt"
+    row = db.get(ExpenseReceipt, e.id)
+    if row is None:
+        db.add(ExpenseReceipt(expense_id=e.id, org_id=org_id, name=name, content_type=kind, size=len(raw), data=raw))
+    else:
+        row.name, row.content_type, row.size, row.data = name, kind, len(raw), raw
+    db.flush()
+    log(db, user, org_id, "crm.expense_receipt_set", "expense", e.id, size=len(raw))
+    out = _exp_out(db, [e])[0]
+    db.commit()
+    return out
+
+
+@router.get("/expenses/{expense_id}/receipt")
+def get_receipt(org_id: uuid.UUID, expense_id: uuid.UUID, user: CurrentUser, db: DbSession) -> Response:
+    gate(db, user, org_id, "finance.view")
+    _load_expense(db, org_id, expense_id)
+    row = db.get(ExpenseReceipt, expense_id)
+    if row is None or row.org_id != org_id:
+        raise not_found("Receipt")
+    safe = "".join(ch if ch.isascii() and (ch.isalnum() or ch in "._- ") else "_" for ch in row.name) or "receipt"
+    return Response(row.data, media_type=row.content_type, headers={
+        "Content-Disposition": f'attachment; filename="{safe}"', "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox",
+    })
+
+
+@router.delete("/expenses/{expense_id}/receipt", status_code=status.HTTP_204_NO_CONTENT)
+def delete_receipt(org_id: uuid.UUID, expense_id: uuid.UUID, user: CurrentUser, db: DbSession) -> None:
+    gate(db, user, org_id, "finance.manage")
+    _load_expense(db, org_id, expense_id)
+    row = db.get(ExpenseReceipt, expense_id)
+    if row is not None:
+        db.delete(row)
+        log(db, user, org_id, "crm.expense_receipt_delete", "expense", expense_id)
+    db.commit()
+
+
+# =========================================================================================
+# 22.7: accounting export (one CSV an accountant can open, or import into Tally / Zoho / QuickBooks)
+# =========================================================================================
+@router.get("/accounting.csv")
+def accounting_csv(
+    org_id: uuid.UUID,
+    user: CurrentUser,
+    db: DbSession,
+    what: Literal["invoices", "payments", "expenses"],
+    frm: Annotated[date | None, Query(alias="from")] = None,
+    to: date | None = None,
+) -> Response:
+    """Invoices (issued and void), payments and refunds, or expenses in a date range. Money is plain
+    decimals in the document's own currency; text cells cannot run as spreadsheet formulas."""
+    gate(db, user, org_id, "finance.view")
+    enforce(db, "crm.export", str(user.id))
+    if frm and to and (to - frm).days > 800:
+        raise invalid("At most about two years at a time")
+    out = io.StringIO(newline="")
+    w = csv.writer(out, lineterminator="\r\n")
+    rows = 0
+    if what == "invoices":
+        w.writerow(["Date", "Number", "Client", "Client tax no.", "Currency", "Subtotal", "Tax", "Total", "Paid", "Balance", "Status", "Due date"])
+        q = select(CrmDoc).where(CrmDoc.org_id == org_id, CrmDoc.kind == "invoice", CrmDoc.state.in_(["issued", "void"]))
+        if frm:
+            q = q.where(CrmDoc.issued_on >= frm)
+        if to:
+            q = q.where(CrmDoc.issued_on <= to)
+        docs = list(db.scalars(q.order_by(CrmDoc.issued_on, CrmDoc.number)))
+        paid = crmdocs.paid_map(db, [d.id for d in docs])
+        for d in docs:
+            p = paid.get(d.id, 0)
+            snap = d.client_snapshot or {}
+            w.writerow([
+                d.issued_on, neutralise(d.number), neutralise(snap.get("name")), neutralise(snap.get("tax_id")), d.currency,
+                money.to_major_text(d.subtotal_minor, d.currency), money.to_major_text(d.tax_minor, d.currency),
+                money.to_major_text(d.total_minor, d.currency), money.to_major_text(p, d.currency),
+                money.to_major_text(d.total_minor - p, d.currency), crmdocs.invoice_status(d, p), d.due_on or "",
+            ])
+            rows += 1
+    elif what == "payments":
+        w.writerow(["Date", "Invoice", "Client", "Currency", "Amount (refund is negative)", "Method", "Reference"])
+        q = (select(Payment, CrmDoc).join(CrmDoc, (CrmDoc.id == Payment.invoice_id) & (CrmDoc.org_id == Payment.org_id))
+             .where(Payment.org_id == org_id))
+        if frm:
+            q = q.where(Payment.received_on >= frm)
+        if to:
+            q = q.where(Payment.received_on <= to)
+        for p, d in db.execute(q.order_by(Payment.received_on, Payment.created_at)):
+            w.writerow([p.received_on, neutralise(d.number), neutralise((d.client_snapshot or {}).get("name")), d.currency,
+                        money.to_major_text(p.amount_minor, d.currency), p.method, neutralise(p.reference)])
+            rows += 1
+    else:
+        w.writerow(["Date", "Category", "Description", "Vendor", "Job", "Amount", "Billable", "Receipt attached"])
+        q = select(Expense).where(Expense.org_id == org_id)
+        if frm:
+            q = q.where(Expense.incurred_on >= frm)
+        if to:
+            q = q.where(Expense.incurred_on <= to)
+        exps = list(db.scalars(q.order_by(Expense.incurred_on, Expense.created_at)))
+        outs = _exp_out(db, exps)
+        cur = settings_of(db, org_id).currency
+        for o in outs:
+            w.writerow([o.incurred_on, o.category, neutralise(o.description), neutralise(o.vendor_name), neutralise(o.job_name),
+                        money.to_major_text(o.amount_minor, cur), "yes" if o.billable else "no", "yes" if o.receipt_name else "no"])
+            rows += 1
+    log(db, user, org_id, "crm.accounting_export", "organization", org_id, what=what, rows=rows)
+    db.commit()
+    return Response(
+        b"\xef\xbb\xbf" + out.getvalue().encode("utf-8"), media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{what}.csv"', "Cache-Control": "no-store"},
+    )

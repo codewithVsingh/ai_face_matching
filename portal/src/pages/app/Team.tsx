@@ -1,13 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { workspacesApi } from '../../api/photographer'
+import { events as eventsApi, eventTeam, workspacesApi } from '../../api/photographer'
 import type { InvitationCreated, Member, PermissionGroup, Role } from '../../api/types'
 import {
   Alert,
   Badge,
   Button,
   Card,
+  CheckField,
   ConfirmDialog,
   Dialog,
   EmptyState,
@@ -200,6 +201,71 @@ function MemberPermissionsDialog({
   )
 }
 
+/** 22.7: give several people access to several events at once, optionally only until a date. */
+export function BulkAssignDialog({ orgId, members, open, onClose }: { orgId: string; members: Member[]; open: boolean; onClose: () => void }) {
+  const qc = useQueryClient()
+  const toast = useToast()
+  const evs = useQuery({ queryKey: ['events', 'all-for-assign', orgId], queryFn: eventsApi.list, enabled: open })
+  const [people, setPeople] = useState<string[]>([])
+  const [chosen, setChosen] = useState<string[]>([])
+  const [until, setUntil] = useState('')
+  const flip = (list: string[], set: (v: string[]) => void, id: string) => set(list.includes(id) ? list.filter((x) => x !== id) : [...list, id])
+  const restricted = members.filter((m) => m.role === 'collaborator' || m.role === 'organizer')
+  const go = useMutation({
+    mutationFn: () => eventTeam.assignMany({ user_ids: people, event_ids: chosen, expires_at: until ? new Date(`${until}T23:59:59`).toISOString() : null }),
+    onSuccess: (r) => {
+      qc.invalidateQueries({ queryKey: ['event-team'] })
+      toast.show(r.created === 0 ? 'Everyone already had access.' : `Access given: ${r.created} new assignment${r.created === 1 ? '' : 's'}${r.already_assigned ? `, ${r.already_assigned} already existed` : ''}.`, 'success')
+      close()
+    },
+  })
+  const close = () => {
+    setPeople([])
+    setChosen([])
+    setUntil('')
+    go.reset()
+    onClose()
+  }
+  return (
+    <Dialog
+      open={open}
+      onClose={close}
+      title="Give access to events"
+      size="lg"
+      footer={
+        <>
+          <Button variant="secondary" onClick={close}>
+            Cancel
+          </Button>
+          <Button loading={go.isPending} disabled={people.length === 0 || chosen.length === 0} onClick={() => go.mutate()}>
+            Give access
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <fieldset className="space-y-2">
+          <legend className="text-sm font-semibold">People</legend>
+          {restricted.length === 0 && <p className="text-sm text-muted">Nobody here needs to be assigned: owners and admins already see every event.</p>}
+          {restricted.map((m) => (
+            <CheckField key={m.user_id} label={`${m.display_name} (${m.role_label})`} checked={people.includes(m.user_id)} onChange={() => flip(people, setPeople, m.user_id)} />
+          ))}
+        </fieldset>
+        <fieldset className="space-y-2">
+          <legend className="text-sm font-semibold">Events</legend>
+          {evs.isPending && <Skeleton lines={2} />}
+          {evs.error && <Alert>{evs.error.message}</Alert>}
+          {evs.data?.map((e) => (
+            <CheckField key={e.id} label={e.name} checked={chosen.includes(e.id)} onChange={() => flip(chosen, setChosen, e.id)} />
+          ))}
+        </fieldset>
+        <TextField label="Only until (optional)" type="date" value={until} min={new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)} onChange={(e) => setUntil(e.target.value)} hint="Access ends by itself at the end of that day." />
+        {go.error && <Alert>{go.error.message}</Alert>}
+      </div>
+    </Dialog>
+  )
+}
+
 function InviteDialog({
   orgId,
   roles,
@@ -363,6 +429,7 @@ export default function Team() {
   const toast = useToast()
   const navigate = useNavigate()
   const [inviting, setInviting] = useState(false)
+  const [bulk, setBulk] = useState(false)
   const [removing, setRemoving] = useState<Member | null>(null)
   const [editingPerms, setEditingPerms] = useState<Member | null>(null)
   const canView = can('team.view')
@@ -429,10 +496,19 @@ export default function Team() {
         title="Team"
         subtitle={`People who work in ${active.org_name}, and what each role may do.`}
         actions={
-          canManage && assignable.length > 0 && (
-            <Button icon={<Icon name="plus" />} onClick={() => setInviting(true)}>
-              Invite member
-            </Button>
+          canManage && (
+            <span className="flex flex-wrap gap-2">
+              {members.data && (
+                <Button variant="secondary" onClick={() => setBulk(true)}>
+                  Give access to events
+                </Button>
+              )}
+              {assignable.length > 0 && (
+                <Button icon={<Icon name="plus" />} onClick={() => setInviting(true)}>
+                  Invite member
+                </Button>
+              )}
+            </span>
           )
         }
       />
@@ -633,6 +709,7 @@ export default function Team() {
         </Card>
       </div>
 
+      {canManage && members.data && <BulkAssignDialog orgId={orgId} members={members.data} open={bulk} onClose={() => setBulk(false)} />}
       {canManage && assignable.length > 0 && (
         <InviteDialog
           orgId={orgId}

@@ -1,8 +1,76 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { analyticsApi } from '../../api/photographer'
-import { Alert, Button, Card, ConfirmDialog, useToast } from '../../components/ui'
+import { analyticsApi, workspacesApi } from '../../api/photographer'
+import { Alert, Button, Card, CheckField, ConfirmDialog, SelectField, TextField, useToast } from '../../components/ui'
+import { useActiveWorkspace } from '../../lib/workspace'
+import { formatDateTime } from '../../lib/format'
 import { useReportLink } from './hooks'
+
+/** 22.7: a password and end date for the link, and a summary e-mailed to chosen team members */
+function Protection({ eventId }: { eventId: string }) {
+  const qc = useQueryClient()
+  const toast = useToast()
+  const { active } = useActiveWorkspace()
+  const key = ['report-settings', eventId]
+  const q = useQuery({ queryKey: key, queryFn: () => analyticsApi.reportSettings(eventId) })
+  const members = useQuery({ queryKey: ['team', active?.org_id, 'members'], queryFn: () => workspacesApi.members(active!.org_id), enabled: !!active, retry: false })
+  const [password, setPassword] = useState('')
+  const [until, setUntil] = useState<string | null>(null)
+  const [schedule, setSchedule] = useState<'off' | 'weekly' | 'monthly' | null>(null)
+  const [chosen, setChosen] = useState<string[] | null>(null)
+  const s = q.data
+  const date = until ?? (s?.expires_at ? s.expires_at.slice(0, 10) : '')
+  const plan = schedule ?? s?.schedule ?? 'off'
+  const who = chosen ?? s?.recipients ?? []
+  const save = useMutation({
+    mutationFn: (extra: { remove_password?: boolean }) =>
+      analyticsApi.setReportSettings(eventId, { ...(password ? { password } : {}), ...extra, expires_on: date || null, schedule: plan === 'off' ? null : plan, recipients: plan === 'off' ? [] : who }),
+    onSuccess: (r) => {
+      qc.setQueryData(key, r)
+      setPassword('')
+      setUntil(null)
+      setSchedule(null)
+      setChosen(null)
+      toast.show('Saved.', 'success')
+    },
+  })
+  if (!s) return q.error ? <Alert className="mt-3">{q.error.message}</Alert> : null
+  return (
+    <div className="mt-4 space-y-3 border-t border-line pt-4">
+      <h3 className="font-medium">Protect the link</h3>
+      <TextField label={s.has_password ? 'New password (leave empty to keep the current one)' : 'Password (optional)'} type="password" autoComplete="new-password" minLength={6} maxLength={128} value={password} onChange={(e) => setPassword(e.target.value)} />
+      <TextField label="Link stops working after (optional)" type="date" value={date} onChange={(e) => setUntil(e.target.value)} />
+      <h3 className="pt-2 font-medium">E-mail a summary to your team</h3>
+      <SelectField label="How often" value={plan} onChange={(e) => setSchedule(e.target.value as 'off' | 'weekly' | 'monthly')}>
+        <option value="off">Never</option>
+        <option value="weekly">Every week (the last 7 days)</option>
+        <option value="monthly">Every month (the last 30 days)</option>
+      </SelectField>
+      {plan !== 'off' && (
+        <fieldset className="space-y-1">
+          <legend className="text-sm font-medium">Who gets it</legend>
+          {members.error && <p className="text-sm text-muted">The team list is not available to you.</p>}
+          {members.data?.map((m) => (
+            <CheckField key={m.user_id} label={`${m.display_name} (${m.email})`} checked={who.includes(m.user_id)} onChange={(e) => setChosen(e.target.checked ? [...who, m.user_id] : who.filter((x) => x !== m.user_id))} />
+          ))}
+          {!s.mail_available && <p className="text-sm text-muted">E-mail is not set up on this server yet, so nothing is sent until it is.</p>}
+          {s.last_sent_at && <p className="text-sm text-muted">Last sent {formatDateTime(s.last_sent_at)}.</p>}
+        </fieldset>
+      )}
+      {save.error && <Alert>{save.error.message}</Alert>}
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" loading={save.isPending} disabled={password.length > 0 && password.length < 6} onClick={() => save.mutate({})}>
+          Save
+        </Button>
+        {s.has_password && (
+          <Button size="sm" variant="secondary" disabled={save.isPending} onClick={() => save.mutate({ remove_password: true })}>
+            Remove password
+          </Button>
+        )}
+      </div>
+    </div>
+  )
+}
 
 /** A read-only page with the engagement numbers only, for a client or sponsor who has no login. */
 export function ReportLinkCard({ eventId }: { eventId: string }) {
@@ -59,6 +127,7 @@ export function ReportLinkCard({ eventId }: { eventId: string }) {
               Turn off
             </Button>
           </div>
+          <Protection eventId={eventId} />
         </div>
       ) : (
         <Button className="mt-3" loading={on.isPending} disabled={q.isPending} onClick={() => on.mutate(false)}>

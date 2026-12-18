@@ -15,6 +15,7 @@ from fastapi import APIRouter, Header, HTTPException, Query, Request, Response, 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 from sqlalchemy import select
 
+from app import invitation_guests as guests_rules
 from app import invitations as rules
 from app import mailer, mailtokens, notifications, removals
 from app import register as deletion_register
@@ -27,6 +28,7 @@ from app.models import (
     MAX_RSVP_NOTE,
     Event,
     Invitation,
+    InvitationGuest,
     Notification,
     RsvpResponse,
     StorageObject,
@@ -59,6 +61,13 @@ class RsvpRules(BaseModel):
     deadline_at: datetime | None
     max_guests: int
     spots_left: int | None  # None = no capacity set
+    can_decline: bool = False  # full or closed to new yeses, but a "No" is still welcome (22.7)
+
+
+class GuestView(BaseModel):
+    name: str
+    max_people: int  # the person and the plus-ones the host allowed
+    replied: bool
 
 
 class PublicInvitation(BaseModel):
@@ -68,6 +77,7 @@ class PublicInvitation(BaseModel):
     version: int | None = None
     rsvp: RsvpRules | None = None
     mail_available: bool = False  # an e-mail field is offered only when this server can send mail
+    guest: GuestView | None = None  # 22.7: set when the link is a personal one from the guest list
 
 
 class ReplyView(BaseModel):
@@ -75,6 +85,7 @@ class ReplyView(BaseModel):
     attending: str
     guests: int
     note: str | None
+    companions: list[str] = []
     email_hint: str | None  # "a***@example.com": enough to recognise it, not to learn it
     email_state: str
 
@@ -91,6 +102,7 @@ class _ReplyBase(BaseModel):
     attending: Attending
     guests: int = Field(default=1, ge=0, le=10)
     note: str | None = Field(default=None, max_length=1000)
+    companions: list[str] = Field(default_factory=list, max_length=10)  # names of the plus-ones
     email: EmailStr | None = None
     email_consent: bool = False
 
@@ -119,7 +131,7 @@ class _ReplyBase(BaseModel):
 
 
 class RsvpIn(_ReplyBase):
-    pass
+    guest: str | None = Field(default=None, max_length=200)  # a personal link's signature (22.7)
 
 
 class ReplyUpdateIn(_ReplyBase):
@@ -146,6 +158,13 @@ class ConfirmOut(BaseModel):
 
 
 # ---- helpers -----------------------------------------------------------------------------------------------
+def _guest_view(db, inv: Invitation, token: str | None) -> GuestView | None:
+    guest = guests_rules.guest_from(db, inv, token)
+    if guest is None:  # a wrong or old personal link simply looks like the ordinary one
+        return None
+    return GuestView(name=guest.name, max_people=guests_rules.allowed_people(guest), replied=guests_rules.reply_of(db, guest) is not None)
+
+
 def _hint(email: str | None) -> str | None:
     if not email or "@" not in email:
         return None
@@ -159,6 +178,7 @@ def _view(r: RsvpResponse) -> ReplyView:
         attending=r.attending,
         guests=r.guests,
         note=r.note,
+        companions=list(r.companions or []),
         email_hint=_hint(r.email),
         email_state=r.email_state,
     )
@@ -204,6 +224,7 @@ def _rules_out(db, inv: Invitation, content, now: datetime) -> RsvpRules:
         deadline_at=inv.rsvp_deadline_at,
         max_guests=inv.max_guests_per_reply,
         spots_left=left,
+        can_decline=reason == "full",
     )
 
 
@@ -295,7 +316,11 @@ def unsubscribe_one_click(
 # ---- the invitation ---------------------------------------------------------------------------------------------
 @router.get("/{token}", response_model=PublicInvitation)
 def get_invitation(
-    token: str, request: Request, db: DbSession, x_invite_pass: PassHeader = None
+    token: str,
+    request: Request,
+    db: DbSession,
+    x_invite_pass: PassHeader = None,
+    g: Annotated[str | None, Query(max_length=200)] = None,
 ) -> PublicInvitation:
     enforce(db, "invite.view", f"ip:{client_ip(request)}")
     found = rules.resolve(db, token)
@@ -313,6 +338,7 @@ def get_invitation(
         version=inv.version,
         rsvp=_rules_out(db, inv, content, now),
         mail_available=mailer.configured(),
+        guest=_guest_view(db, inv, g),
     )
 
 
@@ -389,21 +415,36 @@ def send_reply(
     inv = rules.lock_invitation(db, event.id)  # capacity and the cap on replies are checked under this lock
     if not inv.live:
         raise _not_found()
-    rules.check_room_for_new(db, event.id)
+    guest = guests_rules.guest_from(db, inv, body.guest, lock=True) if body.guest else None
+    if body.guest and guest is None:
+        raise _not_found()  # a personal link that no longer works
+    companions = guests_rules.clean_companions(body.companions, body.guests, body.attending)
+    existing = guests_rules.reply_of(db, guest) if guest else None
+    if existing is None:
+        rules.check_room_for_new(db, event.id)
     rules.check_can_reply(
-        db, inv, content, attending=body.attending, guests=body.guests, now=now
+        db, inv, content, attending=body.attending, guests=body.guests, now=now,
+        skip=existing.id if existing else None,
+        max_guests=guests_rules.allowed_people(guest) if guest else None,
     )
-    resp = RsvpResponse(
-        org_id=event.org_id,
-        event_id=event.id,
-        name=body.name,
-        attending=body.attending,
-        guests=body.guests,
-        note=body.note,
-        created_at=now,
-        updated_at=now,
-    )
-    db.add(resp)
+    if existing is not None:  # the same person answering again through their own link: change that reply
+        resp = existing
+        resp.name, resp.attending, resp.guests, resp.note = body.name, body.attending, body.guests, body.note
+        resp.companions, resp.updated_at = companions, now
+    else:
+        resp = RsvpResponse(
+            org_id=event.org_id,
+            event_id=event.id,
+            name=body.name,
+            attending=body.attending,
+            guests=body.guests,
+            note=body.note,
+            companions=companions,
+            guest_id=guest.id if guest else None,
+            created_at=now,
+            updated_at=now,
+        )
+        db.add(resp)
     db.flush()
     email = _apply_email(db, inv, event, content, resp, body, request, now)
     audit(
@@ -452,10 +493,13 @@ def change_reply(
     now = datetime.now(UTC)
     inv = rules.lock_invitation(db, event.id)
     resp = _own_reply(db, event, x_rsvp_edit, lock=True)
+    guest = db.get(InvitationGuest, resp.guest_id) if resp.guest_id else None
     rules.check_can_reply(
-        db, inv, content, attending=body.attending, guests=body.guests, now=now, skip=resp.id
+        db, inv, content, attending=body.attending, guests=body.guests, now=now, skip=resp.id,
+        max_guests=guests_rules.allowed_people(guest) if guest else None,
     )
     resp.name, resp.attending, resp.guests, resp.note = body.name, body.attending, body.guests, body.note
+    resp.companions = guests_rules.clean_companions(body.companions, body.guests, body.attending)
     resp.updated_at = now
     email = "none"
     if body.email is not None:

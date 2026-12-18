@@ -11,8 +11,12 @@ export type FontId = Exclude<HeadingFontId, 'theme'>
 
 type Font = { label: string; stack: string; load: () => Promise<unknown> }
 
-const SERIF_FALLBACK = "Georgia, 'Times New Roman', serif"
-const SANS_FALLBACK = "system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"
+// Hindi, Marathi and other Devanagari text: none of the families below has those letters, so the browser would use whatever
+// the phone has. Noto Sans Devanagari (SIL OFL) comes next in every stack; its CSS lists the letter ranges, so the font file
+// itself is downloaded only when a page really contains Devanagari (22.7, D12).
+const DEVANAGARI = "'Noto Sans Devanagari Variable'"
+const SERIF_FALLBACK = `${DEVANAGARI}, Georgia, 'Times New Roman', serif`
+const SANS_FALLBACK = `${DEVANAGARI}, system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif`
 
 export const FONTS: Record<FontId, Font> = {
   playfair: {
@@ -48,7 +52,7 @@ const started = new Map<FontId, Promise<unknown>>()
 export function loadFont(id: FontId): Promise<unknown> {
   let p = started.get(id)
   if (!p) {
-    p = FONTS[id].load().catch(() => undefined)
+    p = FONTS[id].load().catch(() => undefined) // the Devanagari face is already part of the app's own CSS (main.tsx)
     started.set(id, p)
   }
   return p

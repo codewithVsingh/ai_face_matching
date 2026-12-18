@@ -122,6 +122,9 @@ class Settings(BaseSettings):
     # Phase 8 team and workspace
     invitation_ttl_days: int = Field(default=7, ge=1, le=60)
     logo_max_bytes: int = Field(default=2 * 1024 * 1024, ge=1024)
+    # 22.7: the portal's built index.html; the server writes a portfolio page's own tags into a copy of it
+    # (for crawlers and link previews). Empty = not set up here (development serves the app from Vite).
+    portal_index_path: str = ""
     # where the portal's Help page sends people; empty = "not configured" (nothing is pretended)
     support_email: str = ""
 

@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import { crmApi } from '../../api/crm'
 import type { CalItem } from '../../api/crm'
-import { Alert, Badge, Button, Card, Dialog, Icon, PageHeader, PageSpinner, TextField, buttonClass } from '../../components/ui'
+import { Alert, Badge, Button, Card, CheckField, ConfirmDialog, Dialog, Icon, PageHeader, PageSpinner, TextField, buttonClass } from '../../components/ui'
 import { addDaysIso, day, todayIso, useCrm } from '../../features/crm/bits'
 import { cn } from '../../lib/format'
 import { calLink } from './CrmDashboard'
@@ -92,8 +92,72 @@ function AppointmentDialog({ open, onClose, date }: { open: boolean; onClose: ()
 }
 
 /** Shoots, appointments, delivery dates, follow-ups and (with finance access) invoice due dates in one month, as a grid and as a day-by-day list. */
+/** 22.7: a subscription address a calendar app (Google, Apple, Outlook) keeps up to date by itself */
+function FeedCard({ org, financeView }: { org: string; financeView: boolean }) {
+  const qc = useQueryClient()
+  const key = ['crm', org, 'calendar-feed']
+  const q = useQuery({ queryKey: key, queryFn: () => crmApi.calendarFeed(org) })
+  const [invoices, setInvoices] = useState(false)
+  const [replacing, setReplacing] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const set = useMutation({ mutationFn: (j: { enabled: boolean; invoices: boolean }) => crmApi.setCalendarFeed(org, j), onSuccess: (r) => qc.setQueryData(key, r) })
+  const replace = useMutation({
+    mutationFn: () => crmApi.replaceCalendarFeed(org),
+    onSuccess: (r) => {
+      qc.setQueryData(key, r)
+      setReplacing(false)
+    },
+  })
+  if (!q.data) return q.error ? <Alert>{q.error.message}</Alert> : null
+  const url = q.data.path ? `${window.location.origin}${q.data.path}` : ''
+  return (
+    <Card>
+      <h2 className="font-display text-lg font-semibold">Subscribe in your calendar app</h2>
+      <p className="mt-1 text-sm text-muted">
+        Your shoots, appointments, deliveries and follow-ups appear in Google Calendar, Apple Calendar or Outlook and stay up to date. Never an amount, never a client’s address. Anyone who has the address can read the calendar, so keep it to yourself.
+      </p>
+      {set.error && <Alert className="mt-3">{set.error.message}</Alert>}
+      {q.data.enabled ? (
+        <div className="mt-3 space-y-3">
+          <label className="block text-sm">
+            <span className="mb-1 block font-medium">Calendar address</span>
+            <input readOnly className="h-10 w-full rounded-lg border border-line-strong bg-paper px-3 text-sm" value={url} onFocus={(e) => e.currentTarget.select()} />
+          </label>
+          <p className="text-sm text-muted">{q.data.invoices ? 'Invoice due dates are included.' : 'Invoice due dates are not included.'} Calendar apps refresh it every few hours.</p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              onClick={() => {
+                void navigator.clipboard?.writeText(url).then(() => setCopied(true))
+              }}
+            >
+              {copied ? 'Copied' : 'Copy address'}
+            </Button>
+            <Button size="sm" variant="secondary" onClick={() => setReplacing(true)}>
+              Make a new address
+            </Button>
+            <Button size="sm" variant="ghost" loading={set.isPending} onClick={() => set.mutate({ enabled: false, invoices: false })}>
+              Switch off
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="mt-3 space-y-3">
+          {financeView && <CheckField label="Include invoice due dates (no amounts)" checked={invoices} onChange={(e) => setInvoices(e.target.checked)} />}
+          <Button size="sm" loading={set.isPending} onClick={() => set.mutate({ enabled: true, invoices: financeView && invoices })}>
+            Switch on the calendar address
+          </Button>
+        </div>
+      )}
+      <ConfirmDialog open={replacing} title="Make a new calendar address?" confirmLabel="Make a new address" busy={replace.isPending} error={replace.error?.message} onConfirm={() => replace.mutate()} onClose={() => setReplacing(false)}>
+        The old address stops working. Apps that use it will show nothing until you subscribe again with the new one.
+      </ConfirmDialog>
+    </Card>
+  )
+}
+
 export default function CrmCalendar() {
-  const { org, canManage } = useCrm()
+  const { org, canManage, financeView } = useCrm()
   const [start, setStart] = useState(() => monthStart(todayIso()))
   const [adding, setAdding] = useState(false)
   const end = monthEnd(start)
@@ -194,6 +258,7 @@ export default function CrmCalendar() {
           </Card>
         </>
       )}
+      {canManage && <FeedCard org={org} financeView={financeView} />}
       {adding && <AppointmentDialog open onClose={() => setAdding(false)} date={todayIso() >= start && todayIso() <= end ? todayIso() : start} />}
     </div>
   )

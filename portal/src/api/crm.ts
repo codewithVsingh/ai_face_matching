@@ -197,7 +197,9 @@ export type TemplateInput = { kind: Template['kind']; name: string; body: string
 
 export type Payment = { id: string; invoice_id: string; invoice_number: string | null; contact_name: string | null; amount_minor: number; method: string; received_on: string; reference: string | null; note: string | null; created_at: string }
 export type PaymentInput = { amount_minor: number; method?: string; received_on?: string | null; reference?: string | null; note?: string | null; allow_overpay?: boolean }
-export type Expense = { id: string; job_id: string | null; job_name: string | null; vendor_id: string | null; vendor_name: string | null; category: string; description: string; amount_minor: number; incurred_on: string; billable: boolean }
+export type Expense = { id: string; job_id: string | null; job_name: string | null; vendor_id: string | null; vendor_name: string | null; category: string; description: string; amount_minor: number; incurred_on: string; billable: boolean; receipt_name?: string | null }
+export type LinkSettings = { has_password: boolean; expires_at: string | null }
+export type CalendarFeed = { enabled: boolean; invoices: boolean; path: string | null }
 export type ExpenseInput = { job_id?: string | null; vendor_id?: string | null; category?: string; description: string; amount_minor: number; incurred_on?: string | null; billable?: boolean }
 
 export type Tiles = {
@@ -333,6 +335,21 @@ export const crmApi = {
   expenses: (o: string) => api<Expense[]>(`${b(o)}/expenses`),
   addExpense: (o: string, j: ExpenseInput) => api<Expense>(`${b(o)}/expenses`, { method: 'POST', json: j }),
   deleteExpense: (o: string, id: string) => api(`${b(o)}/expenses/${id}`, { method: 'DELETE' }),
+  /** 22.7: the receipt (JPEG, PNG, WebP or PDF, 3 MB); the server reads a multipart form with one field called `file` */
+  setReceipt: (o: string, id: string, file: File) => {
+    const form = new FormData()
+    form.append('file', file)
+    return api<Expense>(`${b(o)}/expenses/${id}/receipt`, { method: 'PUT', body: form })
+  },
+  removeReceipt: (o: string, id: string) => api(`${b(o)}/expenses/${id}/receipt`, { method: 'DELETE' }),
+  receiptUrl: (o: string, id: string) => `${b(o)}/expenses/${id}/receipt`,
+  accountingUrl: (o: string, what: 'invoices' | 'payments' | 'expenses', from?: string, to?: string) => `${b(o)}/accounting.csv${qs({ what, from, to })}`,
+  docPdfUrl: (o: string, id: string) => `${b(o)}/docs/${id}/pdf`,
+  linkSettings: (o: string, id: string) => api<LinkSettings>(`${b(o)}/docs/${id}/link-settings`),
+  setLinkSettings: (o: string, id: string, j: { password?: string; remove_password?: boolean; expires_on: string | null }) => api<LinkSettings>(`${b(o)}/docs/${id}/link-settings`, { method: 'PUT', json: j }),
+  calendarFeed: (o: string) => api<CalendarFeed>(`${b(o)}/calendar-feed`),
+  setCalendarFeed: (o: string, j: { enabled: boolean; invoices: boolean }) => api<CalendarFeed>(`${b(o)}/calendar-feed`, { method: 'PUT', json: j }),
+  replaceCalendarFeed: (o: string) => api<CalendarFeed>(`${b(o)}/calendar-feed/replace`, { method: 'POST' }),
 
   report: (o: string, group: string, from?: string, to?: string) => api<Report>(`${b(o)}/reports/${group}${qs({ from, to })}`),
   reportCsvUrl: (o: string, group: string, section: string, from?: string, to?: string) => `${b(o)}/reports/${group}/${section}.csv${qs({ from, to })}`,
@@ -388,14 +405,46 @@ export type StudioGatewayInfo = {
   simulation_allowed: boolean
 }
 export type StudioGatewayInput = { provider: 'razorpay' | 'fake'; key_id: string; key_secret?: string; webhook_secret?: string; enabled: boolean; current_password: string }
+/** 22.7: a studio can put a password on a client's link. The short-lived pass from `unlock` is kept for this tab only. */
+const passKey = (token: string) => `afm.docpass.${token}`
+export const docPass = {
+  get: (token: string): string | null => {
+    try {
+      return sessionStorage.getItem(passKey(token))
+    } catch {
+      return null
+    }
+  },
+  set: (token: string, pass: string | null) => {
+    try {
+      if (pass) sessionStorage.setItem(passKey(token), pass)
+      else sessionStorage.removeItem(passKey(token))
+    } catch {
+      /* private mode: the password is asked again on the next visit */
+    }
+  },
+}
+const passHeaders = (token: string): Record<string, string> => {
+  const p = docPass.get(token)
+  return p ? { 'X-Doc-Pass': p } : {}
+}
+/** a file the page needs with the pass header (an `<img>` or a link cannot send one) */
+async function docBlob(token: string, path: string): Promise<Blob> {
+  const res = await fetch(path, { headers: passHeaders(token) })
+  if (!res.ok) throw new Error(`Request failed (${res.status})`)
+  return res.blob()
+}
 export const publicCrmApi = {
-  pay: (token: string) => api<StudioCheckout>(`/api/doc/${token}/pay`, { method: 'POST' }),
-  payConfirm: (token: string, j: { order_ref: string; payment_ref: string; signature: string }) => api<{ state: string }>(`/api/doc/${token}/pay/confirm`, { method: 'POST', json: j }),
-  paySimulate: (token: string, orderRef: string, outcome: 'paid' | 'failed') => api<{ result: string }>(`/api/doc/${token}/pay/simulate`, { method: 'POST', json: { order_ref: orderRef, outcome } }),
+  unlock: (token: string, password: string) => api<{ pass: string }>(`/api/doc/${token}/unlock`, { method: 'POST', json: { password } }),
+  pdf: (token: string) => docBlob(token, `/api/doc/${token}/pdf`),
+  logoBlob: (token: string) => docBlob(token, `/api/doc/${token}/logo`),
+  pay: (token: string) => api<StudioCheckout>(`/api/doc/${token}/pay`, { method: 'POST', headers: passHeaders(token) }),
+  payConfirm: (token: string, j: { order_ref: string; payment_ref: string; signature: string }) => api<{ state: string }>(`/api/doc/${token}/pay/confirm`, { method: 'POST', json: j, headers: passHeaders(token) }),
+  paySimulate: (token: string, orderRef: string, outcome: 'paid' | 'failed') => api<{ result: string }>(`/api/doc/${token}/pay/simulate`, { method: 'POST', json: { order_ref: orderRef, outcome }, headers: passHeaders(token) }),
   enquiryPage: (token: string) => api<EnquiryPage>(`/api/enquire/${token}`),
   sendEnquiry: (token: string, j: EnquiryBody) => api<{ ok: boolean }>(`/api/enquire/${token}`, { method: 'POST', json: j }),
   enquiryLogo: (token: string) => `/api/enquire/${token}/logo`,
-  doc: (token: string) => api<PublicDoc>(`/api/doc/${token}`),
+  doc: (token: string) => api<PublicDoc>(`/api/doc/${token}`, { headers: passHeaders(token) }),
   docLogo: (token: string) => `/api/doc/${token}/logo`,
-  decide: (token: string, j: { decision: 'accepted' | 'declined' | 'agreed'; name?: string; note?: string; confirm?: boolean }) => api<PublicDoc>(`/api/doc/${token}/decision`, { method: 'POST', json: j }),
+  decide: (token: string, j: { decision: 'accepted' | 'declined' | 'agreed'; name?: string; note?: string; confirm?: boolean }) => api<PublicDoc>(`/api/doc/${token}/decision`, { method: 'POST', json: j, headers: passHeaders(token) }),
 }

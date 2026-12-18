@@ -43,6 +43,7 @@ from app.models import (
     ProofClient,
     Proofing,
     ProofSelection,
+    ProofSubmission,
 )
 from app.ratelimit import enforce
 
@@ -111,6 +112,8 @@ class ClientIn(BaseModel):
     phone: str | None = Field(default=None, max_length=24)
     kind: Literal["invite", "password"] = "invite"
     password: str | None = Field(default=None, max_length=128)
+    # 22.7: a second person on this client's selection (a couple, a family): their own link, the same marks
+    joint_with: uuid.UUID | None = None
 
 
 class ContactIn(BaseModel):
@@ -147,6 +150,8 @@ class ClientOut(BaseModel):
     id: uuid.UUID
     proofing_id: uuid.UUID
     name: str
+    joint_with: uuid.UUID | None = None  # shares this client's selection
+    joint_with_name: str | None = None
     email: str | None
     phone: str | None
     reminded_at: datetime | None
@@ -242,25 +247,32 @@ def _client_outs(db, p: Proofing, clients: list[ProofClient]) -> list[ClientOut]
             select(AccessGrant).where(AccessGrant.id.in_([c.grant_id for c in clients if c.grant_id]))
         )
     }
-    counts = rules.counts_for(db, p, [c.id for c in clients])
-    out = []
+    primaries = {c.id: c for c in clients if not c.joint_with}
     for c in clients:
+        if c.joint_with and c.joint_with not in primaries:
+            primaries[c.joint_with] = db.get(ProofClient, c.joint_with)  # type: ignore[assignment]
+    counts = rules.counts_for(db, p, [pid for pid in primaries])
+    out = []
+    for mine in clients:
+        c = primaries.get(mine.joint_with, mine) if mine.joint_with else mine  # a second person shows the shared selection
         k = counts.get(c.id, rules.Counts())
         marks = k.selected + k.maybe + k.rejected + k.favorites + k.noted
         out.append(
             ClientOut(
-                id=c.id,
+                id=mine.id,
                 proofing_id=c.proofing_id,
-                name=c.name,
-                email=c.email,
-                phone=c.phone,
-                reminded_at=c.reminded_at,
+                name=mine.name,
+                joint_with=mine.joint_with,
+                joint_with_name=c.name if mine.joint_with else None,
+                email=mine.email,
+                phone=mine.phone,
+                reminded_at=mine.reminded_at,
                 state=c.state,
                 display_state=rules.display_state(c, marks),
                 round=c.round,
                 lock_reason=rules.lock_reason(p, c, now),
-                grant_id=c.grant_id,
-                link=_link_state(grants.get(c.grant_id), now),
+                grant_id=mine.grant_id,
+                link=_link_state(grants.get(mine.grant_id), now),
                 counts=CountsOut(
                     selected=k.selected,
                     maybe=k.maybe,
@@ -282,19 +294,19 @@ def _client_outs(db, p: Proofing, clients: list[ProofClient]) -> list[ClientOut]
     return out
 
 
-def _clients_of(db, p: Proofing) -> list[ProofClient]:
-    return list(
-        db.scalars(
-            select(ProofClient)
-            .where(ProofClient.proofing_id == p.id)
-            .order_by(ProofClient.created_at, ProofClient.id)
-        )
-    )
+def _clients_of(db, p: Proofing, *, people: bool = False) -> list[ProofClient]:
+    """Every client of the proofing. `people=True`: only those who own a selection (the review and the
+    exports count a couple once)."""
+    q = select(ProofClient).where(ProofClient.proofing_id == p.id)
+    if people:
+        q = q.where(ProofClient.joint_with.is_(None))
+    return list(db.scalars(q.order_by(ProofClient.created_at, ProofClient.id)))
 
 
 def _out(db, p: Proofing) -> ProofingOut:
     clients = _client_outs(db, p, _clients_of(db, p))
-    done = sum(1 for c in clients if c.state in ("submitted", "approved"))
+    people = [c for c in clients if not c.joint_with]  # a second person on a selection is not another decision
+    done = sum(1 for c in people if c.state in ("submitted", "approved"))
     return ProofingOut(
         id=p.id,
         event_id=p.event_id,
@@ -319,7 +331,7 @@ def _out(db, p: Proofing) -> ProofingOut:
         created_at=p.created_at,
         total_photos=rules.total_photos(db, p),
         clients=clients,
-        completion_percent=round(done * 100 / len(clients)) if clients else None,
+        completion_percent=round(done * 100 / len(people)) if people else None,
     )
 
 
@@ -496,6 +508,18 @@ def add_client(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             "The proofing's link expiry has passed: set a new one first",
         )
+    first = None
+    if body.joint_with is not None:
+        first = db.get(ProofClient, body.joint_with)
+        if first is None or first.proofing_id != p.id:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Client not found")
+        if first.joint_with is not None:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Add them to the first person, who owns the selection")
+        sharing = db.scalar(select(func.count()).select_from(ProofClient).where(ProofClient.joint_with == first.id)) or 0
+        if sharing >= rules.MAX_SHARING_PER_SELECTION:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT, f"At most {rules.MAX_SHARING_PER_SELECTION + 1} people can share one selection"
+            )
     grant, token = build_grant(
         db,
         event,
@@ -514,13 +538,16 @@ def add_client(
         event_id=p.event_id,
         proofing_id=p.id,
         name=body.name,
+        joint_with=first.id if first else None,
         email=str(body.email).lower() if body.email else None,
         phone=_phone(body.phone),
         grant_id=grant.id,
     )
+    if first is not None:
+        c.state, c.round = first.state, first.round
     db.add(c)
     db.flush()
-    _audit(db, p, user, "proofing.client_add", client_id=str(c.id), kind=body.kind)
+    _audit(db, p, user, "proofing.client_add", client_id=str(c.id), kind=body.kind, shared=first is not None)
     db.commit()
     path = f"/g/{token}"
     return ClientCreated(
@@ -600,9 +627,10 @@ def remove_client(
     p, _ = _load(db, user, proofing_id, "proofing.manage")
     c = _load_client(db, p, client_id)
     leftovers: list = []
-    g = db.get(AccessGrant, c.grant_id) if c.grant_id else None
-    if g is not None:
-        leftovers += _revoke(db, g, user, audit_action="grant.revoke", reason="proofing_client_removed")
+    for gone in [c, *db.scalars(select(ProofClient).where(ProofClient.joint_with == c.id))]:  # their partners' links end too
+        g = db.get(AccessGrant, gone.grant_id) if gone.grant_id else None
+        if g is not None:
+            leftovers += _revoke(db, g, user, audit_action="grant.revoke", reason="proofing_client_removed")
     _audit(db, p, user, "proofing.client_remove", client_id=str(c.id))
     db.flush()
     db.delete(c)
@@ -615,7 +643,7 @@ def approve_client(
     proofing_id: uuid.UUID, client_id: uuid.UUID, user: CurrentUser, db: DbSession
 ) -> ClientOut:
     p, _ = _load(db, user, proofing_id, "proofing.manage")
-    c = _load_client(db, p, client_id)
+    c = rules.primary_of(db, _load_client(db, p, client_id))
     rules.approve(db, c, user.id)
     _audit(db, p, user, "proofing.approve", client_id=str(c.id), round=c.round)
     db.commit()
@@ -632,11 +660,68 @@ def reopen_client(
 ) -> ClientOut:
     p, event = _load(db, user, proofing_id, "proofing.manage")
     _plan(db, event)
-    c = _load_client(db, p, client_id)
+    c = rules.primary_of(db, _load_client(db, p, client_id))
     rules.reopen(db, c, user.id, (body.note if body else None) or None)
     _audit(db, p, user, "proofing.reopen", client_id=str(c.id), round=c.round)
     db.commit()
     return _client_outs(db, p, [c])[0]
+
+
+class RoundPhoto(BaseModel):
+    asset_id: uuid.UUID
+    filename: str  # the name it had when it was submitted
+    current_filename: str | None  # None = the photo is gone
+    available: bool  # false = hidden, deleted or moved out of the proofing since
+    renamed_since_submission: bool
+    note: str | None
+    thumb_url: str | None
+
+
+class RoundOut(BaseModel):
+    round: int
+    submitted_at: datetime
+    selected_count: int
+    client_note: str | None
+    resolution: str | None  # approved | reopened | None (still waiting for the studio)
+    resolved_at: datetime | None
+    photos: list[RoundPhoto]
+
+
+@router.get("/proofings/{proofing_id}/clients/{client_id}/rounds", response_model=list[RoundOut])
+def earlier_rounds(proofing_id: uuid.UUID, client_id: uuid.UUID, user: CurrentUser, db: DbSession) -> list[RoundOut]:
+    """Every selection this client submitted, newest first, exactly as it was then (P16-8)."""
+    p, _ = _load(db, user, proofing_id, "proofing.view")
+    c = rules.primary_of(db, _load_client(db, p, client_id))
+    subs = list(
+        db.scalars(select(ProofSubmission).where(ProofSubmission.client_id == c.id).order_by(ProofSubmission.round.desc()))
+    )
+    ids = {uuid.UUID(s["asset_id"]) for sub in subs for s in sub.snapshot}
+    live = {a.id: a for a in db.scalars(select(MediaAsset).where(MediaAsset.id.in_(ids)))} if ids else {}
+    available = set(db.scalars(select(MediaAsset.id).where(MediaAsset.id.in_(ids), *rules.scope_clauses(p)))) if ids else set()
+    out = []
+    for sub in subs:
+        photos = []
+        for s in sub.snapshot:
+            aid = uuid.UUID(s["asset_id"])
+            a = live.get(aid)
+            photos.append(
+                RoundPhoto(
+                    asset_id=aid,
+                    filename=s["filename"],
+                    current_filename=a.original_filename if a else None,
+                    available=aid in available,
+                    renamed_since_submission=bool(a) and a.original_filename != s["filename"],
+                    note=s.get("note"),
+                    thumb_url=f"/api/assets/{aid}/thumb" if aid in available else None,
+                )
+            )
+        out.append(
+            RoundOut(
+                round=sub.round, submitted_at=sub.submitted_at, selected_count=sub.selected_count,
+                client_note=sub.client_note, resolution=sub.resolution, resolved_at=sub.resolved_at, photos=photos,
+            )
+        )
+    return out
 
 
 # ---- review -----------------------------------------------------------------------------------
@@ -670,7 +755,7 @@ Choice = Literal[
 
 
 def _client_scope(db, p: Proofing, client: str) -> list[ProofClient]:
-    clients = _clients_of(db, p)
+    clients = _clients_of(db, p, people=True)
     if client == "all":
         return clients
     try:

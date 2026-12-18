@@ -93,6 +93,8 @@ class Organization(Base):
     website: Mapped[str | None] = mapped_column(sa.Text)
     location: Mapped[str | None] = mapped_column(sa.Text)
     social_links: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    # 22.7: studio details the studio chose NOT to show guests: "website", "social:<name>"
+    guest_hidden: Mapped[list] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
     brand_color: Mapped[str | None] = mapped_column(sa.Text)  # "#rrggbb"
     settings: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
     interests: Mapped[list] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
@@ -324,6 +326,8 @@ class EventAssignment(Base):
         sa.ForeignKey("app_user.id", ondelete="SET NULL")
     )
     created_at: Mapped[datetime] = created()
+    # 22.7: a time-limited assignment ends by itself (access is refused from this moment; the worker removes the row)
+    expires_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     __table_args__ = (
         ForeignKeyConstraint(
             ["event_id", "org_id"], ["event.id", "event.org_id"], ondelete="CASCADE"
@@ -354,6 +358,21 @@ class AiUsage(Base):
     )
 
 
+class WorkspaceNameHistory(Base):
+    """22.7: every earlier name of a workspace, so a rename can always be traced."""
+
+    __tablename__ = "workspace_name_history"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("organization.id", ondelete="CASCADE"))
+    old_name: Mapped[str] = mapped_column(sa.Text)
+    new_name: Mapped[str] = mapped_column(sa.Text)
+    changed_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("app_user.id", ondelete="SET NULL")
+    )
+    changed_at: Mapped[datetime] = created()
+    __table_args__ = (Index("ix_workspace_name_history_org_id", "org_id", "changed_at"),)
+
+
 class WorkerHeartbeat(Base):
     """The background worker writes a line here every few seconds, so the portal can say honestly when
     nothing is processing photos."""
@@ -370,6 +389,8 @@ class Album(Base):
     org_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
     event_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
     title: Mapped[str] = mapped_column(sa.Text)
+    # 22.7: what the database compares to keep names unique within an event
+    title_key: Mapped[str] = mapped_column(sa.Text, sa.Computed("lower(trim(title))", persisted=True))
     position: Mapped[int] = mapped_column(sa.Integer, server_default=text("0"))
     cover_asset_id: Mapped[uuid.UUID | None] = mapped_column(
         sa.ForeignKey(
@@ -388,6 +409,7 @@ class Album(Base):
         CheckConstraint("cover_x BETWEEN 0 AND 100", name="cover_x_range"),
         CheckConstraint("cover_y BETWEEN 0 AND 100", name="cover_y_range"),
         Index("ix_album_event_id", "event_id"),
+        Index("uq_album_event_title", "event_id", "title_key", unique=True),
     )
 
 
@@ -400,6 +422,10 @@ class Folder(Base):
     album_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
     parent_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid)
     name: Mapped[str] = mapped_column(sa.Text)
+    name_key: Mapped[str] = mapped_column(sa.Text, sa.Computed("lower(trim(name))", persisted=True))
+    parent_key: Mapped[uuid.UUID] = mapped_column(
+        sa.Uuid, sa.Computed("coalesce(parent_id, '00000000-0000-0000-0000-000000000000'::uuid)", persisted=True)
+    )
     depth: Mapped[int] = mapped_column(sa.Integer, server_default=text("1"))
     cover_asset_id: Mapped[uuid.UUID | None] = mapped_column(
         sa.ForeignKey(
@@ -420,6 +446,7 @@ class Folder(Base):
         CheckConstraint(f"depth BETWEEN 1 AND {MAX_FOLDER_DEPTH}", name="depth_valid"),
         CheckConstraint("parent_id IS DISTINCT FROM id", name="not_own_parent"),
         Index("ix_folder_album_id_parent_id", "album_id", "parent_id"),
+        Index("uq_folder_album_parent_name", "album_id", "parent_key", "name_key", unique=True),
     )
 
 
@@ -615,6 +642,8 @@ class AccessGrant(Base):
     # are not guest activity. `preview_of_kind` is the access kind it imitates (e.g. "password").
     preview: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("false"))
     preview_of_kind: Mapped[str | None] = mapped_column(sa.Text)
+    # 22.7: a studio preview of one proofing client's page (read-only: a preview never marks anything)
+    preview_client_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid)
     # Phase 15: a link may be scoped to ONE collection instead of an album (never both). A preview
     # with preview_draft shows the unpublished gallery design instead of the published one.
     collection_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid)
@@ -1509,6 +1538,8 @@ class ProofClient(Base):
     event_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
     proofing_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
     name: Mapped[str] = mapped_column(sa.Text)
+    # 22.7: a second person on someone else's selection (a couple, a family): same marks, same state
+    joint_with: Mapped[uuid.UUID | None] = mapped_column(sa.ForeignKey("proof_client.id", ondelete="CASCADE"))
     email: Mapped[str | None] = mapped_column(sa.Text)  # used only when the studio sends the link
     phone: Mapped[str | None] = mapped_column(sa.Text)  # 22.3: the same, for SMS and WhatsApp
     reminded_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
@@ -1665,6 +1696,53 @@ class Invitation(Base):
     )
 
 
+class InvitationGuest(Base):
+    """22.7: one person on the host's guest list, with a personal link (derived, not stored: see
+    `app.invitation_guests.personal_token`), the plus-ones the host allows them, and what was sent.
+    The reply they make through that link is the `RsvpResponse` that points back here."""
+
+    __tablename__ = "invitation_guest"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    event_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    name: Mapped[str] = mapped_column(sa.Text)
+    email: Mapped[str | None] = mapped_column(sa.Text)
+    phone: Mapped[str | None] = mapped_column(sa.Text)
+    plus_ones: Mapped[int] = mapped_column(sa.Integer, server_default=text("0"))
+    invited_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    invited_via: Mapped[str | None] = mapped_column(sa.Text)
+    last_sent_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    created_at: Mapped[datetime] = created()
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["event_id", "org_id"], ["event.id", "event.org_id"], ondelete="CASCADE"
+        ),
+        ForeignKeyConstraint(["event_id"], ["invitation.event_id"], ondelete="CASCADE"),
+        CheckConstraint(f"length(trim(name)) BETWEEN 1 AND {MAX_RSVP_NAME}", name="name_length"),
+        CheckConstraint("plus_ones BETWEEN 0 AND 5", name="plus_ones_range"),
+        Index("ix_invitation_guest_event_id_created_at", "event_id", "created_at"),
+    )
+
+
+class InvitationReminderLog(Base):
+    """22.7: every batch of invitation messages the platform or the host sent: what, how, to how many."""
+
+    __tablename__ = "invitation_reminder_log"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    event_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    kind: Mapped[str] = mapped_column(sa.Text)  # invite | reminder (guest list) | manual | auto (replies)
+    channel: Mapped[str] = mapped_column(sa.Text)
+    sent: Mapped[int] = mapped_column(sa.Integer, server_default=text("0"))
+    skipped: Mapped[int] = mapped_column(sa.Integer, server_default=text("0"))
+    by_user: Mapped[uuid.UUID | None] = mapped_column(sa.ForeignKey("app_user.id", ondelete="SET NULL"))
+    at: Mapped[datetime] = created()
+    __table_args__ = (
+        ForeignKeyConstraint(["event_id"], ["invitation.event_id"], ondelete="CASCADE"),
+        Index("ix_invitation_reminder_log_event_id_at", "event_id", "at"),
+    )
+
+
 class RsvpResponse(Base):
     """One guest's reply to an invitation. `guests` is the number of people the reply covers
     (including the person replying); only `yes` replies count against the capacity. The e-mail
@@ -1686,6 +1764,9 @@ class RsvpResponse(Base):
     email_requested_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     confirmed_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     reminded_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    # 22.7: the guest-list entry whose personal link this reply came through, and the names of the plus-ones
+    guest_id: Mapped[uuid.UUID | None] = mapped_column(sa.ForeignKey("invitation_guest.id", ondelete="SET NULL"), unique=True)
+    companions: Mapped[list] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
     __table_args__ = (
         ForeignKeyConstraint(
             ["event_id", "org_id"], ["event.id", "event.org_id"], ondelete="CASCADE"
@@ -1824,12 +1905,19 @@ class EventReportLink(Base):
     org_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
     enabled: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("true"))
     link_version: Mapped[int] = mapped_column(sa.Integer, server_default=text("1"))
+    # 22.7: an optional password and end date, and a summary e-mailed to chosen team members
+    password_hash: Mapped[str | None] = mapped_column(sa.Text)
+    expires_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    schedule: Mapped[str | None] = mapped_column(sa.Text)  # 'weekly' | 'monthly' | None
+    recipients: Mapped[list] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))  # user ids of team members
+    last_sent_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     created_at: Mapped[datetime] = created()
     __table_args__ = (
         ForeignKeyConstraint(
             ["event_id", "org_id"], ["event.id", "event.org_id"], ondelete="CASCADE"
         ),
         CheckConstraint("link_version >= 1", name="link_version_positive"),
+        CheckConstraint("schedule IN ('weekly','monthly')", name="report_schedule_valid"),
     )
 
 
@@ -1953,6 +2041,10 @@ class CrmSettings(Base):
     # the public enquiry form: the link is derived (never stored); Replace link raises the version
     enquiry_enabled: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("true"))
     enquiry_link_version: Mapped[int] = mapped_column(sa.Integer, server_default=text("1"))
+    # 22.7: the calendar subscription address (a feed calendar apps can poll); "Replace" raises it
+    feed_version: Mapped[int] = mapped_column(sa.Integer, server_default=text("1"))
+    feed_enabled: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("false"))
+    feed_invoices: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("false"))  # invoice due dates (no amounts)
     enquiry_notice: Mapped[str] = mapped_column(sa.Text, server_default="")
     enquiry_notice_version: Mapped[int] = mapped_column(sa.Integer, server_default=text("1"))
     updated_at: Mapped[datetime] = created()
@@ -2275,6 +2367,9 @@ class CrmDoc(Base):
     issued_on: Mapped[date | None] = mapped_column(sa.Date)
     due_on: Mapped[date | None] = mapped_column(sa.Date)  # invoice due date / quotation valid until
     link_version: Mapped[int] = mapped_column(sa.Integer, server_default=text("1"))
+    # 22.7: an optional password and end date for the client's link (the link alone opens it otherwise)
+    link_password_hash: Mapped[str | None] = mapped_column(sa.Text)
+    link_expires_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     sent_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     viewed_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     decision: Mapped[str | None] = mapped_column(sa.Text)
@@ -2359,6 +2454,20 @@ class Payment(Base):
         Index("ix_payment_org_id_received_on", "org_id", "received_on"),
         Index("ix_payment_invoice_id", "invoice_id"),
     )
+
+
+class ExpenseReceipt(Base):
+    """22.7: the receipt or bill for one expense (a photo or a PDF, at most 3 MB), kept in the database
+    beside the expense so it is backed up, erased and exported with it."""
+
+    __tablename__ = "expense_receipt"
+    expense_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("expense.id", ondelete="CASCADE"), primary_key=True)
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("organization.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(sa.Text)
+    content_type: Mapped[str] = mapped_column(sa.Text)
+    size: Mapped[int] = mapped_column(sa.Integer)
+    data: Mapped[bytes] = mapped_column(sa.LargeBinary)
+    created_at: Mapped[datetime] = created()
 
 
 class Expense(Base):
@@ -2491,6 +2600,16 @@ class DesktopDevice(Base):
 
 
 # ---- Phase 21: the photographer portfolio -----------------------------------------------------------
+class PortfolioOldSlug(Base):
+    """22.7: an address a portfolio used to have. It sends visitors on to the current address and cannot
+    be taken by another studio (the studio itself can take it back)."""
+
+    __tablename__ = "portfolio_old_slug"
+    slug: Mapped[str] = mapped_column(sa.Text, primary_key=True)
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("portfolio.org_id", ondelete="CASCADE"), index=True)
+    retired_at: Mapped[datetime] = created()
+
+
 class Portfolio(Base):
     """A studio's public portfolio. One row per workspace. The page lives at /p/<slug>. Like an
     invitation, the content goes draft -> publish: visitors read only `published`, and only while
@@ -2696,6 +2815,9 @@ class PlatformSetting(Base):
     grace_days: Mapped[int] = mapped_column(sa.Integer, server_default=text("7"))
     # 22.5: how many workspaces on the free plan one person may own
     free_workspace_limit: Mapped[int] = mapped_column(sa.Integer, server_default=text("2"))
+    # 22.7: has the background worker been silent? ("ok" or "down"; one alert per outage)
+    worker_alert_state: Mapped[str] = mapped_column(sa.Text, server_default=text("'ok'"))
+    worker_alert_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     storage_caps: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
     updated_at: Mapped[datetime] = created()
     updated_by: Mapped[uuid.UUID | None] = mapped_column(

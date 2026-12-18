@@ -447,6 +447,7 @@ def check_can_reply(
     guests: int,
     now: datetime,
     skip: uuid.UUID | None = None,
+    max_guests: int | None = None,
 ) -> None:
     """Refuse (with a code the portal can explain) a reply the rules do not allow. Call it with the
     invitation row locked."""
@@ -459,12 +460,13 @@ def check_can_reply(
         raise refuse("rsvp_closed", "This event is over.")
     if attending == "no":
         return
-    if guests > inv.max_guests_per_reply:
+    limit = inv.max_guests_per_reply if max_guests is None else max_guests  # a guest-list entry has its own
+    if guests > limit:
         raise refuse(
             "too_many_guests",
-            f"At most {inv.max_guests_per_reply} people per reply.",
+            f"At most {limit} people per reply.",
             http=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            max=inv.max_guests_per_reply,
+            max=limit,
         )
     if attending == "yes" and inv.capacity_total is not None:
         left = max(inv.capacity_total - yes_guests(db, inv.event_id, skip=skip), 0)
@@ -752,12 +754,19 @@ def sweep(db: Session, *, now: datetime | None = None) -> dict[str, int]:
     rows = db.execute(
         select(Invitation, Event).join(Event, Event.id == Invitation.event_id)
     ).all()
+    from app.models import InvitationGuest, InvitationReminderLog
     for inv, event in rows:
         content = parse(inv.published) or parse(inv.draft)
         gone = event.state != "active"
         end = ends_utc(content) if content else None
         if gone or (end is not None and now > end + EMAIL_KEEP_AFTER_EVENT):
             purged += _drop_all(db, inv.event_id)
+            # the host's guest list keeps names, not addresses or numbers, once the event is over
+            db.execute(
+                update(InvitationGuest)
+                .where(InvitationGuest.event_id == inv.event_id, (InvitationGuest.email.is_not(None)) | (InvitationGuest.phone.is_not(None)))
+                .values(email=None, phone=None)
+            )
             continue
         purged += _drop_stale_pending(db, inv.event_id, now)
         if not (mailer.configured() and inv.live and content and inv.published):
@@ -772,9 +781,13 @@ def sweep(db: Session, *, now: datetime | None = None) -> dict[str, int]:
             or now < start - timedelta(days=inv.remind_days_before)
         ):
             continue
+        sent_here = 0
         for resp in remindable(db, inv.event_id):
             if resp.reminded_at is None and queue_reminder(db, inv, event, published, resp, now=now):
                 queued += 1
+                sent_here += 1
+        if sent_here:
+            db.add(InvitationReminderLog(org_id=event.org_id, event_id=event.id, kind="auto", channel="email", sent=sent_here, skipped=0, at=now))
     db.commit()
     return {"queued": queued, "purged": purged}
 

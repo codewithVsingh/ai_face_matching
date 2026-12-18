@@ -34,10 +34,11 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app import watermark
 from app.closed import workspace_closed
 from app.gallery_design import BodyFont, HeadingFont, Mode, Theme
 from app.invitations import MAPS_HOSTS, clean_line
-from app.models import MediaAsset, Organization, Portfolio
+from app.models import MediaAsset, Organization, Portfolio, PortfolioOldSlug
 
 SOCIAL_KEYS = ("instagram", "facebook", "youtube", "x", "linkedin", "tiktok", "pinterest")
 
@@ -115,12 +116,17 @@ class Service(BaseModel):
         return clean_line(v, 400)
 
 
+CAPTION_MAX = 140
+
+
 class GalleryBlock(BaseModel):
     model_config = ConfigDict(extra="forbid")
     id: uuid.UUID
     title: Short = Field(min_length=1, max_length=60)
     text: Para = ""
     photo_ids: list[uuid.UUID] = Field(default_factory=list, max_length=MAX_PHOTOS_PER_GALLERY)
+    # 22.7: a line under a photo; it is also what a screen reader reads for that photo. Photo id -> text.
+    captions: dict[uuid.UUID, Annotated[str, StringConstraints(strip_whitespace=True, max_length=CAPTION_MAX)]] = Field(default_factory=dict)
 
     @field_validator("title", "text")
     @classmethod
@@ -131,6 +137,16 @@ class GalleryBlock(BaseModel):
     @classmethod
     def _unique(cls, v):
         return list(dict.fromkeys(v))
+
+    @field_validator("captions")
+    @classmethod
+    def _captions(cls, v):
+        return {k: t for k, t in ((k, clean_line(t, CAPTION_MAX)) for k, t in v.items()) if t}
+
+    @model_validator(mode="after")
+    def _only_for_photos_here(self):
+        self.captions = {k: t for k, t in self.captions.items() if k in set(self.photo_ids)}
+        return self
 
 
 class Testimonial(BaseModel):
@@ -234,6 +250,8 @@ class PortfolioContent(BaseModel):
     social: list[str] = Field(default_factory=list, max_length=len(SOCIAL_KEYS))
     enquiry_title: Short = ""
     enquiry_intro: Para = ""
+    # 22.7: stamp the studio's name on the photos shown on the page (never on the originals, which are not shown)
+    watermark: bool = False
     seo: Seo = Field(default_factory=Seo)
 
     @field_validator("headline", "tagline", "photographer_name", "enquiry_title", "enquiry_intro")
@@ -302,9 +320,19 @@ def dump(content: PortfolioContent) -> dict:
     return content.model_dump(mode="json")
 
 
-def publish_problem(content: PortfolioContent) -> str | None:
+def watermark_spec(studio_name: str) -> watermark.Spec:
+    """The stamp for a page that asked for one: the studio's name, small, in a corner."""
+    return watermark.Spec(text=watermark.validate_text(f"© {studio_name}"), text_position="bottom_right", text_opacity=70)
+
+
+def publish_problem(content: PortfolioContent, studio_name: str = "") -> str | None:
     if not content.headline:
         return "Give the page a headline before publishing"
+    if content.watermark:
+        try:
+            watermark_spec(studio_name)
+        except ValueError as exc:  # a name the stamp cannot draw: refuse, never publish the photos unstamped
+            return f"The studio name cannot be stamped on photos: {exc} Change the name or switch the stamp off."
     return None
 
 
@@ -346,6 +374,7 @@ def public_content(db: Session, org_id: uuid.UUID, content: PortfolioContent) ->
         out.seo.image_asset_id = None
     for g in out.galleries:
         g.photo_ids = [i for i in g.photo_ids if i in ok]
+        g.captions = {k: t for k, t in g.captions.items() if k in set(g.photo_ids)}
     out.galleries = [g for g in out.galleries if g.photo_ids]
     return dump(out)
 
@@ -375,7 +404,7 @@ def get_or_create(db: Session, org: Organization) -> Portfolio:
     base = slugify(org.name)
     for attempt in range(6):
         slug = base if attempt == 0 else f"{base}-{secrets.token_hex(2)}"
-        if slug_problem(slug) is not None:
+        if slug_problem(slug) is not None or db.get(PortfolioOldSlug, slug) is not None:
             continue
         try:
             with db.begin_nested():
@@ -392,6 +421,43 @@ def get_or_create(db: Session, org: Organization) -> Portfolio:
 
 def by_slug(db: Session, slug: str) -> Portfolio | None:
     return db.scalar(select(Portfolio).where(Portfolio.slug == slug.lower()))
+
+
+# ---- addresses a page used to have (22.7, P21-11) ---------------------------------------------------------
+MAX_OLD_SLUGS = 5  # per studio: enough for a few corrections, not a way to hold on to many names
+
+
+def slug_taken(db: Session, slug: str, org_id: uuid.UUID) -> bool:
+    """Used by another studio now, or kept for another studio as its old address."""
+    row = by_slug(db, slug)
+    if row is not None and row.org_id != org_id:
+        return True
+    old = db.get(PortfolioOldSlug, slug)
+    return old is not None and old.org_id != org_id
+
+
+def retire_slug(db: Session, org_id: uuid.UUID, old: str, new: str) -> None:
+    """The address changed from `old` to `new`: keep `old` pointing at the page, and forget `new` if it was one."""
+    taken_back = db.get(PortfolioOldSlug, new)
+    if taken_back is not None and taken_back.org_id == org_id:
+        db.delete(taken_back)
+    if db.get(PortfolioOldSlug, old) is None:
+        db.add(PortfolioOldSlug(slug=old, org_id=org_id))
+    db.flush()
+    keep = db.scalars(
+        select(PortfolioOldSlug.slug).where(PortfolioOldSlug.org_id == org_id).order_by(PortfolioOldSlug.retired_at.desc(), PortfolioOldSlug.slug).offset(MAX_OLD_SLUGS)
+    ).all()
+    for slug in keep:
+        db.delete(db.get(PortfolioOldSlug, slug))
+
+
+def current_slug_of_old(db: Session, slug: str) -> str | None:
+    """Where an old address goes now, or None when it is not an old address (or the page has never been published)."""
+    old = db.get(PortfolioOldSlug, slug.lower())
+    if old is None:
+        return None
+    row = db.get(Portfolio, old.org_id)
+    return row.slug if row is not None and row.live and row.published else None
 
 
 def live_by_slug(db: Session, slug: str) -> tuple[Portfolio, Organization, dict, PortfolioContent] | None:

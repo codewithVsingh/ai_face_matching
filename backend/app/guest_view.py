@@ -107,8 +107,10 @@ def studio(db, org_id: uuid.UUID) -> StudioOut:
     return StudioOut(
         name=org.name,
         logo_url=logo,
-        website=org.website or None,
-        social_links={k: v for k, v in (org.social_links or {}).items() if v},
+        website=None if "website" in (org.guest_hidden or []) else (org.website or None),
+        social_links={
+            k: v for k, v in (org.social_links or {}).items() if v and f"social:{k}" not in (org.guest_hidden or [])
+        },
         brand_color=org.brand_color or None,
     )
 

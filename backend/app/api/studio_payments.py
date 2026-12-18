@@ -6,7 +6,7 @@ from __future__ import annotations
 import uuid
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import select
 
@@ -153,8 +153,11 @@ def refund_payment(
 
 
 # ---- the client's side ----------------------------------------------------------------------------
-def _payable(db, token: str) -> tuple[CrmDoc, gateway.Gateway]:
-    doc = crmdocs.doc_for_token(db, token)
+PassHeader = Annotated[str | None, Header(alias="X-Doc-Pass")]
+
+
+def _payable(db, token: str, pass_value: str | None = None) -> tuple[CrmDoc, gateway.Gateway]:
+    doc = crmdocs.doc_for_token(db, token, pass_value)
     if doc is None or workspace_closed(db, doc.org_id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "This page is not available")
     found = studio.can_pay(db, doc)
@@ -164,9 +167,9 @@ def _payable(db, token: str) -> tuple[CrmDoc, gateway.Gateway]:
 
 
 @public_router.post("/doc/{token}/pay")
-def pay(token: str, request: Request, response: Response, db: DbSession) -> dict:
+def pay(token: str, request: Request, response: Response, db: DbSession, x_doc_pass: PassHeader = None) -> dict:
     enforce(db, "doc.pay", client_ip(request))
-    doc, gw = _payable(db, token)
+    doc, gw = _payable(db, token, x_doc_pass)
     try:
         info = studio.create_order(db, gw, doc)
     except gateway.GatewayError as exc:
@@ -185,9 +188,9 @@ class ConfirmIn(BaseModel):
 
 
 @public_router.post("/doc/{token}/pay/confirm")
-def pay_confirm(token: str, body: ConfirmIn, request: Request, response: Response, db: DbSession) -> dict:
+def pay_confirm(token: str, body: ConfirmIn, request: Request, response: Response, db: DbSession, x_doc_pass: PassHeader = None) -> dict:
     enforce(db, "doc.pay", client_ip(request))
-    doc = crmdocs.doc_for_token(db, token)
+    doc = crmdocs.doc_for_token(db, token, x_doc_pass)
     gw = studio.build(db.get(StudioGateway, doc.org_id)) if doc else None
     if doc is None or gw is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "This page is not available")
@@ -208,10 +211,10 @@ class SimulateIn(BaseModel):
 
 
 @public_router.post("/doc/{token}/pay/simulate")
-def pay_simulate(token: str, body: SimulateIn, request: Request, db: DbSession) -> dict:
+def pay_simulate(token: str, body: SimulateIn, request: Request, db: DbSession, x_doc_pass: PassHeader = None) -> dict:
     """The simulated payment window's button (development only): a signed report down the real path."""
     enforce(db, "doc.pay", client_ip(request))
-    doc = crmdocs.doc_for_token(db, token)
+    doc = crmdocs.doc_for_token(db, token, x_doc_pass)
     row = db.get(StudioGateway, doc.org_id) if doc else None
     gw = studio.build(row)
     if doc is None or gw is None or gw.name != "fake":

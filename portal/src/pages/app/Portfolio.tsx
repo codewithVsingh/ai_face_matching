@@ -270,6 +270,7 @@ export default function Portfolio() {
                   <p className="text-sm" aria-live="polite">
                     <strong>{total}</strong> of {LIMITS.total} photos chosen.
                   </p>
+                  <CheckField label="Stamp my studio name on the photos shown on this page" checked={!!form.watermark} onChange={(e) => set('watermark', e.target.checked)} hint="A small “© name” in the corner of each photo visitors see. Your original files are never shown." />
                   {form.galleries.length === 0 && <p className="rounded-lg border border-dashed border-line-strong p-6 text-center text-sm text-muted">No galleries yet. Add one, then choose the photos you are proud of.</p>}
                   {form.galleries.map((g, gi) => (
                     <div key={g.id} className="space-y-3 rounded-lg border border-line p-3">
@@ -280,6 +281,17 @@ export default function Portfolio() {
                           <Chosen key={id} org={org} id={id} missing={missing.has(id)} label={`photo ${i + 1} of ${g.title || 'this gallery'}`} onRemove={() => patchGallery(g.id, { photo_ids: g.photo_ids.filter((x) => x !== id) })} onMoveLeft={i > 0 ? () => patchGallery(g.id, { photo_ids: move(g.photo_ids, i, -1) }) : undefined} onMoveRight={i < g.photo_ids.length - 1 ? () => patchGallery(g.id, { photo_ids: move(g.photo_ids, i, 1) }) : undefined} />
                         ))}
                       </ul>
+                      {g.photo_ids.length > 0 && (
+                        <details className="text-sm">
+                          <summary className="cursor-pointer font-medium">Captions ({Object.values(g.captions ?? {}).filter(Boolean).length} of {g.photo_ids.length})</summary>
+                          <p className="mt-1 text-muted">A line under each photo. It is also what screen readers read out, so describe what the photo shows. Optional.</p>
+                          <div className="mt-2 space-y-2">
+                            {g.photo_ids.map((id, i) => (
+                              <TextField key={id} label={`Caption for photo ${i + 1}`} maxLength={140} value={g.captions?.[id] ?? ''} onChange={(e) => patchGallery(g.id, { captions: { ...g.captions, [id]: e.target.value } })} />
+                            ))}
+                          </div>
+                        </details>
+                      )}
                       <div className="flex flex-wrap items-center gap-2">
                         <Button size="sm" variant="secondary" disabled={g.photo_ids.length >= LIMITS.perGallery || total >= LIMITS.total} onClick={() => setPick({ kind: 'gallery', id: g.id })}>
                           Choose photos…

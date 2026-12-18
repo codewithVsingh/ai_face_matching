@@ -36,6 +36,8 @@ export type Me = {
 export type Workspace = {
   id: string
   name: string
+  /** 22.7: studio details kept from guests: "website", "social:<name>" */
+  guest_hidden?: string[]
   role: Role
   role_label: string
   capabilities: string[]
@@ -258,6 +260,8 @@ export type EventTeamMember = {
   /** "workspace" = sees every event through their role; "assigned" = only through this assignment */
   access: 'workspace' | 'assigned'
   assigned: boolean
+  /** 22.7: a time-limited assignment ends then */
+  until?: string | null
   is_you: boolean
 }
 export type EventTeam = { members: EventTeamMember[]; candidates: EventTeamMember[]; can_manage: boolean }
@@ -754,6 +758,9 @@ export type ProofClient = {
   id: string
   proofing_id: string
   name: string
+  /** 22.7: this person shares another client's selection (a couple, a family) */
+  joint_with?: string | null
+  joint_with_name?: string | null
   email: string | null
   phone?: string | null
   reminded_at?: string | null
@@ -774,6 +781,24 @@ export type ProofClient = {
   reopened_at: string | null
   reopen_note: string | null
   client_note: string | null
+}
+/** 22.7: one submitted selection, as it was then. */
+export type ProofRound = {
+  round: number
+  submitted_at: string
+  selected_count: number
+  client_note: string | null
+  resolution: 'approved' | 'reopened' | null
+  resolved_at: string | null
+  photos: {
+    asset_id: string
+    filename: string
+    current_filename: string | null
+    available: boolean
+    renamed_since_submission: boolean
+    note: string | null
+    thumb_url: string | null
+  }[]
 }
 /** The secret appears here once and nowhere else. */
 export type ProofClientCreated = ProofClient & { token: string; path: string; url: string }
@@ -954,12 +979,38 @@ export type RsvpReply = {
   attending: RsvpAnswer
   guests: number
   note: string | null
+  /** 22.7: names of the plus-ones, and whether the reply came through a personal link */
+  companions?: string[]
+  from_guest_list?: boolean
   /** only for people who may manage the invitation */
   email: string | null
   email_state: RsvpEmailState
   created_at: string
   updated_at: string
 }
+
+/** 22.7: one person on the host's guest list */
+export type InvitationGuest = {
+  id: string
+  name: string
+  email: string | null
+  phone: string | null
+  plus_ones: number
+  status: 'not_invited' | 'invited' | 'yes' | 'maybe' | 'no'
+  reply_people: number | null
+  companions: string[]
+  invited_at: string | null
+  invited_via: string | null
+  last_sent_at: string | null
+  link: string | null
+}
+export type InvitationGuestsPage = {
+  total: number
+  items: InvitationGuest[]
+  counts: Record<string, number>
+  channels: { email: boolean; sms: boolean; whatsapp: boolean }
+}
+export type InvitationSentRow = { id: string; kind: string; channel: string; sent: number; skipped: number; at: string }
 export type RsvpRepliesPage = { total: number; items: RsvpReply[]; totals: RsvpTotals }
 export type RsvpClosedReason = 'disabled' | 'deadline_passed' | 'event_over' | 'full'
 export type PublicRsvpRules = {
@@ -968,7 +1019,11 @@ export type PublicRsvpRules = {
   deadline_at: string | null
   max_guests: number
   spots_left: number | null
+  /** 22.7: full or closed to new yeses, but a "No" is still welcome */
+  can_decline?: boolean
 }
+/** 22.7: set when the link is a personal one from the host's guest list */
+export type PublicGuest = { name: string; max_people: number; replied: boolean }
 /** what a guest with the link may read: `title` is always set, `content.photo_ids` only lists photos still on the page */
 export type PublicInvitationContent = Omit<InvitationContent, 'title'> & { title: string }
 export type PublicInvitation = {
@@ -978,9 +1033,10 @@ export type PublicInvitation = {
   version: number | null
   rsvp: PublicRsvpRules | null
   mail_available: boolean
+  guest?: PublicGuest | null
 }
-export type RsvpInput = { name: string; attending: RsvpAnswer; guests: number; note: string | null; email: string | null; email_consent: boolean }
-export type OwnReply = { name: string; attending: RsvpAnswer; guests: number; note: string | null; email_hint: string | null; email_state: RsvpEmailState }
+export type RsvpInput = { name: string; attending: RsvpAnswer; guests: number; note: string | null; email: string | null; email_consent: boolean; companions?: string[]; guest?: string | null }
+export type OwnReply = { name: string; attending: RsvpAnswer; guests: number; note: string | null; email_hint: string | null; email_state: RsvpEmailState; companions?: string[] }
 export type RsvpSaved = { edit_token: string; reply: OwnReply; email: 'none' | 'check_your_inbox' | 'not_available' }
 
 // ---- analytics and corporate solutions (Phase 18) ----

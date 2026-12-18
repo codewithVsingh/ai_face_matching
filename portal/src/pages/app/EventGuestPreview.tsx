@@ -9,6 +9,36 @@ import { useAlbums, useCollections, useGrants } from './queries'
 const live = (g: Grant) => !g.revoked_at && (!g.expires_at || new Date(g.expires_at) > new Date())
 const selectCls = 'select-control h-10 w-full rounded-lg border border-line-strong bg-surface pl-3 pr-9 text-sm'
 
+/** What a guest sees at each of this event's links that is not an ordinary open link. The preview cannot play these screens, so they are told here in words. */
+function LinkStates({ grants }: { grants: Grant[] }) {
+  const rows = grants
+    .map((g) => {
+      const name = g.label || (g.kind === 'password' ? 'Password link' : 'Invite link')
+      if (g.revoked_at) return { id: g.id, name, state: 'Switched off', says: 'The guest sees “This link isn’t working any more” and is told to ask you for a new link or QR code.' }
+      if (g.expires_at && new Date(g.expires_at) <= new Date()) return { id: g.id, name, state: 'Ended', says: 'The guest sees “This link isn’t working any more” and is told it may have expired.' }
+      if (g.kind === 'password') return { id: g.id, name, state: 'Asks for a password', says: 'The guest types the password you gave them before anything is shown. Too many wrong tries pause the link for a while.' }
+      if (g.require_otp) return { id: g.id, name, state: 'Asks for a one-time code', says: 'The guest receives a code by e-mail or text message and types it before anything is shown.' }
+      return null
+    })
+    .filter((x): x is { id: string; name: string; state: string; says: string } => x !== null)
+  if (rows.length === 0) return null
+  return (
+    <Card>
+      <h2 className="font-display text-lg font-semibold">What guests see at your other links</h2>
+      <ul className="mt-2 divide-y divide-line" role="list">
+        {rows.map((r) => (
+          <li key={r.id} className="py-2 text-sm">
+            <p>
+              <strong>{r.name}</strong> <span className="text-muted">· {r.state}</span>
+            </p>
+            <p className="text-muted">{r.says}</p>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  )
+}
+
 /** See the guest portal exactly as a link would show it, without using or revealing any link. */
 export default function EventGuestPreview() {
   const { event } = useOutletContext<{ event: EventItem }>()
@@ -130,8 +160,9 @@ export default function EventGuestPreview() {
         </div>
         {start.error && <Alert className="mt-3">{start.error.message}</Alert>}
       </Card>
+      <LinkStates grants={grants.data ?? []} />
       <p className="text-sm text-muted">
-        Opening a preview signs this browser out of any guest visit it had. Expired or revoked states can’t be previewed; test those with a real link in a private window.
+        Opening a preview signs this browser out of any guest visit it had. The preview is always a working gallery; what a guest sees when a link is switched off or has ended is written out above, and you can try a real link in a private window.
       </p>
     </div>
   )

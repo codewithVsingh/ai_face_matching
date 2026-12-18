@@ -85,6 +85,8 @@ DEFAULT_LIMITS: dict[str, tuple[int, int]] = {
     "overlay.preview": (120, 60),  # the live overlay preview, per user
     # Phase 19: the studio CRM. The enquiry form and a client's document page are public (the link
     # is the secret; these stop guessing, floods and mass sign-ups)
+    "crm.receipt": (60, 3600),  # attaching a receipt, per user
+    "crm.feed": (120, 3600),  # a calendar app reading the studio feed, per client IP
     "crm.export": (20, 3600),  # CSV / calendar downloads, per user
     "enquiry.view": (120, 60),  # opening the enquiry form, per client IP
     "enquiry.submit": (5, 3600),  # sending an enquiry, per client IP

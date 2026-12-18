@@ -4,7 +4,8 @@ import { api } from './http'
 /** Phase 21: the studio's public portfolio. Types mirror `backend/app/portfolio.py`. */
 
 export type PfService = { title: string; text: string; from_text: string }
-export type PfGallery = { id: string; title: string; text: string; photo_ids: string[] }
+/** `captions`: photo id -> the line under the photo (also read out by screen readers); 140 characters */
+export type PfGallery = { id: string; title: string; text: string; photo_ids: string[]; captions?: Record<string, string> }
 export type PfTestimonial = { quote: string; name: string; detail: string; permission: boolean }
 export type PfPerson = { name: string; role: string; bio: string }
 export type PfContact = { show_email: boolean; show_phone: boolean; show_website: boolean; location_text: string; map_url: string | null }
@@ -33,6 +34,8 @@ export type PortfolioContent = {
   social: SocialKey[]
   enquiry_title: string
   enquiry_intro: string
+  /** stamp the studio's name on the photos shown on the page */
+  watermark?: boolean
   seo: PfSeo
 }
 

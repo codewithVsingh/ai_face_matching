@@ -11,21 +11,28 @@ import csv
 import io
 import re
 import uuid
-from datetime import UTC, date, datetime
-from typing import Annotated
+from datetime import UTC, date, datetime, time
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, Header, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select
 
-from app import analytics, mailtokens
+from app import analytics, linkpass, mailer, mailtokens, report_mail
 from app.audit import audit
 from app.billing import entitlements
 from app.closed import workspace_closed
 from app.deps import CurrentUser, DbSession, load_event, load_membership
 from app.models import Event, EventReportLink, Organization
 from app.proofing_export import neutralise
-from app.ratelimit import client_ip, enforce
+from app.ratelimit import (
+    RateLimited,
+    client_ip,
+    enforce,
+    grant_password_limiter,
+    guest_entry_limiter,
+)
+from app.security import hash_password, verify_password
 
 router = APIRouter(prefix="/api", tags=["analytics"])
 public_router = APIRouter(prefix="/api/report", tags=["report-public"])
@@ -228,6 +235,78 @@ def stop_report_link(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> N
         db.commit()
 
 
+class ReportSettingsOut(BaseModel):
+    has_password: bool
+    expires_at: datetime | None
+    schedule: Literal["weekly", "monthly"] | None
+    recipients: list[uuid.UUID]
+    last_sent_at: datetime | None
+    mail_available: bool
+
+
+class ReportSettingsIn(BaseModel):
+    """Sent whole. `password` sets a new one (null keeps the current one); `remove_password` clears it."""
+
+    model_config = ConfigDict(extra="forbid")
+    password: str | None = Field(default=None, min_length=6, max_length=128)
+    remove_password: bool = False
+    expires_on: date | None = None
+    schedule: Literal["weekly", "monthly"] | None = None
+    recipients: list[uuid.UUID] = Field(default_factory=list, max_length=report_mail.MAX_RECIPIENTS)
+
+
+def _settings_out(link: EventReportLink) -> ReportSettingsOut:
+    return ReportSettingsOut(
+        has_password=link.password_hash is not None, expires_at=link.expires_at, schedule=link.schedule,
+        recipients=[uuid.UUID(str(x)) for x in (link.recipients or [])], last_sent_at=link.last_sent_at,
+        mail_available=mailer.configured(),
+    )
+
+
+def _link_row(db, event: Event, *, lock: bool = False) -> EventReportLink:
+    link = db.scalar(select(EventReportLink).where(EventReportLink.event_id == event.id).with_for_update() if lock else select(EventReportLink).where(EventReportLink.event_id == event.id))
+    if link is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Switch the report link on first")
+    return link
+
+
+@router.get("/events/{event_id}/report-link/settings", response_model=ReportSettingsOut)
+def get_report_settings(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> ReportSettingsOut:
+    event = load_event(db, user, event_id, need="analytics.manage")
+    return _settings_out(_link_row(db, event))
+
+
+@router.put("/events/{event_id}/report-link/settings", response_model=ReportSettingsOut)
+def put_report_settings(event_id: uuid.UUID, body: ReportSettingsIn, user: CurrentUser, db: DbSession) -> ReportSettingsOut:
+    """A password and end date for the report link, and an optional summary e-mailed to chosen team members.
+    Changing or removing the password ends every page opened with the old one."""
+    event = load_event(db, user, event_id, need="analytics.manage")
+    link = _link_row(db, event, lock=True)
+    if body.password is not None and body.remove_password:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Set a password or remove it, not both")
+    if body.password is not None:
+        link.password_hash = hash_password(body.password)
+    elif body.remove_password:
+        link.password_hash = None
+    if body.expires_on is not None and body.expires_on < datetime.now(UTC).date():
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "The end date cannot be in the past")
+    link.expires_at = datetime.combine(body.expires_on, time(23, 59, 59), tzinfo=UTC) if body.expires_on else None
+    chosen = report_mail.members_for(db, event.org_id, [str(x) for x in body.recipients])
+    if len(chosen) != len(set(body.recipients)):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Choose people who are members of this workspace")
+    if body.schedule and not chosen:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Choose who should get the summary")
+    changed_plan = (link.schedule, [str(x) for x in link.recipients or []]) != (body.schedule, [str(u.id) for u in chosen])
+    link.schedule = body.schedule
+    link.recipients = [str(u.id) for u in chosen] if body.schedule else []
+    if changed_plan:
+        link.last_sent_at = None  # a new plan starts with its first summary at the next sweep
+    _audit(db, event, user, "report_link.settings", protected=link.password_hash is not None, expires=link.expires_at is not None, schedule=link.schedule or "off", recipients=len(link.recipients))
+    out = _settings_out(link)
+    db.commit()
+    return out
+
+
 # ---- the public report -------------------------------------------------------------------------------------
 def _resolve(db, token: str) -> tuple[EventReportLink, Event] | None:
     """The report this link opens, or None for anything unknown, forged, replaced, switched off or
@@ -238,10 +317,37 @@ def _resolve(db, token: str) -> tuple[EventReportLink, Event] | None:
         return None
     if mailtokens.verify("report", token, str(link.link_version)) != link.event_id:
         return None
+    if link.expires_at is not None and datetime.now(UTC) >= link.expires_at:
+        return None
     event = db.scalar(select(Event).where(Event.id == link.event_id, Event.state == "active"))
     if event is None or workspace_closed(db, event.org_id):
         return None
     return link, event
+
+
+class ReportUnlockIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    password: str = Field(min_length=1, max_length=128)
+
+
+@public_router.post("/{token}/unlock")
+def unlock_report(token: str, body: ReportUnlockIn, request: Request, db: DbSession) -> dict:
+    ip_key = f"ip:{client_ip(request)}"
+    if guest_entry_limiter.blocked(db, ip_key):
+        raise RateLimited(guest_entry_limiter.retry_after(), "Too many attempts. Try again later.")
+    enforce(db, "report.view", ip_key)
+    found = _resolve(db, token)
+    if found is None:
+        guest_entry_limiter.record_failure(db, ip_key)
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "This report is not available")
+    link, _event = found
+    link_key = f"report:{link.event_id}"
+    grant_password_limiter.raise_if_blocked(db, link_key)
+    if link.password_hash is not None and not verify_password(body.password, link.password_hash):
+        grant_password_limiter.record_failure(db, link_key)
+        guest_entry_limiter.record_failure(db, ip_key)
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "That password is not right")
+    return {"pass": linkpass.make("report", link.event_id, link.link_version, link.password_hash)}
 
 
 @public_router.get("/{token}", response_model=analytics.Report)
@@ -254,12 +360,15 @@ def public_report(
     last: ToQ = None,
     tz: str | None = None,
     grain: str | None = None,
+    x_report_pass: Annotated[str | None, Header(alias="X-Report-Pass")] = None,
 ) -> analytics.Report:
     enforce(db, "report.view", f"ip:{client_ip(request)}")
     found = _resolve(db, token)
     if found is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "This report is not available")
-    _link, event = found
+    link, event = found
+    if not linkpass.ok("report", link.event_id, link.link_version, link.password_hash, x_report_pass):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, {"code": "password_required", "message": "This report has a password."})
     response.headers["Cache-Control"] = "no-store"
     response.headers["X-Robots-Tag"] = "noindex, nofollow"
     data = analytics.build(db, event, _window(db, event, first, last, tz, grain))

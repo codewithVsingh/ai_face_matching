@@ -14,6 +14,9 @@ importers:
       '@fontsource-variable/inter':
         specifier: ^5.3.2
         version: 5.3.2
+      '@fontsource-variable/noto-sans-devanagari':
+        specifier: ^5.3.2
+        version: 5.3.2
       '@fontsource-variable/oswald':
         specifier: ^5.3.1
         version: 5.3.1
@@ -125,6 +128,9 @@ packages:
 
   '@fontsource-variable/inter@5.3.2':
     resolution: {integrity: sha512-uCZvVMkXSHx/ZIfx4ahVFFH1iyI+Lm2utPI5X12NXXfoAjWBm50tC6N9clm5vBrAl0Fm0sa5Vrnr1qYGcEs67A==}
+
+  '@fontsource-variable/noto-sans-devanagari@5.3.2':
+    resolution: {integrity: sha512-ofAB91kO8Nxt/FbV7GPXBN/KLSC9Gi49/b13jbLMmhYeSxxK+LyAVfiYigFtm0WE0VwAuAv5UMYK5dYxvhjWCQ==}
 
   '@fontsource-variable/oswald@5.3.1':
     resolution: {integrity: sha512-UDeUPQDpMDP9V1PKDAcbP7YOtdy/9Uu3Zardqx9ZOXsqEnlM2zPO0eMyN9M/OTJEGb8M4vkNGyWA63SigYvHhA==}
@@ -1306,6 +1312,8 @@ snapshots:
   '@fontsource-variable/cormorant-garamond@5.3.1': {}
 
   '@fontsource-variable/inter@5.3.2': {}
+
+  '@fontsource-variable/noto-sans-devanagari@5.3.2': {}
 
   '@fontsource-variable/oswald@5.3.1': {}
 

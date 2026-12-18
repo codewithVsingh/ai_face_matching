@@ -78,7 +78,7 @@ export function AddressCard({ org, state, canManage, onState }: Props) {
           Off by default. While it is off the page asks search engines not to list it and it stays out of the sitemap, but anyone with the address can still open it. Turn it on only when you are happy for the page to be found.
         </p>
         <p className="mt-2 text-xs text-muted">
-          Search engines and link previews (WhatsApp, Facebook) read the page’s title, description and “listed or not” choice from the server’s own HTML, which today still tells every page of the app not to be listed. Until EventLens is set up on its own web address (a later phase), expect search engines and link previews to ignore these settings. They are saved and will start to work then.
+          Search engines and link previews (WhatsApp, Facebook) read the page’s title, description, share picture and “listed or not” choice from HTML the server writes for each page, so they work without running the app. That needs EventLens to be served from its own web address; on a test copy of EventLens they are saved but not read by anyone. If you change the address, the old one keeps sending visitors to the new one.
         </p>
       </div>
 

@@ -28,6 +28,7 @@ from app import notifications, removals
 from app.audit import audit
 from app.guest_deps import visible_filter
 from app.models import (
+    AccessGrant,
     Event,
     MediaAsset,
     ProofClient,
@@ -38,6 +39,7 @@ from app.models import (
 
 MAX_PROOFINGS_PER_EVENT = 20
 MAX_CLIENTS_PER_PROOFING = 20
+MAX_SHARING_PER_SELECTION = 3  # a couple or a small family, not a crowd
 MAX_MARKS_PER_CLIENT = 5000  # photos one client may mark in any way
 MAX_INSTRUCTIONS = 1000
 MAX_CLIENT_NOTE = 1000
@@ -143,6 +145,38 @@ def title_using(
     q = select(Proofing.title)
     q = q.where(Proofing.album_id == album_id) if album_id else q.where(Proofing.collection_id == collection_id)
     return db.scalar(q.limit(1))
+
+
+def primary_of(db: Session, c: ProofClient) -> ProofClient:
+    """Whose selection this client uses: their own, or the person they share it with."""
+    if not c.joint_with:
+        return c
+    return db.get(ProofClient, c.joint_with) or c
+
+
+def client_for_grant(db: Session, grant: AccessGrant) -> tuple[Proofing, ProofClient] | None:
+    """The proofing and the selection a guest link opens. A studio preview of one client's page opens
+    the same selection (it can only look). A second person on a shared selection gets the first
+    person's."""
+    cid = grant.preview_client_id if grant.preview else None
+    row = db.execute(
+        select(Proofing, ProofClient)
+        .join(ProofClient, ProofClient.proofing_id == Proofing.id)
+        .where(ProofClient.id == cid if cid else ProofClient.grant_id == grant.id)
+    ).first()
+    if row is None:
+        return None
+    return row[0], primary_of(db, row[1])
+
+
+def sync_partners(db: Session, c: ProofClient) -> None:
+    """Keep the second people on a shared selection in step with it (so a reminder or a deadline
+    notice never asks someone to do what their partner already did). Does not commit."""
+    for q in db.scalars(select(ProofClient).where(ProofClient.joint_with == c.id)):
+        q.state, q.round, q.submitted_at, q.approved_at = c.state, c.round, c.submitted_at, c.approved_at
+        q.reopened_at, q.reopen_note, q.client_note, q.last_activity_at = (
+            c.reopened_at, c.reopen_note, c.client_note, c.last_activity_at,
+        )
 
 
 def lock_client(db: Session, client_id: uuid.UUID) -> ProofClient:
@@ -282,6 +316,7 @@ def submit(
         selected=n,
         round=c.round,
     )
+    sync_partners(db, c)
     # the title and body are copied into e-mail: no client name, no photo, only where to look
     notifications.notify(
         db,
@@ -314,6 +349,7 @@ def approve(db: Session, client: ProofClient, user_id: uuid.UUID, now=None) -> N
     sub = latest_submission(db, c.id)
     if sub is not None:
         sub.resolution, sub.resolved_at, sub.resolved_by = "approved", now, user_id
+    sync_partners(db, c)
 
 
 def reopen(db: Session, client: ProofClient, user_id: uuid.UUID, note: str | None, now=None) -> None:
@@ -327,3 +363,4 @@ def reopen(db: Session, client: ProofClient, user_id: uuid.UUID, note: str | Non
         sub.resolution, sub.resolved_at, sub.resolved_by = "reopened", now, user_id
     c.state, c.round, c.reopened_at, c.reopen_note = "open", c.round + 1, now, note
     c.approved_at = None
+    sync_partners(db, c)

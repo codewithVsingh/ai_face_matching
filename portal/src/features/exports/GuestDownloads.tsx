@@ -11,7 +11,7 @@ import { ExportList } from './ExportList'
  * Only shown when the link allows downloads. The same bar sits above All photos, Favourites and
  * My photos; `scope` says which of those this one packs.
  */
-export function GuestDownloads({ scope, albumId, count, label, list: showList = true }: { scope: GuestExportScope; albumId?: string; count: number; label: string; list?: boolean }) {
+export function GuestDownloads({ scope, albumId, collectionId, count, label, list: showList = true }: { scope: GuestExportScope; albumId?: string; collectionId?: string; count: number; label: string; list?: boolean }) {
   const session = useGuestSession().data
   const qc = useQueryClient()
   const toast = useToast()
@@ -22,7 +22,7 @@ export function GuestDownloads({ scope, albumId, count, label, list: showList = 
     refetchInterval: (q) => (q.state.data?.some(isBusy) ? 2500 : false),
   })
   const create = useMutation({
-    mutationFn: () => guestExports.create(scope, albumId),
+    mutationFn: () => guestExports.create(scope, albumId, undefined, collectionId),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['guest', 'exports'] })
       if (!showList) toast.show('Your ZIP is being prepared. You’ll find it under Downloads.', 'success')

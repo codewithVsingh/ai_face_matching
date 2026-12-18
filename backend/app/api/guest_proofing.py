@@ -121,14 +121,16 @@ def _no_preview(ctx: GuestContext) -> None:
 
 
 def _mine(db, ctx: GuestContext) -> tuple[Proofing, ProofClient]:
-    row = db.execute(
-        select(Proofing, ProofClient)
-        .join(ProofClient, ProofClient.proofing_id == Proofing.id)
-        .where(ProofClient.grant_id == ctx.grant.id)
-    ).first()
+    row = rules.client_for_grant(db, ctx.grant)
     if row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "This link is not for a proofing")
-    return row[0], row[1]
+    return row
+
+
+def _names(db, c: ProofClient) -> str:
+    """"Asha", or "Asha & Ravi" when a second person shares the selection."""
+    more = db.scalars(select(ProofClient.name).where(ProofClient.joint_with == c.id).order_by(ProofClient.created_at))
+    return " & ".join([c.name, *more])
 
 
 def _progress(db, p: Proofing, c: ProofClient) -> ProgressOut:
@@ -175,7 +177,7 @@ def my_proofing(ctx: Guest, db: DbSession) -> StateOut:
         id=p.id,
         title=p.title,
         instructions=p.instructions,
-        client_name=c.name,
+        client_name=_names(db, c),
         state=c.state,
         round=c.round,
         min_select=p.min_select,

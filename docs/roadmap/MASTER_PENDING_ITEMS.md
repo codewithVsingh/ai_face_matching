@@ -37,14 +37,14 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | ID | Item | Sev | Phase |
 |---|---|---|---|
 | P9-2 | **Groq un-parked 2026-12-15 on the owner's approval** (key line active in `.env.local`; one small synthetic request succeeded). The Free-plan status itself is the owner's statement; budgets stay at the Free-plan limits (8/min, 80/day, 6,000 tokens/min, 150,000 tokens/day, 10/day per workspace, 2/min per user). Two unplanned generic requests were made in Phase 09 and two small test requests on 2026-12-15 | Low | owner |
-| P9-4 | No bulk assignment, per-event custom roles, time-limited assignment (assignment notices now also have an optional e-mail copy, Phase 14) | Low | - |
+| P9-4 | **Closed in 22.7**: bulk assignment (many people to many events) and an end date on an assignment are built; per-event custom roles are still not built. (Was: No bulk assignment, per-event custom roles, time-limited assignment (assignment notices now also have an optional e-mail copy, Phase 14)) | closed | - |
 | P8-5 | **Partly done in Phase 14**: notifications have an optional e-mail copy per category (in-app + e-mail only). No WhatsApp, SMS, digest or push (decided: not built) | Low | - |
 | P8-6 | **Closed in Phase 22** (billing engine with a simulated gateway only; see P22-1 to P22-15 for what is left: no live payment, ladder not gated, add-ons limited) | closed | - |
 | P8-7 | **Closed in Phase 19**: Galleries (Phase 15) and the Studio CRM (Phase 19) are real modules; no disabled "Soon" item remains in the sidebar | closed | - |
-| P8-8 | Workspace rename history is not kept (deletion and ownership transfer were built in 22.2; create is limited to 10 owned workspaces) | Low | 22.7 |
+| P8-8 | **Closed in 22.7**: the workspace's earlier names are kept and shown on the Brand page (list of old names, newest first). (Was: Workspace rename history is not kept (deletion and ownership transfer were built in 22.2; create is limited to 10 owned workspaces)) | closed | - |
 | P8-10 | Studio logo is stored in the database (<= 512 px). Fine for a profile image; move to object storage if logos are reused in galleries or invitations | Low | 11 |
 | P8-11 | Notifications poll every 60 s (Phase 14: paused while the tab is hidden, refreshed on focus); no push/websocket; sessions list has no location/IP (on purpose) | Low | - |
-| P8-12 | Portal bundle is one 563 kB chunk (no code splitting); lint shows only "fast refresh" style warnings | Low | 23 |
+| P8-12 | **Closed in 22.7**: pages load on demand (lazy routes), so the first screen no longer carries the whole app. (Was: Portal bundle is one 563 kB chunk (no code splitting); lint shows only "fast refresh" style warnings) | closed | - |
 | P8-13 | Session check for staff skips (with a warning) when the register is unreadable, so staff keep working during a register outage (guests stay gated) | Low | 23 |
 | P7-2 | Cloud security properties. **Partly checked on B2 (2026-12-17)**: anonymous read and listing denied, signed links expire, versioning on, CORS set for `http://localhost:5173` only. **Not verified:** least-privilege key, bucket policy, server-side encryption, production CORS origin | High | 23 |
 | P7-3 | Presigned staff links cannot be revoked before their 120 s TTL | Low | 23 |
@@ -67,10 +67,10 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 
 | ID | Item | Sev | Phase |
 |---|---|---|---|
-| P10-2 | Masonry layout is not virtualised (grid and list are); fine for a few thousand thumbnails, measure before 10,000+. The guest grid/masonry (Phase 11) is not virtualised either: it relies on `content-visibility` and 60-photo pages | Low | 23 |
-| P10-3 | Album/folder name uniqueness is enforced by the application (under an advisory lock), not by a database unique index | Low | 23 |
+| P10-2 | Masonry layout is not virtualised (grid and list are); fine for a few thousand thumbnails, measure before 10,000+. The guest grid/masonry (Phase 11) is not virtualised either: it relies on `content-visibility` and 60-photo pages **22.7:** left as it was on purpose; it is measured in the Phase 23 load test and only changed if that shows a problem. | Low | 23 |
+| P10-3 | **Closed in 22.7**: a database unique index on album and folder names (generated lower-case key columns); the migration renames existing duplicates. (Was: Album/folder name uniqueness is enforced by the application (under an advisory lock), not by a database unique index) | closed | - |
 | P10-4 | The trash list and "Trash" count are for the workspace roles that may trash (owner, admin, photographer); collaborators and organisers get 403 and no count | Low | - |
-| P10-5 | Worker "alive" means a heartbeat within 45 s; there is one heartbeat table, not per-worker health or alerts | Low | 23 |
+| P10-5 | **Closed in 22.7**: the worker heartbeat is watched; the platform admin is alerted when it stops and again when it is back (`ops_health.py`). (Was: Worker "alive" means a heartbeat within 45 s; there is one heartbeat table, not per-worker health or alerts) | closed | - |
 | P10-6 | Bulk actions are capped at 2,000 photos per request (the portal says "Narrow the filters"); purge needs the exact count typed back | Low | 23 |
 | P10-7 | Tags are free text (<= 30 characters, 20 per photo). **Phase 15 reduced this:** a tag collection shows the tagged photos to guests, but the tag text itself is never shown to guests. Suggestions are still local templates, no AI | Low | - |
 | P10-8 | Classic (local-disk) uploads keep the folder hierarchy via the new `relative_path` field; older portal builds that omit it upload flat | Low | - |
@@ -79,8 +79,8 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 
 | ID | Item | Sev | Phase |
 |---|---|---|---|
-| P11-2 | Preview cannot show expired, revoked or password-entry states (it imitates a live link); test those with a real link in a private window | Low | 13 |
-| P11-3 | Studio social links and website are all shown on the event page; there is no per-field "show to guests" setting; contact e-mail/phone are never shown | Low | later |
+| P11-2 | Preview cannot show expired, revoked or password-entry states (it imitates a live link); test those with a real link in a private window **22.7 (partly):** the Guest preview page now lists, in words, what a guest sees at each of the event's switched-off, ended, password and one-time-code links. The preview itself still always shows a working gallery. | Low | 13 |
+| P11-3 | **Closed in 22.7**: each studio detail (website, each social link, e-mail, phone) has a 'show to guests' choice on the Brand page. (Was: Studio social links and website are all shown on the event page; there is no per-field "show to guests" setting; contact e-mail/phone are never shown) | closed | - |
 | P11-4 | PWA: icons, name and colours are placeholders; install tested only in desktop Chromium; the worker scope is `/` (it caches only hashed `/assets/` and `/icons/` files, never `/api` or pages) | Low | D6 / 24 |
 | P11-5 | Real-phone test of the guest portal, selfie camera and install is not done (D6) | Med | owner |
 | P11-6 | Highlights are limited to 60, managed by workspace writers only (not collaborators or organisers) | Low | - |
@@ -132,11 +132,11 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | ID | Item | Sev | Phase |
 |---|---|---|---|
 | P15-1 | **Watermark position and opacity are not built.** The existing text watermark stays an event setting that applies to guest images immediately; it is not part of the draft/publish design. **CLOSED in Phase 18**: position and strength of the text, and a sponsor or workspace logo, are on the Sponsors & branding tab with a live preview | Low | done |
-| P15-2 | The bundled fonts cover Latin, Latin Extended, Cyrillic and Vietnamese (Greek too for Source Serif) only; Devanagari and other scripts use the phone's own font. Licence check is yours (D12) | Low | owner (D12) |
-| P15-3 | The unsaved-changes guard in the design editor is the browser's leave-page warning only; there is no in-app blocker when you click another tab of the portal | Low | - |
+| P15-2 | **Closed in 22.7**: Devanagari (Hindi, Marathi) works in galleries, the portal, watermarks and PDFs (Noto Sans Devanagari, OFL; shaped with HarfBuzz); other Indic scripts are still not covered. (Was: The bundled fonts cover Latin, Latin Extended, Cyrillic and Vietnamese (Greek too for Source Serif) only; Devanagari and other scripts use the phone's own font. Licence check is yours (D12)) | closed | - |
+| P15-3 | **Closed in 22.7**: the design editor warns before you leave with unsaved changes, inside the app as well as on closing the tab. (Was: The unsaved-changes guard in the design editor is the browser's leave-page warning only; there is no in-app blocker when you click another tab of the portal) | closed | - |
 | P15-4 | A **standalone gallery is an event record** (`kind = gallery`) with the same storage, links and guest portal. It has no separate delivery model, no face search (turning it on answers 409) and no AI Delivery tab. **Proofing works for galleries since Phase 16** | Low | - |
-| P15-5 | No collection **cover picker** in the portal (the first visible photo is used). The API already accepts `cover_asset_id` | Low | - |
-| P15-6 | No ZIP of a whole *public collection* from an event-wide link (a collection-scoped link can use "download all") | Low | - |
+| P15-5 | **Closed in 22.7**: a collection cover picker in the design editor. (Was: No collection **cover picker** in the portal (the first visible photo is used). The API already accepts `cover_asset_id`) | closed | - |
+| P15-6 | **Closed in 22.7**: 'Download this collection as ZIP' on a public collection, from an event-wide link. (Was: No ZIP of a whole *public collection* from an event-wide link (a collection-scoped link can use "download all")) | closed | - |
 | P15-7 | **No social link previews** (links are private, so there is no public preview page), and hiding the Share button is not protection: anyone who can see a photo can still copy it or its link. The editor says so | Low | - |
 | P15-8 | The editor preview draws the shared components in a scaled frame; it is not the real guest page (that page cannot be framed: `frame-ancestors 'none'`). Use *Open draft as a guest* for the real thing | Low | - |
 | P15-9 | The themes were checked in a desktop browser at 390 / 820 / 1280 px, not on a real phone or on paper (D6) | Med | owner (D6) |
@@ -147,12 +147,12 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 |---|---|---|---|
 | P16-1 | **Built in 22.3**: invitation and reminder by e-mail, SMS or WhatsApp from the client row, and an optional automatic reminder two days before the deadline. Nothing has reached a real inbox or phone yet | Med | keys step |
 | P16-2 | **Lightroom list not verified in Lightroom (D13).** The one-line list and its how-to follow Adobe Community descriptions. Very long lists (over 300 names) are flagged because Lightroom can stall; Lightroom matches partially, so the extension setting and the studio's own file names matter | Med | owner (D13) |
-| P16-3 | Selections are **separate per client**. There is no shared single selection for a couple or a family (the studio's review shows all clients together and "chosen by everyone") | Low | - |
-| P16-4 | No "Preview as this client" (the studio sees a client's marks on the Review page, and the gallery itself in Guest preview). A photographer's guest preview cannot change a selection (403) | Low | - |
+| P16-3 | **Closed in 22.7**: two people can share one selection (a couple or family): the second sees and changes the same marks; at most 3 people per selection. (Was: Selections are **separate per client**. There is no shared single selection for a couple or a family (the studio's review shows all clients together and "chosen by everyone")) | closed | - |
+| P16-4 | **Closed in 22.7**: 'Preview as this client': a read-only view of that client's page from the proofing screen. (Was: No "Preview as this client" (the studio sees a client's marks on the Review page, and the gallery itself in Guest preview). A photographer's guest preview cannot change a selection (403)) | closed | - |
 | P16-5 | No album page-spread / layout design, no print sales or payments, no automatic Lightroom collection or catalogue write-back | Low | - |
 | P16-6 | **Closed in 22.3**: the workspace's managers are told when a deadline passes with clients unfinished | - | done |
-| P16-7 | The proofing grid is a fixed grid (not the gallery's masonry / editorial layout), and the filters other than All load every photo in the browser (fine for hundreds of photos, not tuned for thousands) | Low | - |
-| P16-8 | Each submitted round is stored as a frozen list (used for the "file name changed since submission" and "no longer available" flags), but there is no page that lists earlier rounds | Low | - |
+| P16-7 | The proofing grid is a fixed grid (not the gallery's masonry / editorial layout), and the filters other than All load every photo in the browser (fine for hundreds of photos, not tuned for thousands) **22.7:** not changed (no evidence yet that it is needed); measured in Phase 23. | Low | - |
+| P16-8 | **Closed in 22.7**: 'Earlier rounds' lists each submitted round for a client. (Was: Each submitted round is stored as a frozen list (used for the "file name changed since submission" and "no longer available" flags), but there is no page that lists earlier rounds) | closed | - |
 | P16-9 | Checked in a desktop Chromium at 1280 px and a touch-emulated 390 px phone, not on a real phone and not with a screen reader (D6) | Med | owner (D6) |
 
 ## B10. New in Phase 18 (known limits)
@@ -167,7 +167,7 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | P18-6 | **Lead capture** sends nothing to a sponsor or any CRM: the host exports a CSV. Wording and the 90-day keep are drafts (**D15**); without mail set up a lead is stored "not verified"; at most 5,000 per event | Med | with D15 / D3 |
 | P18-7 | **Overlay**: only web-size guest photos and guest ZIPs are stamped, never originals; a stamp is deterrence, not protection (it can be cropped); one overlay per event | Low | - |
 | P18-8 | **Pause**: one reversible switch for the whole event (no schedule, no per-link pause, no automatic slow-down); a page already open may show an ordinary error until its next check | Low | - |
-| P18-9 | **Report link**: one per event, no password or expiry; anyone holding it sees the engagement totals; no scheduled or e-mailed reports; no server-made PDF (use the browser's Print > Save as PDF) | Low | - |
+| P18-9 | **Closed in 22.7**: the report link can have a password and an end date, and a summary can be e-mailed weekly or monthly to chosen team members; a server-made PDF of the report is still not built (use Print > Save as PDF). (Was: **Report link**: one per event, no password or expiry; anyone holding it sees the engagement totals; no scheduled or e-mailed reports; no server-made PDF (use the browser's Print > Save as PDF)) | closed | - |
 | P18-10 | **Closed in Phase 19** as a **client account view** on a company or person contact (jobs, events, documents, billed / paid / owed). Per-client branding and client-restricted staff access were not built (P19-8) | closed | - |
 | P18-11 | **Multiple photographers**: uploads are attributed and totalled per team member; no per-photographer permission, shift or payout view | Low | - |
 | P18-12 | **Closed in Phase 19** for the business side: the Studio CRM dashboard and Reports pages (sales, money, operations; tables and CSV). The event-engagement numbers across events remain the API and the home-page line | closed | - |
@@ -180,15 +180,15 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | ID | Item | Sev | Phase |
 |---|---|---|---|
 | P17-1 | **No invitation e-mail reaches a real guest until D10.** The confirmation, the automatic reminder and the manual reminder use the Phase 14 outbox and were verified only against a local Mailpit (never a real provider or address). WhatsApp is copy-text / click-to-chat; no WhatsApp Business API and no SMS | High for commercial | owner (D10) |
-| P17-2 | **One shared link: anyone holding it can reply, more than once, under any name.** There is no personal link per guest, no guest list or import, no plus-one names, meal choices or seating. The password, the deadline, the capacity and the rate limits are the guards; the host deletes duplicates | Med | - |
+| P17-2 | **Closed in 22.7**: a guest list with a personal link per guest, CSV import, plus-one names, and reminder messages by e-mail, SMS or WhatsApp; the shared link still exists for open invitations. (Was: **One shared link: anyone holding it can reply, more than once, under any name.** There is no personal link per guest, no guest list or import, no plus-one names, meal choices or seating. The password, the deadline, the capacity and the rate limits are the guards; the host deletes duplicates) | closed | - |
 | P17-3 | **After Replace link** the "change your reply" links in earlier e-mails stop working, and a guest who opens the new link on the same device sees an empty form (their remembered reply belongs to the old link), so they may reply twice | Low | - |
-| P17-4 | **When the event is full the guest page hides the reply form**, although the server still accepts a "No": a guest cannot tell the hosts they cannot come once the places are gone | Low | - |
+| P17-4 | **Closed in 22.7**: when the invitation is full the guest page offers 'No' (and only 'No') instead of hiding the form. (Was: **When the event is full the guest page hides the reply form**, although the server still accepts a "No": a guest cannot tell the hosts they cannot come once the places are gone) | closed | - |
 | P17-5 | The invitation and the gallery stay separate **by your decision**: no "see the photos" button from the invitation after the event and no shared access | Low | by decision |
 | P17-6 | Photos on the invitation: a cover and up to 6 chosen photos, web size, **not watermarked**, no face search; anyone with the link (and password) can save them | Low | - |
 | P17-7 | Maps: a link only (Google, Apple and OpenStreetMap hosts); no embedded map and no address lookup | Low | - |
 | P17-8 | Replies stay until the host deletes them or the event is deleted; only e-mail addresses are removed by themselves (14 days after the event, 48 hours if unconfirmed). A retention rule for replies belongs with D3 / R1 | Med | with D3 |
 | P17-9 | Times are the clock at the venue in one IANA zone and the calendar file is written in UTC; no recurring or multi-day series, no per-guest time zone; the page is English only | Low | - |
-| P17-10 | The manual reminder can be sent once per 12 hours and the automatic one once per reply; there is no page that lists reminders already sent (only the Activity entry and the notification) | Low | - |
+| P17-10 | **Closed in 22.7**: every reminder, automatic or manual, is listed in a log on the Replies page. (Was: The manual reminder can be sent once per 12 hours and the automatic one once per reply; there is no page that lists reminders already sent (only the Activity entry and the notification)) | closed | - |
 | P17-11 | Checked in a desktop Chromium at 390 and 1280 px and a touch-emulated phone, **not on a real phone, not with a screen reader, and the calendar file was not imported into a real calendar app** (D6) | Med | owner (D6) |
 | P17-12 | The confirmation dialog on "Send a reminder now" was added after the browser walkthrough and was checked by tests, `tsc` and a build only, not in the browser | Low | next walkthrough |
 
@@ -211,12 +211,12 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | P19-4 | **Closed in 22.4**: a studio connects its own Razorpay and clients pay invoices online, with refunds; not yet run against real keys (P224-1) | closed | - |
 | P19-5 | One currency per workspace, locked once a document or expense exists; no conversion, no recurring or multi-currency invoices | Low | - |
 | P19-6 | After **Erase details**, issued documents and payments keep the client's name as issued (and any name typed into a title); **event names are not rewritten**; the erase cannot be undone | Med | D16 |
-| P19-7 | A document or enquiry link has no password or expiry: anyone holding it can open it. Replace link switches the old one off. Links are derived from the server key (as share links, X-3) | Med | - |
-| P19-8 | **Agency**: client account view only; no per-client branding and no client-restricted staff access | Low | - |
-| P19-9 | No server-made PDF (browser Print > Save as PDF) and no accounting export (Tally, QuickBooks) | Low | - |
-| P19-10 | Expenses have no receipt upload; freelancer fees are recorded on a job but there is no payroll or payout flow, and freelancers have no login | Low | - |
-| P19-11 | Calendar: one month view and a day list; the `.ics` file is a one-way download built on request (no Google or Outlook sync); invoice due dates are on the in-app calendar only | Low | - |
-| P19-12 | Lead board changes stage with a select (accessible), not drag-and-drop; **follow-ups attached to a lead are not shown on the client account timeline** (only notes on the contact) | Low | - |
+| P19-7 | **Closed in 22.7**: a document link can have a password and an end date (a new password ends every open page); the enquiry link stays open on purpose, it is the studio's public form. (Was: A document or enquiry link has no password or expiry: anyone holding it can open it. Replace link switches the old one off. Links are derived from the server key (as share links, X-3)) | closed | - |
+| P19-8 | **Agency**: client account view only; no per-client branding and no client-restricted staff access **22.7:** looked at and not built: it needs a new permission model (staff limited to some clients), which is a design decision for the owner. | Low | - |
+| P19-9 | **Closed in 22.7**: a server-made PDF of a quotation, contract or invoice (for the studio and the client) and CSV exports of invoices, payments and expenses for an accountant (Tally, Zoho Books and QuickBooks can import CSV). (Was: No server-made PDF (browser Print > Save as PDF) and no accounting export (Tally, QuickBooks)) | closed | - |
+| P19-10 | **Closed in 22.7**: a receipt (JPEG, PNG, WebP or PDF, 3 MB) can be attached to an expense; payroll or payout for freelancers is still not built. (Was: Expenses have no receipt upload; freelancer fees are recorded on a job but there is no payroll or payout flow, and freelancers have no login) | closed | - |
+| P19-11 | **Closed in 22.7**: a calendar subscription address (Google, Apple, Outlook) with an optional invoice-due-date layer and a 'make a new address' button; it is read-only, there is no two-way sync. (Was: Calendar: one month view and a day list; the `.ics` file is a one-way download built on request (no Google or Outlook sync); invoice due dates are on the in-app calendar only) | closed | - |
+| P19-12 | **Closed in 22.7**: cards on the lead board can be dragged to another column (the menu stays for keyboard use), and follow-ups made on an enquiry appear on the client's timeline after converting (a test pins it). (Was: Lead board changes stage with a select (accessible), not drag-and-drop; **follow-ups attached to a lead are not shown on the client account timeline** (only notes on the contact)) | closed | - |
 | P19-13 | Enquiry form: one per studio, spam protection is rate limits and a hidden field only (no CAPTCHA); the notice text is a draft (**D16**) | Med | D16 |
 | P19-14 | A guest lead copied into the CRM follows **CRM retention** (kept until the host deletes or erases it), not the 90 days of Phase 18; there is no automatic CRM retention period (**D16**) | Med | D16 |
 | P19-15 | Reports are computed live (no pre-aggregation, no load test on large data); "profit per job" counts jobs by shoot date; checked in desktop Chromium at 1280 and 390 px, **not with a screen reader or a real phone** (D6). The staff portal has no dark mode | Med | owner |
@@ -242,17 +242,17 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 
 | # | Limit | Sev | Phase |
 |---|---|---|---|
-| P21-1 | **The portfolio is a client-rendered React page.** Crawlers and link previews (WhatsApp, Facebook) that do not run script see only the app's generic HTML, which carries a static `noindex`; the page's title, description, share picture, canonical and "listed" choice are written in the browser. The portal says so in the Address tab. Real search visibility needs the production host to serve proper HTML (server rendering or pre-rendering) | High | 23 |
+| P21-1 | **The portfolio is a client-rendered React page.** Crawlers and link previews (WhatsApp, Facebook) that do not run script see only the app's generic HTML, which carries a static `noindex`; the page's title, description, share picture, canonical and "listed" choice are written in the browser. The portal says so in the Address tab. Real search visibility needs the production host to serve proper HTML (server rendering or pre-rendering) **22.7 (built; needs Phase 23 to be live):** the server now writes each portfolio page's title, description, share picture, canonical address, listed-or-not choice, structured data and the page text into the HTML it serves at `/p/<address>` (`app/portfolio_shell.py`, setting `AFM_PORTAL_INDEX_PATH`). It reaches crawlers only when the production proxy sends `/p/*` to the server (Caddy, Phase 23); a development copy served by Vite does not. | High | 23 |
 | P21-2 | **A custom domain is only recorded** ("Waiting for DNS"): no DNS record is shown (there is no hosting target), no lookup, no certificate, nothing is served by Host header | Med | 23 |
 | P21-3 | One portfolio per workspace; no portfolio per member; the team section is text-only cards | Low | - |
 | P21-4 | The publish statement and the testimonial permission tick are my draft wording (D18), not legal text; for testimonials the tick is the studio's own assertion and no proof is kept | Med | D18 |
-| P21-5 | Photos are shown as web-size copies with **no watermark** and no per-photo caption or alt text (screen readers hear "Title, photo 3 of 6") | Low | - |
+| P21-5 | **Closed in 22.7**: a caption (also the photo's alt text) per photo, and an optional stamp of the studio name on every photo shown on the page. (Was: Photos are shown as web-size copies with **no watermark** and no per-photo caption or alt text (screen readers hear "Title, photo 3 of 6")) | closed | - |
 | P21-6 | There is deliberately **no visit counter or analytics** on the page (it would be tracking); the studio cannot see how many people looked | Low | - |
 | P21-7 | A new enquiry reaches the studio as a CRM lead and an in-app notification only; no e-mail is sent (D10) | Med | D10 |
 | P21-8 | **Closed in Phase 22** (measured on a development server): a 300-photo portfolio (6 galleries of 50) loaded in a fresh browser in 1.2 s to the load event and 2.9 s to network idle, 32 images first and the rest lazily on scroll, 1.5 MB before scrolling, no cookies. Not measured over a real network or from the production host | closed | - |
 | P21-9 | The sitemap builds its addresses from the host the request came to; behind a proxy it needs the correct forwarded host | Low | 23 |
 | P21-10 | The server checks that a chosen photo belongs to the workspace and may be shown, **not that the member who chose it can open its event** (the picker only lists events the member can open). Only the owner and members the owner granted `portfolio.manage` can choose | Low | - |
-| P21-11 | Changing the address stops the old one at once (no redirect); a studio that already shared it must send the new one | Low | - |
+| P21-11 | **Closed in 22.7**: the old address redirects (301) to the new one; it is kept for the studio and cannot be taken by another studio (the last 5 are kept). (Was: Changing the address stops the old one at once (no redirect); a studio that already shared it must send the new one) | closed | - |
 | P21-12 | The enquiry form is the CRM's plain form (no spam service beyond the hidden field and rate limits) | Low | - |
 
 ## B15. New in Phase 22 (known limits)
@@ -288,7 +288,7 @@ Added in 22.1:
 | # | Limit | Sev | Phase |
 |---|---|---|---|
 | P221-1 | A storage cap still refuses nothing; platform administrators are warned (console, and e-mail when a mail server is set up) | Low | by design |
-| P221-2 | Several admin tables scroll sideways inside their card on a phone | Low | 22.7 |
+| P221-2 | **Closed in 22.7**: the admin tables turn into cards on a phone. (Was: Several admin tables scroll sideways inside their card on a phone) | closed | - |
 
 ## C-15. Closed in 22.2
 
@@ -406,10 +406,10 @@ Added in 22.1:
 |---|---|---|---|
 | P223-1 | No message has ever been sent through Brevo: the e-mail and SMS calls follow its documentation; the WhatsApp template parameters and WhatsApp delivery events are **unverified** | High | keys step |
 | P223-2 | SMS to Indian numbers needs DLT registration and approved templates; WhatsApp needs an approved sender and templates | High | owner |
-| P223-3 | Invitation guests are not messaged by SMS or WhatsApp (there is no guest list yet) | Med | 22.7 (P17-2) |
+| P223-3 | **Closed in 22.7**: guests on the guest list can be invited and reminded by SMS or WhatsApp once they have given a number. (Was: Invitation guests are not messaged by SMS or WhatsApp (there is no guest list yet)) | closed | - |
 | P223-4 | Push was tested against the published encryption example and a stand-in push service, not a real browser push service | Med | 23 / owner |
 | P223-5 | Quiet hours use one time zone for the whole platform | Low | - |
-| P223-6 | Staff push covers one browser per sign-up; there is no list of a person's browsers to remove one remotely | Low | 22.7 |
+| P223-6 | **Closed in 22.7**: the account page lists a person's push browsers and removes one. (Was: Staff push covers one browser per sign-up; there is no list of a person's browsers to remove one remotely) | closed | - |
 | P223-7 | Replies such as STOP by SMS or WhatsApp are not read; opting out is by the link (the WhatsApp template must include it) | Med | keys step |
 
 ## B19. New in 22.4 (known limits)

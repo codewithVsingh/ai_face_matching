@@ -69,8 +69,8 @@ export const guestExtras = {
 export const guestExports = {
   list: () => api<ExportItem[]>('/api/guest/exports'),
   get: (id: string) => api<ExportItem>(`/api/guest/exports/${id}`),
-  create: (scope: GuestExportScope, albumId?: string, assetIds?: string[]) =>
-    api<ExportItem>('/api/guest/exports', { method: 'POST', json: { scope, album_id: albumId, asset_ids: assetIds } }),
+  create: (scope: GuestExportScope, albumId?: string, assetIds?: string[], collectionId?: string) =>
+    api<ExportItem>('/api/guest/exports', { method: 'POST', json: { scope, album_id: albumId, asset_ids: assetIds, collection_id: collectionId } }),
   remove: (id: string) => api(`/api/guest/exports/${id}`, { method: 'DELETE' }),
 }
 

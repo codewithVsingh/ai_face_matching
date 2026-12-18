@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useState } from 'react'
 import { inviteApi } from '../../api/invite'
 import { ApiError } from '../../api/http'
-import type { OwnReply, PublicRsvpRules, RsvpAnswer, RsvpInput, RsvpSaved } from '../../api/types'
+import type { OwnReply, PublicGuest, PublicRsvpRules, RsvpAnswer, RsvpInput, RsvpSaved } from '../../api/types'
 import { ANSWERS, CLOSED_WORDS, answerLabel, deadlineText, remembered, replyProblem, spotsText } from './invitationModel'
 
 type Props = {
@@ -10,6 +10,9 @@ type Props = {
   pass: string | null
   rules: PublicRsvpRules
   mailAvailable: boolean
+  /** 22.7: the guest-list person this personal link is for, and the signature that proves it */
+  guest?: PublicGuest | null
+  guestSig?: string | null
   /** called after any change so the page can refresh the places left */
   onChanged: () => void
 }
@@ -22,7 +25,7 @@ const mailNote = (saved: RsvpSaved | null, reply: OwnReply) => {
 }
 
 /** The RSVP card: reply, see your reply, change it, withdraw it. */
-export function RsvpForm({ token, pass, rules, mailAvailable, onChanged }: Props) {
+export function RsvpForm({ token, pass, rules, mailAvailable, guest = null, guestSig = null, onChanged }: Props) {
   const qc = useQueryClient()
   const [edit, setEdit] = useState<string | null>(() => remembered.edit(token))
   const [editing, setEditing] = useState(false)
@@ -102,7 +105,8 @@ export function RsvpForm({ token, pass, rules, mailAvailable, onChanged }: Props
     )
   }
 
-  if (!rules.open && !reply) {
+  const declineOnly = !rules.open && !reply && rules.reason === 'full' && !!rules.can_decline
+  if (!rules.open && !reply && !declineOnly) {
     if (rules.reason === 'disabled' || !rules.reason) return null
     return (
       <section className="iv-card iv-rsvp" aria-labelledby={headingId}>
@@ -123,6 +127,9 @@ export function RsvpForm({ token, pass, rules, mailAvailable, onChanged }: Props
       mailAvailable={mailAvailable}
       editToken={editing ? edit : null}
       initial={editing ? (reply ?? null) : null}
+      guest={guest}
+      guestSig={guestSig}
+      declineOnly={declineOnly}
       onCancel={editing ? () => setEditing(false) : null}
       onSaved={(s) => {
         remembered.setEdit(token, s.edit_token)
@@ -144,12 +151,17 @@ type FormProps = {
   mailAvailable: boolean
   editToken: string | null
   initial: OwnReply | null
+  guest: PublicGuest | null
+  guestSig: string | null
+  declineOnly: boolean
   onCancel: (() => void) | null
   onSaved: (s: RsvpSaved) => void
 }
 
-function ReplyForm({ token, pass, rules, mailAvailable, editToken, initial, onCancel, onSaved }: FormProps) {
-  const [name, setName] = useState(initial?.name ?? '')
+function ReplyForm({ token, pass, rules, mailAvailable, editToken, initial, guest, guestSig, declineOnly, onCancel, onSaved }: FormProps) {
+  const [name, setName] = useState(initial?.name ?? guest?.name ?? '')
+  const maxPeople = guest ? guest.max_people : rules.max_guests
+  const [companions, setCompanions] = useState<string[]>(initial?.companions ?? [])
   const [answer, setAnswer] = useState<RsvpAnswer | null>(initial?.attending ?? null)
   const [guests, setGuests] = useState(initial && initial.attending !== 'no' ? initial.guests : 1)
   const [note, setNote] = useState(initial?.note ?? '')
@@ -170,6 +182,8 @@ function ReplyForm({ token, pass, rules, mailAvailable, editToken, initial, onCa
         note: note.trim() || null,
         email: wantMail && email.trim() ? email.trim() : null,
         email_consent: wantMail && !!email.trim(),
+        companions: answer === 'no' ? [] : companions.slice(0, Math.max(guests - 1, 0)).map((c) => c.trim()).filter(Boolean),
+        guest: guestSig ?? undefined,
       }
       return editToken ? inviteApi.changeReply(token, pass, editToken, { ...body, remove_email: stopMail }) : inviteApi.reply(token, pass, body)
     },
@@ -188,8 +202,10 @@ function ReplyForm({ token, pass, rules, mailAvailable, editToken, initial, onCa
   return (
     <section className="iv-card iv-rsvp" aria-labelledby={`${id}-h`}>
       <h2 id={`${id}-h`} className="iv-h2">
-        {editToken ? 'Change your reply' : 'Will you come?'}
+        {editToken ? 'Change your reply' : declineOnly ? 'Let the hosts know' : guest ? `Will you come, ${guest.name}?` : 'Will you come?'}
       </h2>
+      {declineOnly && <p className="iv-strong">Every place is taken, but you can still tell the hosts you cannot come.</p>}
+      {guest?.replied && !editToken && <p className="iv-notice" role="status">You already replied. Sending again changes that reply.</p>}
       <p className="iv-note">
         {[spots, rules.deadline_at ? `Please reply by ${deadlineText(rules.deadline_at)}` : null].filter(Boolean).join(' · ') || 'Let the hosts know.'}
       </p>
@@ -203,7 +219,7 @@ function ReplyForm({ token, pass, rules, mailAvailable, editToken, initial, onCa
 
         <fieldset className="iv-choices">
           <legend className="iv-field-label">Your answer</legend>
-          {ANSWERS.map((a) => (
+          {ANSWERS.filter((a) => !declineOnly || a.id === 'no').map((a) => (
             <label key={a.id} className="iv-choice">
               <input type="radio" name={`${id}-answer`} className="sr-only" checked={answer === a.id} onChange={() => setAnswer(a.id)} />
               <span>{a.label}</span>
@@ -223,11 +239,19 @@ function ReplyForm({ token, pass, rules, mailAvailable, editToken, initial, onCa
               <output aria-live="polite" className="iv-count">
                 {guests}
               </output>
-              <button type="button" className="iv-step" aria-label="One person more" disabled={guests >= rules.max_guests} onClick={() => setGuests((g) => Math.min(rules.max_guests, g + 1))}>
+              <button type="button" className="iv-step" aria-label="One person more" disabled={guests >= maxPeople} onClick={() => setGuests((g) => Math.min(maxPeople, g + 1))}>
                 +
               </button>
-              <span className="iv-note">up to {rules.max_guests}</span>
+              <span className="iv-note">up to {maxPeople}</span>
             </div>
+            {guests > 1 && (
+              <div className="iv-form">
+                <p className="iv-note">Who is coming with you? (optional)</p>
+                {Array.from({ length: guests - 1 }, (_, i) => (
+                  <input key={i} className="iv-input" aria-label={`Name of guest ${i + 2}`} maxLength={80} value={companions[i] ?? ''} onChange={(e) => setCompanions((c) => Object.assign([...c], { [i]: e.target.value }))} />
+                ))}
+              </div>
+            )}
           </div>
         )}
 

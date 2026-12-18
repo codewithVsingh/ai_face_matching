@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 
+from app import invitation_guests as guests_rules
 from app import invitations as rules
 from app import mailer
 from app.audit import audit
@@ -94,6 +95,8 @@ class ReplyOut(BaseModel):
     attending: str
     guests: int
     note: str | None
+    companions: list[str] = []  # names of the plus-ones
+    from_guest_list: bool = False  # came through a personal link
     email: str | None  # only for people who may manage the invitation
     email_state: str
     created_at: datetime
@@ -229,6 +232,8 @@ def _reply_out(r: RsvpResponse, show_email: bool) -> ReplyOut:
         attending=r.attending,
         guests=r.guests,
         note=r.note,
+        companions=list(r.companions or []),
+        from_guest_list=r.guest_id is not None,
         email=r.email if show_email else None,
         email_state=r.email_state,
         created_at=r.created_at,
@@ -424,7 +429,7 @@ def delete_all_replies(event_id: uuid.UUID, user: CurrentUser, db: DbSession) ->
     db.commit()
 
 
-CSV_COLUMNS = ("name", "answer", "guests", "note", "email", "email_status", "replied_at", "changed_at")
+CSV_COLUMNS = ("name", "answer", "guests", "note", "email", "email_status", "replied_at", "changed_at", "plus_one_names")
 
 
 def replies_csv(rows: list[RsvpResponse]) -> bytes:
@@ -444,6 +449,7 @@ def replies_csv(rows: list[RsvpResponse]) -> bytes:
                 {"none": "", "pending": "not confirmed", "active": "confirmed"}[r.email_state],
                 r.created_at.isoformat(timespec="seconds"),
                 r.updated_at.isoformat(timespec="seconds"),
+                neutralise("; ".join(r.companions or [])),
             ]
         )
     return b"\xef\xbb\xbf" + out.getvalue().encode("utf-8")
@@ -496,6 +502,7 @@ def remind_now(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> Reminde
         if rules.queue_reminder(db, inv, event, content, resp, now=now):
             queued += 1
     inv.last_manual_reminder_at = now
+    guests_rules.log(db, event, "manual", "email", queued, 0, user.id, now)
     _audit(db, event, user, "invitation.remind", recipients=queued)
     db.commit()
     return ReminderResult(queued=queued)

@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Request
@@ -41,6 +42,7 @@ from app.api import (
     guest_preview,
     guest_proofing,
     highlights,
+    invitation_guests,
     invitations,
     invite_public,
     lead_public,
@@ -70,7 +72,25 @@ from app.web_security import SecurityMiddleware, validate_runtime_config
 validate_runtime_config()
 _settings = get_settings()
 _dev = _settings.env == "dev"
+
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    """Tell the administrators when the background worker goes silent (22.7). Not run under the tests."""
+    import sys
+    import threading
+
+    stop = threading.Event()
+    if "pytest" not in sys.modules:
+        from app import ops_health
+
+        threading.Thread(target=ops_health.watch, args=(stop,), name="worker-watch", daemon=True).start()
+    yield
+    stop.set()
+
+
 app = FastAPI(
+    lifespan=_lifespan,
     title="AI Face Matching - Event Photo Platform",
     version="0.3.0",
     # the interactive API docs are a development tool: not served outside development
@@ -130,6 +150,7 @@ app.include_router(privacy_api.public_router)
 app.include_router(privacy_api.router)
 app.include_router(events.router)
 app.include_router(event_team.router)
+app.include_router(event_team.bulk_router)
 app.include_router(dashboard.router)
 app.include_router(ai.router)
 app.include_router(albums.router)
@@ -145,6 +166,7 @@ app.include_router(guest.router)
 app.include_router(guest_extras.router)
 app.include_router(guest_proofing.router)
 app.include_router(invitations.router)
+app.include_router(invitation_guests.router)
 app.include_router(invite_public.router)
 app.include_router(analytics_api.router)
 app.include_router(analytics_api.public_router)
@@ -161,6 +183,7 @@ app.include_router(studio_payments.router)
 app.include_router(studio_payments.public_router)
 app.include_router(portfolio_api.router)
 app.include_router(portfolio_api.public_router)
+app.include_router(portfolio_api.pages_router)
 app.include_router(device_api.router)
 app.include_router(guest_corporate.router)
 app.include_router(lead_public.router)

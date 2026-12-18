@@ -108,7 +108,7 @@ def test_a_guest_replies_sees_it_changes_it_and_withdraws_it(world, db):
     assert out["email"] == "none" and out["edit_token"]
     assert out["reply"] == {
         "name": "Asha Mehta", "attending": "yes", "guests": 2, "note": "Vegetarian, please",
-        "email_hint": None, "email_state": "none",
+        "email_hint": None, "email_state": "none", "companions": [],
     }
     edit = out["edit_token"]
     assert mine(anon, token, edit)["guests"] == 2
@@ -706,7 +706,7 @@ def test_the_csv_export_is_safe_in_a_spreadsheet_and_is_never_stored(world, db):
     assert raw.startswith(b"\xef\xbb\xbf") and b"\r\n" in raw
     text_ = raw.decode("utf-8-sig")
     lines = text_.split("\r\n")
-    assert lines[0] == "name,answer,guests,note,email,email_status,replied_at,changed_at"
+    assert lines[0] == "name,answer,guests,note,email,email_status,replied_at,changed_at,plus_one_names"
     assert "'=HYPERLINK" in text_ and "'+1 hello" in text_ and "'@home" in text_
     assert "\"Bimal, Jr.\"" in text_
     import csv as csv_module

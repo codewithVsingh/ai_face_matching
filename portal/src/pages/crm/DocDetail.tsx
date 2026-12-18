@@ -176,7 +176,50 @@ function Editor({ doc }: { doc: CrmDoc }) {
   )
 }
 
-function ClientLink({ doc }: { doc: CrmDoc }) {
+/** 22.7: an optional password and end date for the client's link */
+function LinkProtection({ doc }: { doc: CrmDoc }) {
+  const { org } = useCrm()
+  const qc = useQueryClient()
+  const toast = useToast()
+  const key = ['crm', org, 'doc-link-settings', doc.id]
+  const q = useQuery({ queryKey: key, queryFn: () => crmApi.linkSettings(org, doc.id), enabled: !!org, gcTime: 0 })
+  const [password, setPassword] = useState('')
+  const [until, setUntil] = useState<string | null>(null)
+  const date = until ?? (q.data?.expires_at ? q.data.expires_at.slice(0, 10) : '')
+  const save = useMutation({
+    mutationFn: (j: { password?: string; remove_password?: boolean }) => crmApi.setLinkSettings(org, doc.id, { ...j, expires_on: date || null }),
+    onSuccess: (r) => {
+      qc.setQueryData(key, r)
+      setPassword('')
+      setUntil(null)
+      toast.show('Link protection saved.', 'success')
+    },
+  })
+  if (!q.data) return q.error ? <Alert className="mt-3">{q.error.message}</Alert> : null
+  return (
+    <div className="mt-4 space-y-3 border-t border-line pt-4">
+      <h3 className="font-medium">Protect the link</h3>
+      <p className="text-sm text-muted">
+        {q.data.has_password ? 'The client needs the password you set to open this page.' : 'Optional. With a password, the link alone is not enough to open the document.'} Tell the client the password yourself (not in the same message as the link).
+      </p>
+      <TextField label={q.data.has_password ? 'New password (leave empty to keep the current one)' : 'Password'} type="password" autoComplete="new-password" minLength={6} maxLength={128} value={password} onChange={(e) => setPassword(e.target.value)} />
+      <TextField label="Link stops working after (optional)" type="date" value={date} onChange={(e) => setUntil(e.target.value)} />
+      {save.error && <Alert>{save.error.message}</Alert>}
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" loading={save.isPending} disabled={password.length > 0 && password.length < 6} onClick={() => save.mutate(password ? { password } : {})}>
+          Save
+        </Button>
+        {q.data.has_password && (
+          <Button size="sm" variant="secondary" disabled={save.isPending} onClick={() => save.mutate({ remove_password: true })}>
+            Remove password
+          </Button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function ClientLink({ doc, mayWrite }: { doc: CrmDoc; mayWrite: boolean }) {
   const { org } = useCrm()
   const qc = useQueryClient()
   const toast = useToast()
@@ -250,6 +293,7 @@ function ClientLink({ doc }: { doc: CrmDoc }) {
           <dd>{doc.viewed_at ? formatDateTime(doc.viewed_at) : 'Not yet'}</dd>
         </div>
       </dl>
+      {mayWrite && <LinkProtection doc={doc} />}
       <ConfirmDialog open={replacing} title="Replace the client link?" confirmLabel="Replace link" busy={replace.isPending} error={replace.error?.message} onConfirm={() => replace.mutate()} onClose={() => setReplacing(false)}>
         The link you sent stops working straight away. You will need to send the client the new one.
       </ConfirmDialog>
@@ -462,8 +506,11 @@ function Issued({ doc }: { doc: CrmDoc }) {
         }
         actions={
           <>
+            <a className="inline-flex h-10 items-center rounded-lg border border-line-strong px-4 text-[15px] font-medium hover:bg-paper" href={crmApi.docPdfUrl(org, doc.id)} download>
+              Download PDF
+            </a>
             <Button variant="secondary" onClick={() => window.print()}>
-              Print or save as PDF
+              Print
             </Button>
             {mayWrite && doc.state === 'issued' && (
               <Button variant="secondary" onClick={() => setVoiding(true)}>
@@ -484,7 +531,7 @@ function Issued({ doc }: { doc: CrmDoc }) {
           <DocumentView doc={toView(doc, studio)} />
         </div>
         <div className="no-print space-y-5">
-          {doc.state === 'issued' && <ClientLink doc={doc} />}
+          {doc.state === 'issued' && <ClientLink doc={doc} mayWrite={mayWrite} />}
           <Decision doc={doc} />
           {doc.kind === 'quote' && doc.decision === 'accepted' && doc.state === 'issued' && (
             <Card>

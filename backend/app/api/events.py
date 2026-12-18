@@ -193,7 +193,10 @@ def access_for(role: str | None, granted: list[str] | None = None) -> list[str]:
 def visible_events(user, active: uuid.UUID | None = None):
     """Events the caller may see: every event of workspaces where they hold a workspace-wide role,
     plus the events they are assigned to as a collaborator or organiser."""
-    assigned = select(EventAssignment.event_id).where(EventAssignment.user_id == user.id)
+    assigned = select(EventAssignment.event_id).where(
+        EventAssignment.user_id == user.id,
+        or_(EventAssignment.expires_at.is_(None), EventAssignment.expires_at > datetime.now(UTC)),
+    )
     q = (
         select(Event, Membership)
         .join(Membership, Membership.org_id == Event.org_id)

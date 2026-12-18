@@ -20,13 +20,14 @@ from dataclasses import dataclass
 
 from PIL import Image, ImageDraw, ImageFont
 
+from app import typeset
 from app.config import get_settings
 from app.media import make_derivative
 from app.models import MAX_WATERMARK_CHARS
 
 # Characters the built-in font can draw: Latin letters with accents, digits, common punctuation
 # and the symbols photographers actually use (© ® ™ – — quotes).
-_EXTRA = set("©®™–—‘’“”•·")
+_EXTRA = set("©®™–—‘’“”•·₹")  # ₹ and Devanagari are drawn by `app.typeset`
 
 
 def validate_text(raw: str) -> str:
@@ -37,9 +38,9 @@ def validate_text(raw: str) -> str:
     if len(text) > MAX_WATERMARK_CHARS:
         raise ValueError(f"Watermark text can be at most {MAX_WATERMARK_CHARS} characters.")
     for ch in text:
-        if not (0x20 <= ord(ch) <= 0x24F or ch in _EXTRA):
+        if not (0x20 <= ord(ch) <= 0x24F or ch in _EXTRA or typeset.is_deva(ch)):
             raise ValueError(
-                "Use letters, digits and common punctuation. Other scripts can't be drawn yet."
+                "Use letters (Latin or Devanagari), digits and common punctuation. Other scripts can't be drawn yet."
             )
     return text
 
@@ -98,7 +99,26 @@ def _alpha(opacity: int) -> int:
     return max(0, min(255, round(opacity * 255 / 100)))
 
 
+def _shaped_tile(text: str, font_px: int, alpha: int) -> Image.Image:
+    """The same look as `_tile`'s text (white with a soft dark shadow), for text Pillow cannot lay out."""
+    ink = typeset.mask(text, font_px)
+    layer = Image.new("RGBA", (ink.width + 2, ink.height + 2), (0, 0, 0, 0))
+    shadow = round(alpha * 110 / 150)
+    shade = Image.new("RGBA", ink.size, (0, 0, 0, 0))
+    shade.putalpha(ink.point(lambda v: v * shadow // 255))
+    layer.alpha_composite(shade, dest=(1, 1))
+    light = Image.new("RGBA", ink.size, (255, 255, 255, 0))
+    light.putalpha(ink.point(lambda v: v * alpha // 255))
+    layer.alpha_composite(light, dest=(0, 0))
+    return layer
+
+
 def _tile(text: str, font_px: int, alpha: int = 150, rotate: float | None = 28) -> Image.Image:
+    if typeset.needs_shaping(text) or "₹" in text:
+        layer = _shaped_tile(text, font_px, alpha)
+        if rotate is None:
+            return layer
+        return layer.rotate(rotate, expand=True, resample=Image.Resampling.BICUBIC)
     font = ImageFont.load_default(size=font_px)
     left, top, right, bottom = font.getbbox(text)
     pad = max(4, font_px // 4)

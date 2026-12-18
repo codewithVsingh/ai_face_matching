@@ -11,6 +11,7 @@ export type MessagingSettings = {
   phone_verified: boolean
   channels: { sms: boolean; whatsapp: boolean }
 }
+export type BrowserRow = { id: string; label: string | null; added: string }
 export type BrowserKeys = { endpoint: string; p256dh: string; auth: string }
 export type SendChannel = 'email' | 'sms' | 'whatsapp'
 export type SendResult = { result: string; message: string }
@@ -33,6 +34,8 @@ export type MessagesPage = {
 }
 
 export const messagingApi = {
+  browsers: () => api<BrowserRow[]>('/api/account/push/browsers'),
+  forgetBrowser: (id: string) => api(`/api/account/push/browsers/${id}`, { method: 'DELETE' }),
   mine: () => api<MessagingSettings>('/api/account/messaging'),
   sendPhoneCode: (phone: string) =>
     api<{ phone: string; challenge_token: string; channel: string; test_code: string | null }>('/api/account/phone', { method: 'POST', json: { phone } }),

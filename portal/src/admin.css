@@ -377,6 +377,53 @@
 .admin-table tbody tr:hover {
   background: #f8faff;
 }
+/* On a phone every row becomes a small card: the column name sits before each value (P221-2).
+   useAdminTableLabels() copies each header's text into data-label on the cells. */
+@media (max-width: 640px) {
+  .admin-table,
+  .admin-table tbody,
+  .admin-table tr,
+  .admin-table td {
+    display: block;
+    width: 100%;
+  }
+  .admin-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .admin-table tbody tr {
+    padding: 10px 14px;
+    border-bottom: 1px solid #e6ebf4;
+  }
+  .admin-table tbody td {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 14px;
+    padding: 5px 0;
+    border-bottom: 0;
+    text-align: right;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .admin-table tbody td[data-label]::before {
+    content: attr(data-label);
+    flex: none;
+    color: #5b6982;
+    font-size: 11px;
+    font-weight: 650;
+    text-transform: uppercase;
+    letter-spacing: 0.055em;
+    text-align: left;
+  }
+  .admin-table tbody td[colspan] {
+    display: block;
+    text-align: left;
+  }
+}
 .admin-table-footer {
   padding: 11px 16px;
   border-top: 1px solid #edf0f7;

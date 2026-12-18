@@ -14,6 +14,7 @@ export type ProfileDraft = {
   brand_color: string
   timezone: string
   social_links: Record<string, string>
+  guest_hidden: string[]
   interests: string[]
   preferred_modules: string[]
 }
@@ -30,6 +31,7 @@ export function draftFrom(w: Workspace): ProfileDraft {
     brand_color: w.brand_color ?? '',
     timezone: w.timezone ?? '',
     social_links: { ...w.social_links },
+    guest_hidden: [...(w.guest_hidden ?? [])],
     interests: [...w.interests],
     preferred_modules: [...w.preferred_modules],
   }
@@ -83,6 +85,30 @@ export function SocialFields({ draft, onChange, disabled }: Props) {
         />
       ))}
     </div>
+  )
+}
+
+/** 22.7: which studio details guests see on the gallery. */
+export function GuestVisibilityFields({ draft, onChange, disabled }: Props) {
+  const shown = (key: string) => !draft.guest_hidden.includes(key)
+  const flip = (key: string, on: boolean) =>
+    onChange({ guest_hidden: on ? draft.guest_hidden.filter((k) => k !== key) : [...draft.guest_hidden.filter((k) => k !== key), key] })
+  const socials = SOCIALS.filter((s) => (draft.social_links[s.key] ?? '').trim())
+  return (
+    <fieldset className="space-y-2" disabled={disabled}>
+      <legend className="sr-only">What guests see about your studio</legend>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={shown('website')} onChange={(e) => flip('website', e.target.checked)} />
+        Show my website on guest pages
+      </label>
+      {socials.map((s) => (
+        <label key={s.key} className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={shown(`social:${s.key}`)} onChange={(e) => flip(`social:${s.key}`, e.target.checked)} />
+          Show my {s.label} link on guest pages
+        </label>
+      ))}
+      <p className="text-xs text-muted">Your contact e-mail and phone are never shown to guests.</p>
+    </fieldset>
   )
 }
 
@@ -171,6 +197,7 @@ export function patchFrom(d: ProfileDraft, keys: (keyof ProfileDraft)[]) {
   const out: Record<string, unknown> = {}
   for (const k of keys) {
     if (k === 'business_type') out[k] = d[k] || null
+    else if (k === 'guest_hidden') out[k] = [...d.guest_hidden]
     else if (k === 'social_links') out[k] = Object.fromEntries(Object.entries(d.social_links).filter(([, v]) => v.trim()))
     else out[k] = d[k]
   }

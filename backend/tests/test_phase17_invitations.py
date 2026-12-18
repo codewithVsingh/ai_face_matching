@@ -387,7 +387,7 @@ def test_a_password_hides_everything_until_it_is_entered(world):
     assert settings(world.client, world.eid, password="open sesame")["rules"]["has_password"] is True
     locked = page(anon, token)
     assert locked == {
-        "locked": True, "title": None, "content": None, "version": None, "rsvp": None, "mail_available": False
+        "locked": True, "title": None, "content": None, "version": None, "rsvp": None, "mail_available": False, "guest": None
     }  # not even the title
     assert anon.get(f"/api/invite/{token}/photo/{world.ids[0]}").status_code == 401
     assert anon.get(f"/api/invite/{token}/calendar.ics").status_code == 401

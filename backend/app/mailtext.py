@@ -236,6 +236,27 @@ def rsvp_reminder(title: str, when: str, where: str, invitation_url: str, unsubs
     return subject, body
 
 
+def guest_invitation(name: str, title: str, when: str, where: str, link: str, *, reminder: bool) -> tuple[str, str]:
+    """22.7: the host's message to one person on the guest list, with their personal link."""
+    lines = [f"Hello {name},", ""]
+    lines.append(f"A reminder about {title}." if reminder else f"You are invited: {title}.")
+    if when:
+        lines.append(f"When: {when}")
+    if where:
+        lines.append(f"Where: {where}")
+    body = (
+        "\n".join(lines)
+        + f"\n\nOpen your invitation and reply here:\n{link}\n\nThis link is yours: please do not forward it."
+        + SIGNATURE
+    )
+    return (f"Reminder: {title}" if reminder else f"You are invited: {title}"), body
+
+
+def guest_invitation_short(title: str, when: str, link: str, *, reminder: bool) -> str:
+    lead = "Reminder" if reminder else "You are invited"
+    return f"{lead}: {title[:50]}{' (' + when[:40] + ')' if when else ''} Reply here: {link}"
+
+
 # ---- 22.3 messaging ------------------------------------------------------------------------------
 def one_time_code(who: str, code: str, minutes: int) -> tuple[str, str]:
     return (
@@ -283,6 +304,22 @@ def client_document(name: str, studio: str, label: str, link: str) -> tuple[str,
 
 def client_document_short(studio: str, label: str, link: str) -> str:
     return f"{studio[:40]} sent you a {label.lower()}: {link}"
+
+
+def event_report(event: str, studio: str, first: str, last: str, visits: int, unique: int, searches: int, downloads: int, zips: int, link: str | None) -> tuple[str, str]:
+    """22.7: the scheduled summary of an event's guest activity, to chosen members of the team."""
+    lines = [
+        f"Guest activity for {event} ({studio}), {first} to {last}:",
+        "",
+        f"  Visits: {visits} ({unique} new visitors)",
+        f"  Face searches: {searches}",
+        f"  Photos downloaded one by one: {downloads}",
+        f"  Download-all requests: {zips}",
+    ]
+    if link:
+        lines += ["", f"The full report (read-only, without any names):\n{link}"]
+    lines += ["", "You get this because the event's host chose you to receive it. They can stop it from the event's Analytics page."]
+    return f"Guest activity: {event}", "\n".join(lines) + SIGNATURE
 
 
 def stop_line(link: str) -> str:

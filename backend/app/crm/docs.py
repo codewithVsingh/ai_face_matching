@@ -21,7 +21,7 @@ from datetime import UTC, date, datetime, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app import mailtokens
+from app import linkpass, mailtokens
 from app.closed import workspace_closed
 from app.crm import money
 from app.crm.common import conflict, invalid, settings_of
@@ -206,8 +206,9 @@ def link_token(doc: CrmDoc) -> str:
     return mailtokens.sign("doc", doc.id, str(doc.link_version))
 
 
-def doc_for_token(db: Session, token: str) -> CrmDoc | None:
-    """The live document a link opens, or None for anything unknown, forged, replaced or void."""
+def doc_for_link(db: Session, token: str) -> CrmDoc | None:
+    """The live document a link opens (password not checked), or None for anything unknown, forged,
+    replaced, void or past its end date: all the same answer, so nothing can be told apart."""
     doc_id = mailtokens.peek(token)
     if doc_id is None:
         return None
@@ -216,7 +217,27 @@ def doc_for_token(db: Session, token: str) -> CrmDoc | None:
         return None
     if mailtokens.verify("doc", token, str(doc.link_version)) != doc.id:
         return None
+    if doc.link_expires_at is not None and datetime.now(UTC) >= doc.link_expires_at:
+        return None
     return None if workspace_closed(db, doc.org_id) else doc
+
+
+def doc_for_token(db: Session, token: str, pass_value: str | None = None) -> CrmDoc | None:
+    """`doc_for_link`, and when the studio set a password also the short-lived pass from `/unlock`."""
+    doc = doc_for_link(db, token)
+    if doc is not None and not pass_ok(doc, pass_value):
+        return None
+    return doc
+
+
+# ---- the optional password on a link -----------------------------------------------------------------
+def make_pass(doc: CrmDoc, *, now: float | None = None) -> str:
+    return linkpass.make("doc", doc.id, doc.link_version, doc.link_password_hash, now=now)
+
+
+def pass_ok(doc: CrmDoc, value: str | None, *, now: float | None = None) -> bool:
+    """No password = open. Changing or clearing the password, or replacing the link, ends every pass."""
+    return linkpass.ok("doc", doc.id, doc.link_version, doc.link_password_hash, value, now=now)
 
 
 def enquiry_token(org_id: uuid.UUID, version: int) -> str:

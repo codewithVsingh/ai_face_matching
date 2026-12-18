@@ -262,6 +262,7 @@ def _plan(db: Session, export: ExportJob) -> tuple[str, list[MediaAsset], Event]
             select(EventAssignment.id).where(
                 EventAssignment.event_id == event.id,
                 EventAssignment.user_id == export.user_id,
+                or_(EventAssignment.expires_at.is_(None), EventAssignment.expires_at > datetime.now(UTC)),
             )
         )
         is None

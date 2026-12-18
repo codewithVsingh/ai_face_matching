@@ -34,10 +34,12 @@ from app import (
     profiling,
     proofing_messages,
     removals,
+    report_mail,
     rescan,
     retention,
     scanning,
     storage_capacity,
+    team,
     tombstones,
     uploads,
     workspace_lifecycle,
@@ -598,12 +600,17 @@ def main(argv: list[str] | None = None) -> int:
         if time.monotonic() - last_alerts >= ALERT_EVERY_SECONDS:
             last_alerts = time.monotonic()
             _guarded("guest alerts", lambda: _with_db(lambda db, _s: alerts.sweep(db), storage))
+            _guarded("ended assignments", lambda: _with_db(lambda db, _s: team.expire_assignments(db), storage))
             _guarded(
                 "invitation reminders and address tidy-up",
                 lambda: _with_db(lambda db, _s: invitations.sweep(db), storage),
             )
             _guarded(
                 "lead tidy-up", lambda: _with_db(lambda db, _s: leads.sweep(db), storage)
+            )
+            _guarded(
+                "scheduled event reports",
+                lambda: _with_db(lambda db, _s: report_mail.sweep(db), storage),
             )
             _guarded(
                 "CRM follow-ups and late invoices",
