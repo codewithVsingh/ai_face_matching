@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router'
 import { billingApi } from '../../api/billing'
 import { Alert, Button, ErrorState, PageSpinner, PermissionDenied } from '../../components/ui'
-import { invoiceStateText } from '../../features/billing/billingModel'
+import { invoiceStateText, paymentMethodSummary } from '../../features/billing/billingModel'
 import { formatDate } from '../../lib/format'
 import { rupees } from '../../lib/plan'
 import { useActiveWorkspace } from '../../lib/workspace'
@@ -39,11 +39,23 @@ export default function InvoicePage() {
             {i.supplier?.address && <p className="whitespace-pre-line text-muted">{i.supplier.address}</p>}
           </div>
         </header>
-        <section className="mt-6 text-sm">
-          <h2 className="text-xs font-semibold uppercase tracking-wide text-muted">Billed to</h2>
-          <p className="mt-1 font-medium">{i.customer?.name ?? '—'}</p>
-          {i.customer?.gstin && <p>GSTIN {i.customer.gstin}</p>}
-          {i.customer?.address && <p className="whitespace-pre-line text-muted">{i.customer.address}</p>}
+        <section className="mt-6 grid gap-4 text-sm sm:grid-cols-2">
+          <div>
+            <h2 className="text-xs font-semibold uppercase tracking-wide text-muted">Billed to</h2>
+            <p className="mt-1 font-medium">{i.customer?.name ?? '—'}</p>
+            {i.customer?.gstin && <p>GSTIN {i.customer.gstin}</p>}
+            {i.customer?.address && <p className="whitespace-pre-line text-muted">{i.customer.address}</p>}
+          </div>
+          {(i.paid_method || i.payment_channel) && (
+            <div className="sm:text-right">
+              <h2 className="text-xs font-semibold uppercase tracking-wide text-muted">Payment method</h2>
+              <p className="mt-1 font-medium">{paymentMethodSummary(i)}</p>
+              {i.payment_ref && <p className="font-mono text-xs text-muted">Ref / UTR: {i.payment_ref}</p>}
+              {i.payment_details?.upi_id && <p className="font-mono text-xs text-muted">UPI: {i.payment_details.upi_id}</p>}
+              {i.payment_details?.bank_name && <p className="text-xs text-muted">Bank: {i.payment_details.bank_name}</p>}
+              {i.payment_details?.received_on && <p className="text-xs text-muted">Received on {i.payment_details.received_on}</p>}
+            </div>
+          )}
         </section>
         <table className="mt-6 w-full text-sm">
           <thead>

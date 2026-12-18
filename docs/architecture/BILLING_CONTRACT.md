@@ -71,20 +71,36 @@ stored. **No card data is ever stored or seen**: checkout is gateway-hosted.
 * Until the supplier's name, GSTIN and address are set (admin console) every invoice says it is **a
   layout draft, not reviewed by a chartered accountant and not a certified tax invoice (D19)**. A
   simulated invoice also says no money moved.
+* **Offline payment collection (`0024`, platform admin only)**: `billing_invoice` tracks `payment_channel`
+  (`gateway | bank | upi | cash | cheque | card | other`), `payment_details` (`JSONB` storing UTR/ref,
+  UPI VPA/app, bank/transfer mode/last-4, cheque #, card network/last-4, payer name/contact, received date,
+  internal admin notes), and `collected_by`. No full card numbers, CVVs, PINs, or full bank account numbers
+  are ever requested or stored. Customer-facing invoice endpoints expose channel/reference details while
+  stripping admin-only keys (`notes`, `payer_contact`, `account_last4`, `branch`).
 
 ## 6. API
 
 Workspace (`/api/workspaces/{org}/billing`, `billing.view` unless noted): `GET ""` (plan, limits, usage,
 passes, gateway, `can_manage`), `GET|PUT /profile` (put: manage), `POST /checkout` (manage; kinds
 `subscription`, `addon`, `pass`), `POST /simulate/{invoice}` (fake only), `POST /cancel`, `POST /resume`,
-`POST /passes/{id}/activate`, `GET /invoices` (light rows: no line items or addresses, plus a one-line
-`description`), `GET /invoices/{id}`. Public: `POST /api/billing/webhook/{provider}`.
+`POST /passes/{id}/activate`, `GET /invoices` (light rows: no line items or addresses, plus `description`,
+`payment_channel`, `payment_ref`, safe `payment_details`; accepts optional `?paginated=true&offset=&limit=`
+returning `{total, items}`), `GET /invoices/{id}`. Public: `POST /api/billing/webhook/{provider}`.
 
-Platform administration (`/api/admin`, **404 for anyone without the flag**): `GET /overview`,
-`GET /workspaces`, `GET /workspaces/{org}`, `POST /workspaces/{org}/{plan|limits|extend|passes|suspend|unsuspend|record-payment}`,
-`POST /invoices/{id}/{mark-paid|credit-note}`, `GET /invoices`, `GET /plans`, `PUT /plans/{key}`,
-`GET|PUT /settings`, `GET /webhooks`. **Every mutation needs a `reason` (3+ characters), is audited as
-`admin.*`, is rate limited, and is shown to the workspace owner in Activity as "Platform support".**
+Platform administration (`/api/admin`, **404 for anyone without the flag**):
+* Overview & directories: `GET /overview` (workspaces, users, occupied vs allotted B2 storage capacity, MRR estimate, workers),
+  `GET /workspaces` (filters `q`, `plan`, `suspended`, `sort`), `GET /workspaces/{org}`,
+  `GET /users`, `GET /users/{id}`, `POST /users/{id}/{account-type|status}`,
+  `GET /operations`, `GET /audit`, `GET /storage`, `PUT /storage/caps`, `GET /storage/users`.
+* Workspace interventions: `POST /workspaces/{org}/{plan|limits|extend|passes|suspend|unsuspend}`.
+* Offline collection & invoices (platform admin only):
+  * `POST /workspaces/{org}/record-payment` (supports `kind`: `subscription | addon | pass | manual`, `collect_now`
+    paid vs open order, and structured `channel` + Bank/UPI/Cash/Cheque/Card metadata),
+  * `POST /invoices/{id}/{mark-paid|void|credit-note}`, `GET /invoices/{id}`,
+  * `GET /invoices` (filters `org_id`, `q`, `state`, `channel`, `kind`; returns `{total, summary, items}`).
+* Catalogue, settings & webhooks: `GET /plans`, `PUT /plans/{key}`, `GET|PUT /settings`,
+  `GET /webhooks` (accepts optional `?paginated=true&provider=&state=&q=&offset=&limit=` returning `{total, items}`).
+**Every mutation needs a `reason` (3+ characters), is audited as `admin.*`, is rate limited, and workspace-scoped actions are shown to the workspace owner in Activity as "Platform support".**
 
 Account mail (`/api/auth`): `POST /verify-email/send`, `POST /verify-email`, `POST /forgot-password`
 (same answer for every address), `POST /reset-password` (204; signs out everywhere).
@@ -94,12 +110,30 @@ Approval queue and poster (`/api/events/{id}`): `GET /review`, `POST /review/app
 
 ## 7. Platform administrator
 
-`app_user.is_platform_admin` is set **only** by `python -m app.cli admin grant|revoke|list --email ...`
-on the server; there is no API to set it. The flag opens `/api/admin/*` and **nothing else**: it does not
-make the person a member of any workspace, and a test asserts `load_membership` is unchanged. The console
-shows **counts only** (plan, state, Frames, events, seats, photo count, owner e-mail); never photos,
-faces, guests, clients, CRM or portfolio content. There is no re-authentication prompt (reason + audit
-only).
+`app_user.is_platform_admin` is set **only** from the server command line; there is no API to set it.
+`python -m app.cli admin grant|revoke|list --email ...` works on existing accounts.
+`admin create --email ... --name ... --password ...` makes a new administrator account with no workspace,
+already marked as e-mail confirmed; it refuses an address that already has an account. The password is a
+command-line argument, so it can stay in shell history. The flag opens `/api/admin/*` and **nothing
+else**: it does not make the person a member of any workspace, and a test asserts `load_membership` is
+unchanged. There is no re-authentication prompt (reason + audit only).
+
+What the console shows:
+
+* **Workspaces**: plan, state, usage counts and storage bytes, and the member list (name, e-mail,
+  account type, role, permissions, number of assigned events).
+* **Users** (every account): name, e-mail, account type, confirmed or not, active or disabled, open
+  session count, workspaces with plan, role and permissions, and files and bytes uploaded.
+* **Invoices**: billing details and, for offline payments, the recorded payer, reference and notes.
+* **Operations and storage**: workers, queues, mail states, the `admin.*` audit log, bytes by provider
+  and by user.
+
+It never shows photos, faces, guests, clients, CRM or portfolio content.
+
+What it can do to an account: change the account type, and disable or re-enable it (disabling signs the
+account out everywhere; administrators cannot disable themselves). Both need a reason and are written to
+the admin audit log. They are not workspace actions, so they do **not** appear in any workspace's
+Activity.
 
 ## 8. Account mail
 

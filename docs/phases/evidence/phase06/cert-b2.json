@@ -1,0 +1,70 @@
+{
+  "provider": "b2",
+  "bucket": "photolens",
+  "result": "PASS",
+  "passed": 11,
+  "failed": 0,
+  "checks": [
+    {
+      "check": "reachable + configuration probe",
+      "status": "PASS",
+      "detail": "{\"reachable\": true, \"versioning\": \"Enabled\"}"
+    },
+    {
+      "check": "put / stat / read-back with SHA-256",
+      "status": "PASS",
+      "detail": "65536 bytes round-trip, checksum header not relied on"
+    },
+    {
+      "check": "originals are immutable (no overwrite)",
+      "status": "PASS",
+      "detail": "second write to the same key refused"
+    },
+    {
+      "check": "signed PUT bound to length and type",
+      "status": "PASS",
+      "detail": "wrong length refused, wrong type refused, exact PUT accepted"
+    },
+    {
+      "check": "signed GET, filename neutralised, expiry",
+      "status": "PASS",
+      "detail": "signed GET ok, filename neutralised, expired URL refused"
+    },
+    {
+      "check": "anonymous read and listing denied",
+      "status": "PASS",
+      "detail": "anonymous GET 401, anonymous listing 401"
+    },
+    {
+      "check": "multipart upload, list_parts resume, assemble",
+      "status": "PASS",
+      "detail": "2 parts (5 MiB + 1 MiB) resumed via list_parts, assembled, bytes verified"
+    },
+    {
+      "check": "multipart abort",
+      "status": "PASS",
+      "detail": "abort leaves no open multipart upload"
+    },
+    {
+      "check": "browser CORS preflight for the portal origin",
+      "status": "PASS",
+      "detail": "preflight OK for http://localhost:5173; PUT response exposes ETag to the browser"
+    },
+    {
+      "check": "delete removes every version",
+      "status": "PASS",
+      "detail": "bucket versioning=Enabled; removed 2 object version(s) and 0 marker(s)"
+    },
+    {
+      "check": "cleanup: nothing left under this run's prefix",
+      "status": "PASS",
+      "detail": "0 objects, 0 open multipart uploads"
+    }
+  ],
+  "budget": {
+    "requests": 35,
+    "bytes": 6422529
+  },
+  "local_substitute": false,
+  "evidence": "live"
+}

@@ -9,35 +9,53 @@ workspace's own Activity so the owner can see it."""
 
 from __future__ import annotations
 
+import shutil
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select, update
 
-from app import notifications
-from app.api.billing import CheckoutIn
+from app import mailer, notifications, permissions, storageops, usage
 from app.audit import audit
 from app.billing import catalog, entitlements, gateway, invoices, service
 from app.config import get_settings
 from app.deps import DbSession, PlatformAdmin
 from app.models import (
+    ACCOUNT_TYPES,
+    ROLES,
+    UPLOAD_ACTIVE_STATES,
+    AiUsage,
     AuditEvent,
     BillingInvoice,
     BillingProfile,
+    DeletionTombstone,
+    DesktopDevice,
     Event,
+    EventAssignment,
     EventPass,
+    ExportJob,
+    FaceEmbedding,
     MediaAsset,
     Membership,
     Organization,
+    OutboundMessage,
     PaymentEvent,
     Plan,
+    ProcessingJob,
+    StorageObject,
     Subscription,
+    UploadSession,
     User,
+    UserSession,
+    WorkerHeartbeat,
+    WorkspaceInvitation,
 )
 from app.ratelimit import enforce
+from app.storage import get_storage
+from app.storage.providers import PROFILES
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -100,11 +118,47 @@ def overview(admin: PlatformAdmin, db: DbSession) -> dict:
             BillingInvoice.series == "INV", BillingInvoice.state == "paid", BillingInvoice.paid_at >= month
         )
     )
+    users_total = db.scalar(select(func.count()).select_from(User)) or 0
+    users_active = db.scalar(select(func.count()).where(User.is_active.is_(True))) or 0
+    users_verified = db.scalar(select(func.count()).where(User.email_verified_at.is_not(None))) or 0
+    by_acct: dict[str, int] = {}
+    for acct, n in db.execute(select(User.account_type, func.count()).group_by(User.account_type)):
+        key = acct or "invited"
+        by_acct[key] = by_acct.get(key, 0) + int(n)
+    storage_by_kind = {
+        kind: int(b or 0)
+        for kind, b in db.execute(select(StorageObject.kind, func.coalesce(func.sum(StorageObject.byte_size), 0)).group_by(StorageObject.kind))
+    }
+    export_bytes = int(
+        db.scalar(select(func.coalesce(func.sum(ExportJob.byte_size), 0)).where(ExportJob.storage_key.is_not(None))) or 0
+    )
+    storage_original = storage_by_kind.get("original", 0)
+    storage_total = sum(storage_by_kind.values()) + export_bytes
+    settings = get_settings()
+    default_pid = settings.storage_default_provider
+    ps = invoices.platform_settings(db)
+    stored_caps: dict[str, int | None] = dict(getattr(ps, "storage_caps", None) or {})
+    storage_cap = stored_caps[default_pid] if default_pid in stored_caps else _DEFAULT_STORAGE_CAPS.get(default_pid)
+    if storage_cap is None and default_pid == "local":
+        try:
+            storage_cap = int(shutil.disk_usage(settings.storage_root).total)
+        except OSError:
+            storage_cap = None
+    storage_free = max(0, storage_cap - storage_total) if storage_cap is not None else None
+    storage_used_pct = round(min(999.0, (storage_total / storage_cap) * 100), 1) if storage_cap else None
+    cutoff = datetime.now(UTC) - timedelta(seconds=60)
+    workers_online = db.scalar(select(func.count()).where(WorkerHeartbeat.seen_at >= cutoff)) or 0
     return {
         "workspaces": total, "suspended": suspended, "by_plan": by_plan, "by_state": by_state,
         "mrr_paise_estimate": mrr, "paid_this_month_paise": int(paid_month or 0),
         "open_orders": db.scalar(select(func.count()).where(BillingInvoice.state == "open")) or 0,
         "gateway": {"provider": gateway.provider_name(), "available": gateway.get_gateway() is not None},
+        "users_total": users_total, "users_active": users_active, "users_verified": users_verified,
+        "users_by_account_type": by_acct,
+        "storage_original_bytes": storage_original, "storage_total_bytes": storage_total,
+        "storage_provider": default_pid, "storage_cap_bytes": storage_cap,
+        "storage_free_bytes": storage_free, "storage_used_pct": storage_used_pct,
+        "workers_online": int(workers_online),
         "note": "The monthly figure is an estimate from active paid plans at today's catalogue prices; "
         "it is not accounting.",
     }
@@ -119,15 +173,47 @@ def _owners(db, org_id: uuid.UUID) -> list[dict]:
     return [{"name": n, "email": e, "verified": v is not None} for n, e, v in rows]
 
 
-def _row(db, org: Organization) -> dict:
+def _storage_map(db, org_ids: list[uuid.UUID]) -> dict[uuid.UUID, dict[str, int]]:
+    if not org_ids:
+        return {}
+    out: dict[uuid.UUID, dict[str, int]] = {oid: {"original": 0, "total": 0} for oid in org_ids}
+    for oid, kind, total in db.execute(
+        select(StorageObject.org_id, StorageObject.kind, func.coalesce(func.sum(StorageObject.byte_size), 0))
+        .where(StorageObject.org_id.in_(org_ids))
+        .group_by(StorageObject.org_id, StorageObject.kind)
+    ):
+        amt = int(total or 0)
+        out[oid]["total"] += amt
+        if kind == "original":
+            out[oid]["original"] += amt
+    for oid, total in db.execute(
+        select(UploadSession.org_id, func.coalesce(func.sum(UploadSession.reserved_bytes), 0))
+        .where(UploadSession.org_id.in_(org_ids), UploadSession.state.in_(UPLOAD_ACTIVE_STATES))
+        .group_by(UploadSession.org_id)
+    ):
+        out[oid]["original"] += int(total or 0)
+    for oid, total in db.execute(
+        select(ExportJob.org_id, func.coalesce(func.sum(ExportJob.byte_size), 0))
+        .where(ExportJob.org_id.in_(org_ids), ExportJob.storage_key.is_not(None))
+        .group_by(ExportJob.org_id)
+    ):
+        out[oid]["total"] += int(total or 0)
+    return out
+
+
+def _row(db, org: Organization, st: dict[str, int] | None = None) -> dict:
     ent = entitlements.effective(db, org)
     u = entitlements.usage_summary(db, org)
+    if st is None:
+        st = _storage_map(db, [org.id]).get(org.id, {"original": 0, "total": 0})
     return {
         "id": str(org.id), "name": org.name, "created_at": org.created_at,
         "owners": _owners(db, org.id), "plan_key": ent.plan_key, "plan_name": ent.plan_name,
         "state": ent.state, "period_end": ent.period_end, "suspended": org.suspended_at is not None,
         "frames_used": u["frames_used"], "events_used": u["events_used"], "seats_used": u["seats_used"],
         "frame_limit": ent.frame_limit,
+        "storage_original_bytes": st["original"], "storage_total_bytes": st["total"],
+        "storage_quota_bytes": usage.quota_for(org),
     }
 
 
@@ -136,6 +222,9 @@ def workspaces(
     admin: PlatformAdmin,
     db: DbSession,
     q: Annotated[str | None, Query(max_length=100)] = None,
+    plan: Annotated[str | None, Query(max_length=40)] = None,
+    suspended: bool | None = None,
+    sort: Literal["created_desc", "frames_desc", "storage_desc", "name_asc"] = "created_desc",
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> dict:
@@ -149,9 +238,39 @@ def workspaces(
             .where(Membership.role == "owner", User.email.ilike(like))
         )
         query = query.where(Organization.name.ilike(like) | Organization.id.in_(owner_match))
+    if plan:
+        if plan == catalog.FOUNDERS:
+            query = query.where(~Organization.id.in_(select(Subscription.org_id)))
+        else:
+            query = query.where(Organization.id.in_(select(Subscription.org_id).where(Subscription.plan_key == plan)))
+    if suspended is True:
+        query = query.where(Organization.suspended_at.is_not(None))
+    elif suspended is False:
+        query = query.where(Organization.suspended_at.is_(None))
+    if sort == "name_asc":
+        order_clauses = (func.lower(Organization.name).asc(), Organization.created_at.desc())
+    elif sort == "frames_desc":
+        frame_sub = (
+            select(func.count(MediaAsset.id))
+            .where(MediaAsset.org_id == Organization.id, MediaAsset.deleted_at.is_(None))
+            .correlate(Organization)
+            .scalar_subquery()
+        )
+        order_clauses = (frame_sub.desc(), Organization.created_at.desc())
+    elif sort == "storage_desc":
+        storage_sub = (
+            select(func.coalesce(func.sum(StorageObject.byte_size), 0))
+            .where(StorageObject.org_id == Organization.id, StorageObject.kind == "original")
+            .correlate(Organization)
+            .scalar_subquery()
+        )
+        order_clauses = (storage_sub.desc(), Organization.created_at.desc())
+    else:
+        order_clauses = (Organization.created_at.desc(),)
     total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
-    rows = db.scalars(query.order_by(Organization.created_at.desc()).offset(offset).limit(limit)).all()
-    return {"total": total, "items": [_row(db, o) for o in rows]}
+    rows = db.scalars(query.order_by(*order_clauses).offset(offset).limit(limit)).all()
+    st_map = _storage_map(db, [o.id for o in rows])
+    return {"total": total, "items": [_row(db, o, st_map.get(o.id)) for o in rows]}
 
 
 @router.get("/workspaces/{org_id}")
@@ -171,10 +290,100 @@ def workspace(org_id: uuid.UUID, admin: PlatformAdmin, db: DbSession) -> dict:
         .limit(30)
     ).all()
     bp = db.get(BillingProfile, org_id)
+    u_sum = usage.summary(db, org)
+    ev_rows = db.execute(
+        select(Event.kind, Event.state, func.count()).where(Event.org_id == org_id).group_by(Event.kind, Event.state)
+    ).all()
+    ev_active = sum(int(n) for k, st_, n in ev_rows if k == "event" and st_ == "active")
+    ev_archived = sum(int(n) for k, st_, n in ev_rows if st_ == "archived")
+    galleries = sum(int(n) for k, st_, n in ev_rows if k == "gallery" and st_ == "active")
+    job_counts = {
+        st_: int(n)
+        for st_, n in db.execute(
+            select(ProcessingJob.state, func.count()).where(ProcessingJob.org_id == org_id).group_by(ProcessingJob.state)
+        ).all()
+    }
+    quarantined = db.scalar(
+        select(func.count()).where(
+            MediaAsset.org_id == org_id, MediaAsset.status == "quarantined", MediaAsset.deleted_at.is_(None)
+        )
+    ) or 0
+    faces_indexed = db.scalar(select(func.count()).where(FaceEmbedding.org_id == org_id)) or 0
+    ai_row = db.execute(
+        select(
+            func.count(),
+            func.coalesce(func.sum(AiUsage.prompt_tokens), 0),
+            func.coalesce(func.sum(AiUsage.completion_tokens), 0),
+        ).where(AiUsage.org_id == org_id, AiUsage.created_at >= now - timedelta(days=30))
+    ).one()
+    inv_pending = db.scalar(
+        select(func.count()).where(
+            WorkspaceInvitation.org_id == org_id,
+            WorkspaceInvitation.accepted_at.is_(None),
+            WorkspaceInvitation.expires_at > now,
+        )
+    ) or 0
+    assign_counts = {
+        uid: int(n)
+        for uid, n in db.execute(
+            select(EventAssignment.user_id, func.count())
+            .where(EventAssignment.org_id == org_id)
+            .group_by(EventAssignment.user_id)
+        ).all()
+    }
+    member_rows = db.execute(
+        select(Membership, User)
+        .join(User, User.id == Membership.user_id)
+        .where(Membership.org_id == org_id)
+        .order_by(Membership.created_at.asc())
+    ).all()
+    members = [
+        {
+            "user_id": str(u.id),
+            "name": u.display_name,
+            "email": u.email,
+            "account_type": u.account_type,
+            "is_active": u.is_active,
+            "email_verified": u.email_verified_at is not None,
+            "role": m.role,
+            "role_label": permissions.ROLE_LABELS.get(m.role, m.role),
+            "granted_permissions": list(m.permissions or []),
+            "effective_permissions_count": len(permissions.resolve_member_permissions(m.role, m.permissions)),
+            "event_assignments_count": assign_counts.get(u.id, 0),
+            "joined_at": m.created_at,
+        }
+        for m, u in member_rows
+    ]
     return {
-        **_row(db, org),
+        **_row(db, org, {"original": u_sum.charged_bytes, "total": u_sum.original_bytes + u_sum.preview_bytes + u_sum.thumbnail_bytes + u_sum.export_bytes}),
         "suspended_at": org.suspended_at, "suspended_reason": org.suspended_reason,
-        "storage_quota_bytes": org.storage_quota_bytes,
+        "storage": {
+            "original_bytes": u_sum.original_bytes,
+            "preview_bytes": u_sum.preview_bytes,
+            "small_bytes": u_sum.thumbnail_bytes,
+            "export_bytes": u_sum.export_bytes,
+            "reserved_bytes": u_sum.reserved_bytes,
+            "total_bytes": u_sum.original_bytes + u_sum.preview_bytes + u_sum.thumbnail_bytes + u_sum.export_bytes,
+            "charged_bytes": u_sum.charged_bytes,
+            "available_bytes": u_sum.available_bytes,
+            "quota_bytes": u_sum.quota_bytes,
+            "pending_uploads": u_sum.pending_uploads,
+        },
+        "events_breakdown": {"active": ev_active, "archived": ev_archived, "galleries": galleries},
+        "processing": {
+            "queued": job_counts.get("queued", 0),
+            "leased": job_counts.get("leased", 0),
+            "failed": job_counts.get("failed", 0),
+            "quarantined_assets": int(quarantined),
+            "faces_indexed": int(faces_indexed),
+        },
+        "ai_30d": {
+            "calls": int(ai_row[0] or 0),
+            "prompt_tokens": int(ai_row[1] or 0),
+            "completion_tokens": int(ai_row[2] or 0),
+        },
+        "invitations_pending": int(inv_pending),
+        "members": members,
         "subscription": None
         if sub is None
         else {
@@ -193,7 +402,10 @@ def workspace(org_id: uuid.UUID, admin: PlatformAdmin, db: DbSession) -> dict:
             for p in passes
         ],
         "invoices": [
-            {k: v for k, v in invoices.invoice_out(i).items() if k not in ("lines", "customer", "supplier")}
+            {
+                **{k: v for k, v in invoices.invoice_out(i, include_admin_fields=True).items() if k not in ("lines", "customer", "supplier")},
+                "description": ((i.lines or [{}])[0].get("description") if i.lines else None) or i.kind,
+            }
             for i in invs
         ],
         "admin_actions": [
@@ -373,19 +585,129 @@ def unsuspend(org_id: uuid.UUID, body: Why, admin: PlatformAdmin, db: DbSession)
 # =========================================================================================
 # money
 # =========================================================================================
-class RecordPayment(CheckoutIn):
-    reference: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=80)]
+_OfflineChannel = Literal["bank", "upi", "cash", "cheque", "card", "other"]
+_TransferMode = Literal["IMPS", "NEFT", "RTGS", "SWIFT", "Wire"]
+
+
+def _empty_to_none(v):
+    if isinstance(v, str):
+        v = v.strip()
+        return v or None
+    return v
+
+
+class ManualLineIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    description: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=200)]
+    quantity: int = Field(default=1, ge=1, le=1000)
+    unit_paise: int = Field(ge=100, le=50_000_000_00)
+
+
+class _OfflineMetaBase(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    channel: _OfflineChannel = "other"
+    received_on: date | None = None
+    payer_name: Annotated[str | None, StringConstraints(strip_whitespace=True, max_length=120)] = None
+    payer_contact: Annotated[str | None, StringConstraints(strip_whitespace=True, max_length=80)] = None
+    bank_name: Annotated[str | None, StringConstraints(strip_whitespace=True, max_length=120)] = None
+    transfer_mode: _TransferMode | None = None
+    account_last4: Annotated[str | None, StringConstraints(strip_whitespace=True, pattern=r"^\d{4}$")] = None
+    upi_id: Annotated[str | None, StringConstraints(strip_whitespace=True, max_length=100)] = None
+    upi_app: Annotated[str | None, StringConstraints(strip_whitespace=True, max_length=40)] = None
+    cheque_number: Annotated[str | None, StringConstraints(strip_whitespace=True, max_length=30)] = None
+    cheque_date: date | None = None
+    branch: Annotated[str | None, StringConstraints(strip_whitespace=True, max_length=100)] = None
+    card_network: Annotated[str | None, StringConstraints(strip_whitespace=True, max_length=30)] = None
+    card_last4: Annotated[str | None, StringConstraints(strip_whitespace=True, pattern=r"^\d{4}$")] = None
+    custom_method: Annotated[str | None, StringConstraints(strip_whitespace=True, max_length=60)] = None
+    notes: Annotated[str | None, StringConstraints(strip_whitespace=True, max_length=400)] = None
+
+    @field_validator(
+        "received_on",
+        "payer_name",
+        "payer_contact",
+        "bank_name",
+        "transfer_mode",
+        "account_last4",
+        "upi_id",
+        "upi_app",
+        "cheque_number",
+        "cheque_date",
+        "branch",
+        "card_network",
+        "card_last4",
+        "custom_method",
+        "notes",
+        mode="before",
+    )
+    @classmethod
+    def _clean_blank(cls, v):
+        return _empty_to_none(v)
+
+
+def _build_payment_details(body: _OfflineMetaBase, reference: str | None) -> dict:
+    details: dict[str, object] = {
+        "channel": body.channel,
+        "received_on": (body.received_on or datetime.now(invoices.IST).date()).isoformat(),
+    }
+    if reference:
+        details["reference"] = reference
+    for key in (
+        "payer_name",
+        "payer_contact",
+        "bank_name",
+        "transfer_mode",
+        "account_last4",
+        "upi_id",
+        "upi_app",
+        "cheque_number",
+        "branch",
+        "card_network",
+        "card_last4",
+        "custom_method",
+        "notes",
+    ):
+        val = getattr(body, key)
+        if val:
+            details[key] = val
+    if body.cheque_date is not None:
+        details["cheque_date"] = body.cheque_date.isoformat()
+    return details
+
+
+class RecordPayment(_OfflineMetaBase):
+    kind: Literal["subscription", "addon", "pass", "manual"]
+    plan: str | None = Field(default=None, max_length=40)
+    cycle: Literal["monthly", "quarterly", "half_yearly", "annual"] | None = None
+    extra_frames: int = Field(default=0, ge=0, le=60)
+    extra_seats: int = Field(default=0, ge=0, le=50)
+    addon: Literal["frames", "seats"] | None = None
+    qty: int = Field(default=1, ge=1, le=60)
+    sku: str | None = Field(default=None, max_length=20)
+    lines: list[ManualLineIn] = Field(default_factory=list, max_length=20)
+    collect_now: bool = True
+    reference: Annotated[str | None, StringConstraints(strip_whitespace=True, max_length=80)] = None
     reason: Reason
+
+    @field_validator("plan", "cycle", "addon", "sku", "reference", mode="before")
+    @classmethod
+    def _clean_order_blanks(cls, v):
+        return _empty_to_none(v)
 
 
 @router.post("/workspaces/{org_id}/record-payment", status_code=status.HTTP_201_CREATED)
 def record_payment(
     org_id: uuid.UUID, body: RecordPayment, admin: PlatformAdmin, db: DbSession
 ) -> dict:
-    """A payment that arrived outside the gateway (bank transfer, UPI link): make the order and mark it
-    paid in one step. The reference (a bank reference, say) is kept on the invoice."""
+    """Collect an offline payment (bank transfer, UPI, cash, cheque, card, manual charge) or raise
+    an open order awaiting offline payment. Platform administrators only."""
     _write(db, admin)
     org = _org(db, org_id)
+    if body.collect_now and (not body.reference or len(body.reference.strip()) < 2):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            {"code": "reference_required", "message": "Enter a payment reference or UTR (at least 2 characters)."},
+        )
     try:
         if body.kind == "subscription":
             if not (body.plan and body.cycle):
@@ -399,6 +721,14 @@ def record_payment(
             if sub is None or not body.addon:
                 raise ValueError("no_paid_plan")
             inv = invoices.addon_order(db, org, sub, body.addon, body.qty, admin.id)
+        elif body.kind == "manual":
+            if not body.lines:
+                raise ValueError("missing_lines")
+            line_dicts = [
+                invoices.line(item.description, item.quantity, item.unit_paise)
+                for item in body.lines
+            ]
+            inv = invoices.manual_order(db, org, line_dicts, reason=body.reason, created_by=admin.id)
         else:
             if not body.sku:
                 raise ValueError("missing_choice")
@@ -407,16 +737,53 @@ def record_payment(
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, {"code": str(exc), "message": "That purchase is not possible."}
         ) from None
-    invoices.mark_paid(db, inv, method="offline", payment_ref=body.reference)
-    service.after_paid(db, inv, actor=admin.id, how="offline")
-    _record(db, admin, org_id, "admin.payment_recorded", body.reason, number=inv.number,
-            total_paise=inv.total_paise)
+    if body.collect_now:
+        ref = (body.reference or "").strip()
+        details = _build_payment_details(body, ref)
+        invoices.mark_paid(
+            db,
+            inv,
+            method="offline",
+            payment_ref=ref,
+            channel=body.channel,
+            payment_details=details,
+            collected_by=admin.id,
+        )
+        inv.reason = body.reason
+        service.after_paid(db, inv, actor=admin.id, how=f"offline:{body.channel}")
+        _record(
+            db,
+            admin,
+            org_id,
+            "admin.payment_recorded",
+            body.reason,
+            number=inv.number,
+            total_paise=inv.total_paise,
+            channel=body.channel,
+            reference=ref,
+        )
+    else:
+        _record(
+            db,
+            admin,
+            org_id,
+            "admin.invoice_created",
+            body.reason,
+            invoice_id=str(inv.id),
+            kind=inv.kind,
+            total_paise=inv.total_paise,
+        )
+        _tell_owners(
+            db,
+            org_id,
+            "An invoice order was raised by platform support",
+            f"Amount: {service.rupees(inv.total_paise)} including GST.",
+        )
     db.commit()
-    return invoices.invoice_out(inv)
+    return invoices.invoice_out(inv, include_admin_fields=True)
 
 
-class MarkPaid(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class MarkPaid(_OfflineMetaBase):
     reference: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=80)]
     reason: Reason
 
@@ -427,13 +794,45 @@ def mark_paid(invoice_id: uuid.UUID, body: MarkPaid, admin: PlatformAdmin, db: D
     inv = db.scalar(select(BillingInvoice).where(BillingInvoice.id == invoice_id).with_for_update())
     if inv is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Invoice not found")
-    if not invoices.mark_paid(db, inv, method="offline", payment_ref=body.reference):
+    details = _build_payment_details(body, body.reference)
+    if not invoices.mark_paid(
+        db,
+        inv,
+        method="offline",
+        payment_ref=body.reference,
+        channel=body.channel,
+        payment_details=details,
+        collected_by=admin.id,
+    ):
         raise HTTPException(status.HTTP_409_CONFLICT, "This order is not waiting for payment.")
-    service.after_paid(db, inv, actor=admin.id, how="offline")
-    _record(db, admin, inv.org_id, "admin.payment_recorded", body.reason, number=inv.number,
-            total_paise=inv.total_paise)
+    inv.reason = body.reason
+    service.after_paid(db, inv, actor=admin.id, how=f"offline:{body.channel}")
+    _record(
+        db,
+        admin,
+        inv.org_id,
+        "admin.payment_recorded",
+        body.reason,
+        number=inv.number,
+        total_paise=inv.total_paise,
+        channel=body.channel,
+        reference=body.reference,
+    )
     db.commit()
-    return invoices.invoice_out(inv)
+    return invoices.invoice_out(inv, include_admin_fields=True)
+
+
+@router.post("/invoices/{invoice_id}/void")
+def void_invoice(invoice_id: uuid.UUID, body: Why, admin: PlatformAdmin, db: DbSession) -> dict:
+    _write(db, admin)
+    inv = db.scalar(select(BillingInvoice).where(BillingInvoice.id == invoice_id).with_for_update())
+    if inv is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Invoice not found")
+    if not invoices.void_order(db, inv, body.reason):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Only an open order can be cancelled.")
+    _record(db, admin, inv.org_id, "admin.invoice_voided", body.reason, invoice_id=str(inv.id), total_paise=inv.total_paise)
+    db.commit()
+    return invoices.invoice_out(inv, include_admin_fields=True)
 
 
 @router.post("/invoices/{invoice_id}/credit-note", status_code=status.HTTP_201_CREATED)
@@ -447,30 +846,129 @@ def credit_note(invoice_id: uuid.UUID, body: Why, admin: PlatformAdmin, db: DbSe
         raise HTTPException(status.HTTP_409_CONFLICT, "Only a paid invoice that has no credit note can be credited.")
     _record(db, admin, inv.org_id, "admin.credit_note", body.reason, number=cn.number, of=inv.number)
     db.commit()
-    return invoices.invoice_out(cn)
+    return invoices.invoice_out(cn, include_admin_fields=True)
+
+
+@router.get("/invoices/{invoice_id}")
+def invoice_detail(invoice_id: uuid.UUID, admin: PlatformAdmin, db: DbSession) -> dict:
+    _read(db, admin)
+    inv = db.get(BillingInvoice, invoice_id)
+    if inv is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Invoice not found")
+    org = db.get(Organization, inv.org_id)
+    collector = db.get(User, inv.collected_by) if inv.collected_by else None
+    out = invoices.invoice_out(inv, include_admin_fields=True)
+    out["org_id"] = str(inv.org_id)
+    out["org_name"] = org.name if org else None
+    out["collected_by_email"] = collector.email if collector else None
+    out["collected_by_name"] = collector.display_name if collector else None
+    out["gst_percent"] = get_settings().gst_rate_percent
+    out["review_note"] = (
+        None
+        if (inv.supplier or {}).get("certified")
+        else "Layout draft: not reviewed by a chartered accountant and not a certified tax invoice until "
+        "the supplier's registration details are set."
+    )
+    return out
+
+
+def _invoice_summary(db) -> dict:
+    month_start = datetime.now(UTC).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    total_collected = db.scalar(
+        select(func.coalesce(func.sum(BillingInvoice.total_paise), 0)).where(
+            BillingInvoice.state == "paid",
+            BillingInvoice.series == "INV",
+            BillingInvoice.voided_at.is_(None),
+            BillingInvoice.provider != "fake",
+        )
+    ) or 0
+    paid_month = db.scalar(
+        select(func.coalesce(func.sum(BillingInvoice.total_paise), 0)).where(
+            BillingInvoice.state == "paid",
+            BillingInvoice.series == "INV",
+            BillingInvoice.voided_at.is_(None),
+            BillingInvoice.paid_at >= month_start,
+            BillingInvoice.provider != "fake",
+        )
+    ) or 0
+    offline_row = db.execute(
+        select(func.count(), func.coalesce(func.sum(BillingInvoice.total_paise), 0)).where(
+            BillingInvoice.state == "paid",
+            BillingInvoice.series == "INV",
+            BillingInvoice.voided_at.is_(None),
+            BillingInvoice.paid_method == "offline",
+        )
+    ).one()
+    paid_count = db.scalar(
+        select(func.count()).where(BillingInvoice.state == "paid", BillingInvoice.series == "INV")
+    ) or 0
+    open_row = db.execute(
+        select(func.count(), func.coalesce(func.sum(BillingInvoice.total_paise), 0)).where(
+            BillingInvoice.state == "open"
+        )
+    ).one()
+    return {
+        "total_collected_paise": int(total_collected),
+        "paid_this_month_paise": int(paid_month),
+        "offline_count": int(offline_row[0] or 0),
+        "offline_collected_paise": int(offline_row[1] or 0),
+        "paid_count": int(paid_count),
+        "open_count": int(open_row[0] or 0),
+        "open_paise": int(open_row[1] or 0),
+    }
 
 
 @router.get("/invoices")
 def all_invoices(
     admin: PlatformAdmin,
     db: DbSession,
-    state: Annotated[Literal["open", "paid", "void"] | None, Query()] = None,
+    org_id: uuid.UUID | None = None,
+    q: Annotated[str | None, Query(max_length=100)] = None,
+    state: Annotated[Literal["open", "paid", "credited", "void"] | None, Query()] = None,
+    channel: Annotated[Literal["gateway", "bank", "upi", "cash", "cheque", "card", "other"] | None, Query()] = None,
+    kind: Annotated[Literal["subscription", "event_pass", "addon", "manual", "credit_note"] | None, Query()] = None,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> dict:
     _read(db, admin)
-    q = select(BillingInvoice)
-    if state:
-        q = q.where(BillingInvoice.state == state)
-    total = db.scalar(select(func.count()).select_from(q.subquery())) or 0
-    rows = db.scalars(q.order_by(BillingInvoice.created_at.desc()).offset(offset).limit(limit)).all()
+    query = select(BillingInvoice)
+    if org_id is not None:
+        query = query.where(BillingInvoice.org_id == org_id)
+    if state == "credited":
+        query = query.where(BillingInvoice.state == "paid", BillingInvoice.voided_at.is_not(None))
+    elif state:
+        query = query.where(BillingInvoice.state == state)
+    if channel:
+        query = query.where(BillingInvoice.payment_channel == channel)
+    if kind:
+        query = query.where(BillingInvoice.kind == kind)
+    if q:
+        like = f"%{q.strip()}%"
+        org_match = select(Organization.id).where(Organization.name.ilike(like))
+        query = query.where(
+            or_(
+                BillingInvoice.number.ilike(like),
+                BillingInvoice.provider_payment_ref.ilike(like),
+                BillingInvoice.reason.ilike(like),
+                BillingInvoice.org_id.in_(org_match),
+                BillingInvoice.payment_details["upi_id"].astext.ilike(like),
+                BillingInvoice.payment_details["payer_name"].astext.ilike(like),
+                BillingInvoice.payment_details["bank_name"].astext.ilike(like),
+                BillingInvoice.payment_details["cheque_number"].astext.ilike(like),
+            )
+        )
+    total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
+    rows = db.scalars(query.order_by(BillingInvoice.created_at.desc()).offset(offset).limit(limit)).all()
     names = {o.id: o.name for o in db.scalars(select(Organization).where(Organization.id.in_([r.org_id for r in rows])))} if rows else {}
     items = []
     for r in rows:
-        d = {k: v for k, v in invoices.invoice_out(r).items() if k not in ("lines", "customer", "supplier")}
+        d = {k: v for k, v in invoices.invoice_out(r, include_admin_fields=True).items() if k not in ("lines", "customer", "supplier")}
+        lines = r.lines or []
+        d["description"] = (lines[0].get("description") if lines else None) or r.kind
+        d["payer_name"] = (r.payment_details or {}).get("payer_name")
         d["org_id"], d["org_name"] = str(r.org_id), names.get(r.org_id)
         items.append(d)
-    return {"total": total, "items": items}
+    return {"total": int(total), "summary": _invoice_summary(db), "items": items}
 
 
 # =========================================================================================
@@ -578,12 +1076,880 @@ def put_platform_settings(body: SettingsIn, admin: PlatformAdmin, db: DbSession)
 
 
 @router.get("/webhooks")
-def webhooks(admin: PlatformAdmin, db: DbSession) -> list[dict]:
+def webhooks(
+    admin: PlatformAdmin,
+    db: DbSession,
+    paginated: bool = False,
+    provider: Annotated[str | None, Query(max_length=40)] = None,
+    state: Annotated[str | None, Query(max_length=30)] = None,
+    q: Annotated[str | None, Query(max_length=100)] = None,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+) -> list[dict] | dict:
     _read(db, admin)
-    rows = db.scalars(select(PaymentEvent).order_by(PaymentEvent.received_at.desc()).limit(100)).all()
-    return [
-        {"id": str(r.id), "provider": r.provider, "event_id": r.event_id, "kind": r.kind,
-         "state": r.state, "note": r.note, "amount_paise": r.amount_paise, "received_at": r.received_at,
-         "org_id": str(r.org_id) if r.org_id else None}
-        for r in rows
+    if not paginated:
+        rows = db.scalars(select(PaymentEvent).order_by(PaymentEvent.received_at.desc()).limit(100)).all()
+        return [
+            {"id": str(r.id), "provider": r.provider, "event_id": r.event_id, "kind": r.kind,
+             "state": r.state, "note": r.note, "amount_paise": r.amount_paise, "received_at": r.received_at,
+             "org_id": str(r.org_id) if r.org_id else None}
+            for r in rows
+        ]
+    query = select(PaymentEvent)
+    if provider:
+        query = query.where(PaymentEvent.provider == provider)
+    if state:
+        query = query.where(PaymentEvent.state == state)
+    if q:
+        like = f"%{q.strip()}%"
+        org_match = select(Organization.id).where(Organization.name.ilike(like))
+        query = query.where(
+            or_(
+                PaymentEvent.event_id.ilike(like),
+                PaymentEvent.kind.ilike(like),
+                PaymentEvent.note.ilike(like),
+                PaymentEvent.ref.ilike(like),
+                PaymentEvent.org_id.in_(org_match),
+            )
+        )
+    total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
+    rows = db.scalars(query.order_by(PaymentEvent.received_at.desc()).offset(offset).limit(limit)).all()
+    org_ids = {r.org_id for r in rows if r.org_id}
+    org_names = (
+        {o.id: o.name for o in db.scalars(select(Organization).where(Organization.id.in_(org_ids)))}
+        if org_ids
+        else {}
+    )
+    return {
+        "total": int(total),
+        "items": [
+            {
+                "id": str(r.id), "provider": r.provider, "event_id": r.event_id, "kind": r.kind,
+                "state": r.state, "note": r.note, "amount_paise": r.amount_paise, "received_at": r.received_at,
+                "org_id": str(r.org_id) if r.org_id else None,
+                "org_name": org_names.get(r.org_id) if r.org_id else None,
+            }
+            for r in rows
+        ],
+    }
+
+
+# =========================================================================================
+# users & access directory
+# =========================================================================================
+def _user_summary(db) -> dict:
+    total = db.scalar(select(func.count()).select_from(User)) or 0
+    active = db.scalar(select(func.count()).where(User.is_active.is_(True))) or 0
+    verified = db.scalar(select(func.count()).where(User.email_verified_at.is_not(None))) or 0
+    admins = db.scalar(select(func.count()).where(User.is_platform_admin.is_(True))) or 0
+    by_type: dict[str, int] = {}
+    for acct, n in db.execute(select(User.account_type, func.count()).group_by(User.account_type)):
+        k = acct or "invited"
+        by_type[k] = by_type.get(k, 0) + int(n)
+    return {
+        "total": int(total),
+        "active": int(active),
+        "disabled": int(total - active),
+        "verified": int(verified),
+        "admins": int(admins),
+        "by_account_type": by_type,
+    }
+
+
+def _user_obj(db, user_id: uuid.UUID) -> User:
+    u = db.get(User, user_id)
+    if u is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "User not found")
+    return u
+
+
+@router.get("/users")
+def users(
+    admin: PlatformAdmin,
+    db: DbSession,
+    q: Annotated[str | None, Query(max_length=100)] = None,
+    account_type: Annotated[Literal["photographer", "studio", "organizer", "invited"] | None, Query()] = None,
+    user_status: Annotated[Literal["active", "disabled"] | None, Query(alias="status")] = None,
+    verified: bool | None = None,
+    role: Annotated[str | None, Query(max_length=30)] = None,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+) -> dict:
+    _read(db, admin)
+    if role and role not in ROLES:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown role filter")
+    query = select(User)
+    if q:
+        like = f"%{q.strip()}%"
+        query = query.where(User.email.ilike(like) | User.display_name.ilike(like))
+    if account_type == "invited":
+        query = query.where(User.account_type.is_(None))
+    elif account_type is not None:
+        query = query.where(User.account_type == account_type)
+    if user_status == "active":
+        query = query.where(User.is_active.is_(True))
+    elif user_status == "disabled":
+        query = query.where(User.is_active.is_(False))
+    if verified is True:
+        query = query.where(User.email_verified_at.is_not(None))
+    elif verified is False:
+        query = query.where(User.email_verified_at.is_(None))
+    if role:
+        query = query.where(User.id.in_(select(Membership.user_id).where(Membership.role == role)))
+
+    total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
+    rows = db.scalars(query.order_by(User.created_at.desc()).offset(offset).limit(limit)).all()
+    uids = [u.id for u in rows]
+    now = datetime.now(UTC)
+
+    mem_by_user: dict[uuid.UUID, list[str]] = {uid: [] for uid in uids}
+    if uids:
+        for uid, r in db.execute(select(Membership.user_id, Membership.role).where(Membership.user_id.in_(uids))):
+            mem_by_user[uid].append(r)
+
+    sess_by_user: dict[uuid.UUID, int] = {}
+    if uids:
+        for uid, n in db.execute(
+            select(UserSession.user_id, func.count())
+            .where(
+                UserSession.user_id.in_(uids),
+                UserSession.revoked_at.is_(None),
+                UserSession.expires_at > now,
+            )
+            .group_by(UserSession.user_id)
+        ):
+            sess_by_user[uid] = int(n)
+
+    items = [
+        {
+            "id": str(u.id),
+            "email": u.email,
+            "display_name": u.display_name,
+            "account_type": u.account_type,
+            "can_create_workspace": permissions.can_create_workspace(u.account_type),
+            "is_active": u.is_active,
+            "email_verified": u.email_verified_at is not None,
+            "is_platform_admin": u.is_platform_admin,
+            "created_at": u.created_at,
+            "workspaces_count": len(mem_by_user[u.id]),
+            "roles": sorted(set(mem_by_user[u.id])),
+            "active_sessions_count": sess_by_user.get(u.id, 0),
+        }
+        for u in rows
     ]
+    return {"total": int(total), "summary": _user_summary(db), "items": items}
+
+
+@router.get("/users/{user_id}")
+def user_detail(user_id: uuid.UUID, admin: PlatformAdmin, db: DbSession) -> dict:
+    _read(db, admin)
+    u = _user_obj(db, user_id)
+    now = datetime.now(UTC)
+    active_sessions = db.scalar(
+        select(func.count()).where(
+            UserSession.user_id == u.id,
+            UserSession.revoked_at.is_(None),
+            UserSession.expires_at > now,
+        )
+    ) or 0
+    mem_rows = db.execute(
+        select(Membership, Organization)
+        .join(Organization, Organization.id == Membership.org_id)
+        .where(Membership.user_id == u.id)
+        .order_by(Membership.created_at.asc())
+    ).all()
+    assign_counts = {
+        oid: int(n)
+        for oid, n in db.execute(
+            select(EventAssignment.org_id, func.count())
+            .where(EventAssignment.user_id == u.id)
+            .group_by(EventAssignment.org_id)
+        ).all()
+    }
+    memberships = []
+    for m, org in mem_rows:
+        ent = entitlements.effective(db, org)
+        eff = sorted(permissions.resolve_member_permissions(m.role, m.permissions))
+        memberships.append(
+            {
+                "org_id": str(org.id),
+                "org_name": org.name,
+                "plan_key": ent.plan_key,
+                "plan_name": ent.plan_name,
+                "suspended": org.suspended_at is not None,
+                "role": m.role,
+                "role_label": permissions.ROLE_LABELS.get(m.role, m.role),
+                "granted_permissions": list(m.permissions or []),
+                "effective_permissions": eff,
+                "event_assignments_count": assign_counts.get(org.id, 0),
+                "joined_at": m.created_at,
+            }
+        )
+    actions = db.scalars(
+        select(AuditEvent)
+        .where(AuditEvent.object_type == "user", AuditEvent.object_id == str(u.id), AuditEvent.action.like("admin.%"))
+        .order_by(AuditEvent.id.desc())
+        .limit(30)
+    ).all()
+    return {
+        "id": str(u.id),
+        "email": u.email,
+        "display_name": u.display_name,
+        "account_type": u.account_type,
+        "can_create_workspace": permissions.can_create_workspace(u.account_type),
+        "is_active": u.is_active,
+        "email_verified": u.email_verified_at is not None,
+        "email_verified_at": u.email_verified_at,
+        "is_platform_admin": u.is_platform_admin,
+        "created_at": u.created_at,
+        "active_sessions_count": int(active_sessions),
+        "memberships": memberships,
+        "storage": _user_storage_map(db, only_user_id=u.id).get(
+            u.id,
+            {
+                "files_count": 0, "trashed_files_count": 0,
+                "original_bytes": 0, "preview_bytes": 0, "small_bytes": 0,
+                "export_bytes": 0, "reserved_bytes": 0, "trashed_bytes": 0,
+                "total_bytes": 0, "by_backend": {},
+            },
+        ),
+        "admin_actions": [
+            {
+                "at": a.created_at,
+                "action": a.action,
+                "reason": (a.meta or {}).get("reason"),
+                "actor": str(a.actor_user_id) if a.actor_user_id else "cli",
+            }
+            for a in actions
+        ],
+    }
+
+
+class UserAccountTypeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    account_type: Literal["photographer", "studio", "organizer"]
+    reason: Reason
+
+
+@router.post("/users/{user_id}/account-type")
+def set_user_account_type(
+    user_id: uuid.UUID, body: UserAccountTypeIn, admin: PlatformAdmin, db: DbSession
+) -> dict:
+    _write(db, admin)
+    if body.account_type not in ACCOUNT_TYPES:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Invalid account type")
+    u = _user_obj(db, user_id)
+    prev = u.account_type
+    u.account_type = body.account_type
+    audit(
+        db, "admin.user_account_type_changed", actor=admin.id, object_type="user", object_id=u.id,
+        reason=body.reason, previous=prev, account_type=body.account_type,
+    )
+    db.commit()
+    return {
+        "id": str(u.id),
+        "account_type": u.account_type,
+        "can_create_workspace": permissions.can_create_workspace(u.account_type),
+    }
+
+
+class UserStatusIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    is_active: bool
+    reason: Reason
+
+
+@router.post("/users/{user_id}/status")
+def set_user_status(
+    user_id: uuid.UUID, body: UserStatusIn, admin: PlatformAdmin, db: DbSession
+) -> dict:
+    _write(db, admin)
+    u = _user_obj(db, user_id)
+    if u.id == admin.id and not body.is_active:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            {"code": "self_deactivate", "message": "You cannot deactivate your own administrator account."},
+        )
+    u.is_active = body.is_active
+    now = datetime.now(UTC)
+    if not body.is_active:
+        db.execute(
+            update(UserSession)
+            .where(UserSession.user_id == u.id, UserSession.revoked_at.is_(None))
+            .values(revoked_at=now)
+        )
+    audit(
+        db, "admin.user_reactivated" if body.is_active else "admin.user_deactivated",
+        actor=admin.id, object_type="user", object_id=u.id, reason=body.reason,
+    )
+    db.commit()
+    return {"id": str(u.id), "is_active": u.is_active}
+
+
+# =========================================================================================
+# platform health, operations & audit feed
+# =========================================================================================
+@router.get("/operations")
+def operations(admin: PlatformAdmin, db: DbSession) -> dict:
+    _read(db, admin)
+    now = datetime.now(UTC)
+    cutoff = now - timedelta(seconds=60)
+    workers = [
+        {
+            "worker_id": w.worker_id,
+            "started_at": w.started_at,
+            "seen_at": w.seen_at,
+            "online": w.seen_at >= cutoff,
+        }
+        for w in db.scalars(select(WorkerHeartbeat).order_by(WorkerHeartbeat.seen_at.desc()).limit(50))
+    ]
+    queue = storageops.queue_stats(db)
+    quarantined = db.scalar(
+        select(func.count()).where(MediaAsset.status == "quarantined", MediaAsset.deleted_at.is_(None))
+    ) or 0
+    mail_states = {
+        st_: int(n)
+        for st_, n in db.execute(select(OutboundMessage.state, func.count()).group_by(OutboundMessage.state)).all()
+    }
+    mail_failures = {
+        code or "unknown": int(n)
+        for code, n in db.execute(
+            select(OutboundMessage.failure_code, func.count())
+            .where(OutboundMessage.state == "failed")
+            .group_by(OutboundMessage.failure_code)
+        ).all()
+    }
+    storage_rows = [
+        {"backend": backend, "kind": kind, "objects": int(n), "bytes": int(b or 0)}
+        for backend, kind, n, b in db.execute(
+            select(
+                StorageObject.backend,
+                StorageObject.kind,
+                func.count(),
+                func.coalesce(func.sum(StorageObject.byte_size), 0),
+            ).group_by(StorageObject.backend, StorageObject.kind)
+        ).all()
+    ]
+    pending_tombstones = db.scalar(select(func.count()).select_from(DeletionTombstone)) or 0
+    active_exports = db.scalar(
+        select(func.count()).where(ExportJob.expires_at > now, ExportJob.state.in_(("queued", "building", "ready")))
+    ) or 0
+    dev_active = db.scalar(select(func.count()).where(DesktopDevice.revoked_at.is_(None))) or 0
+    dev_revoked = db.scalar(select(func.count()).where(DesktopDevice.revoked_at.is_not(None))) or 0
+    return {
+        "workers": workers,
+        "queue": {**queue, "quarantined_assets": int(quarantined)},
+        "mail": {
+            "configured": mailer.configured(),
+            "problem": mailer.problem(),
+            "by_state": mail_states,
+            "failures": mail_failures,
+        },
+        "storage": {
+            "by_backend_kind": storage_rows,
+            "pending_tombstones": int(pending_tombstones),
+            "active_exports": int(active_exports),
+        },
+        "desktop_devices": {"active": int(dev_active), "revoked": int(dev_revoked)},
+    }
+
+
+@router.get("/audit")
+def admin_audit(
+    admin: PlatformAdmin,
+    db: DbSession,
+    q: Annotated[str | None, Query(max_length=100)] = None,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+) -> dict:
+    _read(db, admin)
+    query = select(AuditEvent).where(AuditEvent.action.like("admin.%"))
+    if q:
+        like = f"%{q.strip()}%"
+        query = query.where(AuditEvent.action.ilike(like) | AuditEvent.meta["reason"].astext.ilike(like))
+    total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
+    rows = db.scalars(query.order_by(AuditEvent.id.desc()).offset(offset).limit(limit)).all()
+    org_ids = {r.org_id for r in rows if r.org_id}
+    actor_ids = {r.actor_user_id for r in rows if r.actor_user_id}
+    org_names = (
+        {o.id: o.name for o in db.scalars(select(Organization).where(Organization.id.in_(org_ids)))}
+        if org_ids
+        else {}
+    )
+    actor_emails = (
+        {u.id: u.email for u in db.scalars(select(User).where(User.id.in_(actor_ids)))}
+        if actor_ids
+        else {}
+    )
+    return {
+        "total": int(total),
+        "items": [
+            {
+                "id": r.id,
+                "at": r.created_at,
+                "action": r.action,
+                "object_type": r.object_type,
+                "object_id": r.object_id,
+                "org_id": str(r.org_id) if r.org_id else None,
+                "org_name": org_names.get(r.org_id) if r.org_id else None,
+                "actor_email": actor_emails.get(r.actor_user_id) if r.actor_user_id else "CLI",
+                "reason": (r.meta or {}).get("reason"),
+            }
+            for r in rows
+        ],
+    }
+
+
+# =========================================================================================
+# storage analytics, caps & per-user disk usage
+# =========================================================================================
+_DEFAULT_STORAGE_CAPS: dict[str, int] = {"b2": 10 * 1024**3}
+_ALLOWED_PROVIDERS = ("local", "local_s3", "b2", "idrive_e2")
+_KIND_MAP = {"original": "original_bytes", "preview": "preview_bytes", "thumb": "small_bytes"}
+
+
+def _empty_user_storage() -> dict:
+    return {
+        "files_count": 0,
+        "trashed_files_count": 0,
+        "original_bytes": 0,
+        "preview_bytes": 0,
+        "small_bytes": 0,
+        "export_bytes": 0,
+        "reserved_bytes": 0,
+        "trashed_bytes": 0,
+        "total_bytes": 0,
+        "by_backend": {},
+    }
+
+
+def _user_storage_map(db, *, only_user_id: uuid.UUID | None = None) -> dict[uuid.UUID | None, dict]:
+    out: dict[uuid.UUID | None, dict] = {}
+
+    def bucket(uid: uuid.UUID | None) -> dict:
+        if uid not in out:
+            out[uid] = _empty_user_storage()
+        return out[uid]
+
+    aq = select(MediaAsset.uploaded_by, MediaAsset.deleted_at.is_not(None), func.count()).group_by(
+        MediaAsset.uploaded_by, MediaAsset.deleted_at.is_not(None)
+    )
+    if only_user_id is not None:
+        aq = aq.where(MediaAsset.uploaded_by == only_user_id)
+    for uid, trashed, cnt in db.execute(aq):
+        b = bucket(uid)
+        n = int(cnt or 0)
+        b["files_count"] += n
+        if trashed:
+            b["trashed_files_count"] += n
+
+    sq = (
+        select(
+            MediaAsset.uploaded_by,
+            StorageObject.backend,
+            StorageObject.kind,
+            MediaAsset.deleted_at.is_not(None),
+            func.coalesce(func.sum(StorageObject.byte_size), 0),
+        )
+        .join(MediaAsset, MediaAsset.id == StorageObject.asset_id)
+        .group_by(
+            MediaAsset.uploaded_by,
+            StorageObject.backend,
+            StorageObject.kind,
+            MediaAsset.deleted_at.is_not(None),
+        )
+    )
+    if only_user_id is not None:
+        sq = sq.where(MediaAsset.uploaded_by == only_user_id)
+    for uid, backend, kind, trashed, total in db.execute(sq):
+        amt = int(total or 0)
+        if amt <= 0:
+            continue
+        b = bucket(uid)
+        field = _KIND_MAP.get(kind)
+        if field:
+            b[field] += amt
+        if trashed:
+            b["trashed_bytes"] += amt
+        b["total_bytes"] += amt
+        b["by_backend"][backend] = b["by_backend"].get(backend, 0) + amt
+
+    eq = select(
+        ExportJob.user_id,
+        ExportJob.storage_backend,
+        func.coalesce(func.sum(ExportJob.byte_size), 0),
+    ).where(ExportJob.storage_key.is_not(None))
+    if only_user_id is not None:
+        eq = eq.where(ExportJob.user_id == only_user_id)
+    eq = eq.group_by(ExportJob.user_id, ExportJob.storage_backend)
+    for uid, raw_backend, total in db.execute(eq):
+        amt = int(total or 0)
+        if amt <= 0:
+            continue
+        backend = raw_backend or "local"
+        b = bucket(uid)
+        b["export_bytes"] += amt
+        b["total_bytes"] += amt
+        b["by_backend"][backend] = b["by_backend"].get(backend, 0) + amt
+
+    rq = select(
+        UploadSession.created_by,
+        UploadSession.provider,
+        func.coalesce(func.sum(UploadSession.reserved_bytes), 0),
+    ).where(UploadSession.state.in_(UPLOAD_ACTIVE_STATES))
+    if only_user_id is not None:
+        rq = rq.where(UploadSession.created_by == only_user_id)
+    rq = rq.group_by(UploadSession.created_by, UploadSession.provider)
+    for uid, backend, total in db.execute(rq):
+        amt = int(total or 0)
+        if amt <= 0:
+            continue
+        b = bucket(uid)
+        b["reserved_bytes"] += amt
+        b["total_bytes"] += amt
+        b["by_backend"][backend] = b["by_backend"].get(backend, 0) + amt
+
+    return out
+
+
+def _cap_alert(used_pct: float | None) -> str | None:
+    if used_pct is None:
+        return None
+    if used_pct >= 90:
+        return "critical"
+    if used_pct >= 75:
+        return "warn"
+    return "ok"
+
+
+@router.get("/storage")
+def storage_overview(admin: PlatformAdmin, db: DbSession) -> dict:
+    _read(db, admin)
+    settings = get_settings()
+    registry = get_storage()
+    ps = invoices.platform_settings(db)
+    stored_caps: dict[str, int | None] = dict(getattr(ps, "storage_caps", None) or {})
+    now = datetime.now(UTC)
+
+    by_backend: dict[str, dict] = {}
+
+    def ensure_p(pid: str) -> dict:
+        if pid not in by_backend:
+            by_backend[pid] = {
+                "original_bytes": 0,
+                "preview_bytes": 0,
+                "small_bytes": 0,
+                "export_bytes": 0,
+                "reserved_bytes": 0,
+                "trashed_bytes": 0,
+                "live_objects": 0,
+                "trashed_objects": 0,
+                "total_bytes": 0,
+            }
+        return by_backend[pid]
+
+    for backend, kind, trashed, cnt, total in db.execute(
+        select(
+            StorageObject.backend,
+            StorageObject.kind,
+            MediaAsset.deleted_at.is_not(None),
+            func.count(),
+            func.coalesce(func.sum(StorageObject.byte_size), 0),
+        )
+        .join(MediaAsset, MediaAsset.id == StorageObject.asset_id)
+        .group_by(StorageObject.backend, StorageObject.kind, MediaAsset.deleted_at.is_not(None))
+    ):
+        p = ensure_p(backend)
+        amt = int(total or 0)
+        n = int(cnt or 0)
+        field = _KIND_MAP.get(kind)
+        if field:
+            p[field] += amt
+        if trashed:
+            p["trashed_bytes"] += amt
+            p["trashed_objects"] += n
+        else:
+            p["live_objects"] += n
+        p["total_bytes"] += amt
+
+    for raw_backend, cnt, total in db.execute(
+        select(
+            ExportJob.storage_backend,
+            func.count(),
+            func.coalesce(func.sum(ExportJob.byte_size), 0),
+        )
+        .where(ExportJob.storage_key.is_not(None))
+        .group_by(ExportJob.storage_backend)
+    ):
+        p = ensure_p(raw_backend or "local")
+        amt = int(total or 0)
+        p["export_bytes"] += amt
+        p["live_objects"] += int(cnt or 0)
+        p["total_bytes"] += amt
+
+    for backend, total in db.execute(
+        select(UploadSession.provider, func.coalesce(func.sum(UploadSession.reserved_bytes), 0))
+        .where(UploadSession.state.in_(UPLOAD_ACTIVE_STATES))
+        .group_by(UploadSession.provider)
+    ):
+        p = ensure_p(backend)
+        amt = int(total or 0)
+        p["reserved_bytes"] += amt
+        p["total_bytes"] += amt
+
+    local_disk = None
+    try:
+        settings.storage_root.mkdir(parents=True, exist_ok=True)
+        du = shutil.disk_usage(settings.storage_root)
+        local_disk = {"total_bytes": int(du.total), "used_bytes": int(du.used), "free_bytes": int(du.free)}
+    except OSError:
+        local_disk = None
+
+    disabled_set = {p.strip() for p in settings.storage_disabled_providers.split(",") if p.strip()}
+    provider_ids = list(
+        dict.fromkeys(
+            [settings.storage_default_provider, *registry.providers, *by_backend.keys(), "local"]
+        )
+    )
+    providers = []
+    for pid in provider_ids:
+        metrics = ensure_p(pid)
+        configured = pid in registry.providers
+        disabled = pid in disabled_set
+        if not configured and metrics["total_bytes"] == 0 and pid != "local":
+            continue
+        adapter = registry.for_backend(pid) if configured else None
+        cfg = getattr(adapter, "cfg", None)
+        if pid in stored_caps:
+            cap_bytes = stored_caps[pid]
+        else:
+            cap_bytes = _DEFAULT_STORAGE_CAPS.get(pid)
+
+        used = metrics["total_bytes"]
+        disk_info = local_disk if pid == "local" else None
+        if cap_bytes is not None and cap_bytes > 0:
+            cap_free = max(0, cap_bytes - used)
+            free_bytes = min(cap_free, disk_info["free_bytes"]) if disk_info else cap_free
+            used_pct = round(min(999.0, (used / cap_bytes) * 100), 1)
+            if disk_info and disk_info["total_bytes"] > 0:
+                disk_pct = round((disk_info["used_bytes"] / disk_info["total_bytes"]) * 100, 1)
+                used_pct = max(used_pct, disk_pct)
+        elif disk_info and disk_info["total_bytes"] > 0:
+            free_bytes = disk_info["free_bytes"]
+            used_pct = round((disk_info["used_bytes"] / disk_info["total_bytes"]) * 100, 1)
+        else:
+            free_bytes = None
+            used_pct = None
+
+        providers.append(
+            {
+                "id": pid,
+                "label": "Local disk" if pid == "local" else (PROFILES[pid].label if pid in PROFILES else pid),
+                "is_default": pid == settings.storage_default_provider,
+                "configured": configured,
+                "disabled": disabled,
+                "bucket": getattr(cfg, "bucket", None),
+                "region": getattr(cfg, "region", None),
+                "cap_bytes": cap_bytes,
+                "cap_is_default": pid not in stored_caps and pid in _DEFAULT_STORAGE_CAPS,
+                "free_bytes": free_bytes,
+                "used_pct": used_pct,
+                "alert_level": _cap_alert(used_pct),
+                "disk": disk_info,
+                **metrics,
+            }
+        )
+
+    # 30-day & 12-month growth series from StorageObject.created_at
+    today = now.date()
+    start_30 = datetime.combine(today - timedelta(days=29), datetime.min.time(), tzinfo=UTC)
+    day_buckets: dict[str, dict[str, int]] = {
+        (today - timedelta(days=i)).isoformat(): {"bytes_added": 0, "files_added": 0}
+        for i in range(29, -1, -1)
+    }
+    day_col = func.date_trunc("day", StorageObject.created_at)
+    for dt, b, c in db.execute(
+        select(
+            day_col,
+            func.coalesce(func.sum(StorageObject.byte_size), 0),
+            func.count(),
+        )
+        .where(StorageObject.created_at >= start_30)
+        .group_by(day_col)
+    ):
+        key = dt.date().isoformat()
+        if key in day_buckets:
+            day_buckets[key]["bytes_added"] = int(b or 0)
+            day_buckets[key]["files_added"] = int(c or 0)
+
+    # 12 calendar months including current
+    m_keys: list[str] = []
+    yr, mo = today.year, today.month
+    for _ in range(12):
+        m_keys.append(f"{yr:04d}-{mo:02d}")
+        mo -= 1
+        if mo == 0:
+            mo, yr = 12, yr - 1
+    m_keys.reverse()
+    y0, m0 = map(int, m_keys[0].split("-"))
+    start_12m = datetime(y0, m0, 1, tzinfo=UTC)
+    month_buckets: dict[str, dict[str, int]] = {k: {"bytes_added": 0, "files_added": 0} for k in m_keys}
+    month_col = func.date_trunc("month", StorageObject.created_at)
+    for dt, b, c in db.execute(
+        select(
+            month_col,
+            func.coalesce(func.sum(StorageObject.byte_size), 0),
+            func.count(),
+        )
+        .where(StorageObject.created_at >= start_12m)
+        .group_by(month_col)
+    ):
+        key = f"{dt.year:04d}-{dt.month:02d}"
+        if key in month_buckets:
+            month_buckets[key]["bytes_added"] = int(b or 0)
+            month_buckets[key]["files_added"] = int(c or 0)
+
+    downloads_30d = int(
+        db.scalar(
+            select(func.count()).where(
+                AuditEvent.action.in_(("guest.download", "guest.export.download")),
+                AuditEvent.created_at >= start_30,
+            )
+        )
+        or 0
+    )
+    exports_30d_bytes = int(
+        db.scalar(
+            select(func.coalesce(func.sum(ExportJob.byte_size), 0)).where(
+                ExportJob.created_at >= now - timedelta(days=30), ExportJob.byte_size.is_not(None)
+            )
+        )
+        or 0
+    )
+
+    return {
+        "summary": {
+            "total_used_bytes": sum(p["total_bytes"] for p in providers),
+            "total_original_bytes": sum(p["original_bytes"] for p in providers),
+            "total_derivative_bytes": sum(p["preview_bytes"] + p["small_bytes"] for p in providers),
+            "total_export_bytes": sum(p["export_bytes"] for p in providers),
+            "total_reserved_bytes": sum(p["reserved_bytes"] for p in providers),
+            "total_trashed_bytes": sum(p["trashed_bytes"] for p in providers),
+            "total_objects": sum(p["live_objects"] + p["trashed_objects"] for p in providers),
+            "host_disk_free_bytes": local_disk["free_bytes"] if local_disk else None,
+            "downloads_30d": downloads_30d,
+            "exports_30d_bytes": exports_30d_bytes,
+            "default_provider": settings.storage_default_provider,
+        },
+        "providers": providers,
+        "series": {
+            "daily_30d": [{"period": k, **v} for k, v in day_buckets.items()],
+            "monthly_12m": [{"period": k, **v} for k, v in month_buckets.items()],
+        },
+    }
+
+
+class StorageCapsIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    caps: dict[str, int | None]
+    reason: Reason
+
+    @field_validator("caps")
+    @classmethod
+    def _validate_caps(cls, v: dict[str, int | None]) -> dict[str, int | None]:
+        for k, val in v.items():
+            if k not in _ALLOWED_PROVIDERS:
+                raise ValueError(f"Unknown storage provider '{k}'")
+            if val is not None and (val < 0 or val > 1000 * 1024**4):
+                raise ValueError("Storage cap must be between 0 and 1000 TiB")
+        return v
+
+
+@router.put("/storage/caps")
+def save_storage_caps(body: StorageCapsIn, admin: PlatformAdmin, db: DbSession) -> dict:
+    _write(db, admin)
+    ps = invoices.platform_settings(db)
+    caps = dict(getattr(ps, "storage_caps", None) or {})
+    for k, val in body.caps.items():
+        caps[k] = val
+    ps.storage_caps = caps
+    ps.updated_at = datetime.now(UTC)
+    ps.updated_by = admin.id
+    audit(
+        db,
+        "admin.storage_caps_saved",
+        actor=admin.id,
+        object_type="platform_setting",
+        object_id="1",
+        reason=body.reason,
+        caps=body.caps,
+    )
+    db.commit()
+    return {"storage_caps": ps.storage_caps}
+
+
+@router.get("/storage/users")
+def storage_by_user(
+    admin: PlatformAdmin,
+    db: DbSession,
+    q: Annotated[str | None, Query(max_length=100)] = None,
+    sort: Literal["total_desc", "originals_desc", "files_desc", "trashed_desc"] = "total_desc",
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+) -> dict:
+    _read(db, admin)
+    usage_map = _user_storage_map(db)
+    platform_total = sum(v["total_bytes"] for v in usage_map.values())
+    all_users = db.scalars(select(User).order_by(User.created_at.desc())).all()
+    rows: list[dict] = []
+    needle = (q or "").strip().lower()
+
+    for u in all_users:
+        if needle and needle not in u.email.lower() and needle not in u.display_name.lower():
+            continue
+        st = usage_map.get(u.id, _empty_user_storage())
+        total_b = st["total_bytes"]
+        rows.append(
+            {
+                "user_id": str(u.id),
+                "display_name": u.display_name,
+                "email": u.email,
+                "account_type": u.account_type,
+                "is_platform_admin": u.is_platform_admin,
+                "is_active": u.is_active,
+                "share_pct": round((total_b / platform_total) * 100, 1) if platform_total > 0 else 0.0,
+                **st,
+            }
+        )
+
+    if None in usage_map and usage_map[None]["total_bytes"] > 0 and (
+        not needle or needle in "unattributed system"
+    ):
+        st = usage_map[None]
+        total_b = st["total_bytes"]
+        rows.append(
+            {
+                "user_id": None,
+                "display_name": "Unattributed / System",
+                "email": "Guest exports or deleted uploaders",
+                "account_type": None,
+                "is_platform_admin": False,
+                "is_active": True,
+                "share_pct": round((total_b / platform_total) * 100, 1) if platform_total > 0 else 0.0,
+                **st,
+            }
+        )
+
+    key_fn = {
+        "total_desc": lambda r: (r["total_bytes"], r["files_count"]),
+        "originals_desc": lambda r: (r["original_bytes"], r["total_bytes"]),
+        "files_desc": lambda r: (r["files_count"], r["total_bytes"]),
+        "trashed_desc": lambda r: (r["trashed_bytes"], r["total_bytes"]),
+    }[sort]
+    rows.sort(key=key_fn, reverse=True)
+    total = len(rows)
+    return {
+        "total": total,
+        "platform_total_bytes": platform_total,
+        "items": rows[offset : offset + limit],
+    }

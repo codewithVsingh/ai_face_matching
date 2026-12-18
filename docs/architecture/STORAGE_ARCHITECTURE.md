@@ -45,7 +45,7 @@ Status: implemented and locally tested against a disposable S3-compatible store.
 | `local` | legacy filesystem layout (Phases 2-5) | tested (no signed URLs / multipart / range by design) |
 | `local_s3` | disposable local S3-compatible container (see §7) | `local_tested` - exercised by the contract suite |
 | `idrive_e2` | IDrive e2 | `documented` - **not live-tested** |
-| `b2` | Backblaze B2 S3-compatible API | `documented` - **not live-tested**; always versioned; SigV4 only; no POST-policy |
+| `b2` | Backblaze B2 S3-compatible API | `live_tested` (`photolens` us-west-004, 11/11 PASS in `PHASE_06_CLOUD_PROVIDER_VALIDATION.md`; default local target `AFM_STORAGE_DEFAULT_PROVIDER=b2`); always versioned; SigV4 only; no POST-policy |
 
 Configuration can only **remove** a capability (`AFM_STORAGE_<ID>_DISABLE_CAPS=multipart,...`); it can
 never claim one the profile does not have. An unsupported operation raises `UnsupportedCapability`

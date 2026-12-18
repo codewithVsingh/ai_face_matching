@@ -255,3 +255,8 @@ Privacy: no face, embedding, selfie or visitor identifier is stored; enquiries a
 * `media_asset.review_state` (pending|approved|rejected, NULL = never reviewed), `reviewed_by`, `reviewed_at`, `face_index_gate` (fingerprint of the quality gate used when the photo was indexed); `event.review_new_uploads` (default false), `event.poster_design` JSONB.
 
 Privacy: no card data, no face data and no photo content in any billing table; the admin console reads counts, plan state and the owner's e-mail address only.
+
+## Post-Phase 22 changes (migrations `0023` & `0024`, additive; applied to `afm` on 2026-12-17)
+
+* **Migration `0023` (`0023_admin_storage_caps.py`)**: adds `platform_setting.storage_caps` (`JSONB`, default `{}`) for advisory per-provider capacity caps (such as `{"b2": 10737418240}`), used by `/api/admin/overview` and `/api/admin/storage` to compute occupied vs allotted/free space and 75%/90% alerts. Backup before applying: `backups/afm_20261217_2001_rev0022_pre0023.dump`.
+* **Migration `0024` (`0024_offline_payment_details.py`)**: adds `payment_channel` (`Text`, check-constrained to `gateway | bank | upi | cash | cheque | card | other`), `payment_details` (`JSONB`, default `{}` storing non-secret Bank/UPI/Cheque/Card/Cash verification metadata), and `collected_by` (`UUID` FK to `app_user.id`) to `billing_invoice`, plus indexes `ix_billing_invoice_state_created_at` and `ix_billing_invoice_payment_channel`. Backup before applying: `backups/afm_20261217_2130_pre0024.dump`.

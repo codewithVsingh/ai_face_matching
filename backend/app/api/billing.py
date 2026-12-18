@@ -11,11 +11,11 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime, timedelta
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app import permissions
 from app.audit import audit
@@ -351,14 +351,21 @@ def activate_pass(
 # invoices
 # =========================================================================================
 @router.get("/invoices")
-def list_invoices(org_id: uuid.UUID, user: CurrentUser, db: DbSession) -> list[dict]:
+def list_invoices(
+    org_id: uuid.UUID,
+    user: CurrentUser,
+    db: DbSession,
+    paginated: bool = False,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> list[dict] | dict:
     load_membership(db, user, org_id, perm=VIEW)
-    rows = db.scalars(
-        select(BillingInvoice)
-        .where(BillingInvoice.org_id == org_id, BillingInvoice.state != "open")
-        .order_by(BillingInvoice.created_at.desc())
-        .limit(200)
-    ).all()
+    query = select(BillingInvoice).where(BillingInvoice.org_id == org_id, BillingInvoice.state != "open")
+    if not paginated:
+        rows = db.scalars(query.order_by(BillingInvoice.created_at.desc()).limit(200)).all()
+    else:
+        total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
+        rows = db.scalars(query.order_by(BillingInvoice.created_at.desc()).offset(offset).limit(limit)).all()
     out = []
     for r in rows:
         o = invoices.invoice_out(r)
@@ -367,6 +374,8 @@ def list_invoices(org_id: uuid.UUID, user: CurrentUser, db: DbSession) -> list[d
         o["description"] = (lines[0].get("description") if lines else None) or o["kind"]
         o.pop("customer"), o.pop("supplier")
         out.append(o)
+    if paginated:
+        return {"total": int(total), "items": out}
     return out
 
 

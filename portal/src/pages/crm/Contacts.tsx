@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import { crmApi } from '../../api/crm'
 import type { Contact, ContactInput, ContactKind } from '../../api/crm'
-import { Alert, Badge, Button, Card, Dialog, EmptyState, Icon, PageHeader, PageSpinner, TextAreaField, TextField } from '../../components/ui'
+import { Alert, Badge, Button, Card, Dialog, EmptyState, Icon, PageHeader, PageSpinner, Pager, TextAreaField, TextField, useClientPagination } from '../../components/ui'
 import { useCrm, useDebounced } from '../../features/crm/bits'
 
 export const CONTACT_KIND_LABEL: Record<ContactKind, string> = { person: 'Person', company: 'Company', vendor: 'Vendor', freelancer: 'Freelancer' }
@@ -107,6 +107,7 @@ export default function Contacts() {
   const [archived, setArchived] = useState(false)
   const [adding, setAdding] = useState(false)
   const list = useQuery({ queryKey: ['crm', org, 'contacts', term, kind, archived], queryFn: () => crmApi.contacts(org, { q: term, kind, archived }), enabled: !!org })
+  const page = useClientPagination(list.data ?? [], 25)
   return (
     <div className="space-y-5">
       <PageHeader
@@ -161,7 +162,7 @@ export default function Contacts() {
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
-              {list.data.map((c) => (
+              {page.items.map((c) => (
                 <tr key={c.id}>
                   <td className="px-4 py-3">
                     <Link to={`/app/crm/contacts/${c.id}`} className="font-medium hover:underline">
@@ -177,6 +178,7 @@ export default function Contacts() {
               ))}
             </tbody>
           </table>
+          <Pager offset={page.offset} limit={page.limit} total={page.total} onPage={page.setOffset} />
         </Card>
       )}
       {adding && <ContactDialog open onClose={() => setAdding(false)} />}

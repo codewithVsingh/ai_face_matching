@@ -105,6 +105,24 @@ def authorized(provider: str, bucket: str, grant: str) -> tuple[bool, str]:
     return True, parts[2].strip("/")
 
 
+def apply_cors(store, origin: str) -> None:
+    """Configure bucket CORS via the S3 API for direct browser uploads from `origin`."""
+    store._c.put_bucket_cors(
+        Bucket=store.bucket,
+        CORSConfiguration={
+            "CORSRules": [
+                {
+                    "AllowedOrigins": [origin],
+                    "AllowedMethods": ["PUT", "GET", "HEAD"],
+                    "AllowedHeaders": ["Content-Type", "Content-Length", "x-amz-*"],
+                    "ExposeHeaders": ["ETag"],
+                    "MaxAgeSeconds": 300,
+                }
+            ]
+        },
+    )
+
+
 def certify(store, prefix: str, budget: Budget, origin: str) -> dict:
     rep = Report(store.name, store.bucket)
     org, event, asset = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
@@ -175,7 +193,7 @@ def certify(store, prefix: str, budget: Budget, origin: str) -> dict:
         short = store.presign_get(ref["small"], 1)
         time.sleep(3)
         late = httpx.get(short, timeout=60)
-        assert late.status_code in (400, 403), f"an expired URL still worked ({late.status_code})"
+        assert late.status_code in (400, 401, 403), f"an expired URL still worked ({late.status_code})"
         return "signed GET ok, filename neutralised, expired URL refused"
 
     def anonymous_denied() -> str:
@@ -318,6 +336,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument(
         "--origin", default="http://localhost:5173", help="portal origin for the CORS preflight"
     )
+    p.add_argument(
+        "--apply-cors",
+        action="store_true",
+        help="apply S3 bucket CORS for --origin (requires --run and authorization)",
+    )
     p.add_argument("--max-bytes", type=int, default=32 * MIB)
     p.add_argument("--max-requests", type=int, default=400)
     p.add_argument("--report", type=Path)
@@ -366,6 +389,9 @@ def main(argv: list[str] | None = None) -> int:
     if not args.run:
         print("status: dry plan only - nothing was called. Add --run to execute.")
         return 0
+    if args.apply_cors and not local:
+        apply_cors(store, args.origin)
+        print(f"applied S3 CORS rule for {args.origin} on bucket {store.bucket!r}")
     result = certify(store, prefix, Budget(args.max_bytes, args.max_requests), args.origin)
     result["local_substitute"] = local
     result["evidence"] = "live" if not local else "local_substitute"

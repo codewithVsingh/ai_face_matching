@@ -98,7 +98,9 @@ def process_webhook(
         row.state, row.note = "failed", "amount mismatch"
         db.commit()
         return "amount_mismatch"
-    if invoices.mark_paid(db, inv, method="gateway", payment_ref=ev.payment_ref):
+    if invoices.mark_paid(
+        db, inv, method="gateway", channel="gateway", payment_ref=ev.payment_ref
+    ):
         after_paid(db, inv, actor=None, how="gateway")
         row.state = "applied"
     else:

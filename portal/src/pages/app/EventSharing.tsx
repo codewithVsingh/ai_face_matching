@@ -12,7 +12,9 @@ import {
   EmptyState,
   Icon,
   PageSpinner,
+  Pager,
   Switch,
+  useClientPagination,
   useToast,
 } from '../../components/ui'
 import { CriticalGrantActionDialog, LinkReadyDialog, NewLinkDialog } from '../../features/sharing/ShareLinkDialogs'
@@ -79,6 +81,7 @@ export default function EventSharing() {
   const qc = useQueryClient()
   const toast = useToast()
   const grants = useGrants(event.id)
+  const grantsPage = useClientPagination(grants.data ?? [], 20)
   const albums = useAlbums(event.id)
   const collections = useCollections(event.id)
   const [params, setParams] = useSearchParams()
@@ -214,7 +217,7 @@ export default function EventSharing() {
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
-              {grants.data.map((g) => {
+              {grantsPage.items.map((g) => {
                 const st = statusOf(g)
                 const downloadDesc = g.can_download
                   ? g.download_quality === 'original'
@@ -359,6 +362,12 @@ export default function EventSharing() {
               })}
             </tbody>
           </table>
+          <Pager
+            offset={grantsPage.offset}
+            limit={grantsPage.limit}
+            total={grantsPage.total}
+            onPage={grantsPage.setOffset}
+          />
         </div>
       )}
 

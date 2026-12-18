@@ -17,21 +17,26 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | D6 | Selfie camera on a real phone (HTTPS or localhost) **and a printed QR poster scanned by a real phone** (Phase 13) | Med | owner |
 | D7 | Accept the provisional EventLens look, name and photos | Low | 24 |
 | D8-P7 | Backup retention period to state publicly; where the deletion register lives in production (separate/object-lock volume) and who holds its key | High | 23 |
-| P7-1 | **ClamAV installed locally 2026-12-15** (docker `afm_clamav`, 127.0.0.1:3310, signatures 28212) and `AFM_MALWARE_SCAN_MODE=required` set in `.env.local`; detection verified with the EICAR test string. Still to do for production: run it as a managed service with signature updates and monitoring, and record the DB version when certifying | Med | 23 | High | 23 |
-| P6-B01/B02/B27 | Authorise live IDrive e2 / Backblaze B2 certification; choose primary/backup provider, region, retention | High | 22/23 |
+| P7-1 | **ClamAV installed locally 2026-12-15** (docker `afm_clamav`, 127.0.0.1:3310, signatures 28212) and `AFM_MALWARE_SCAN_MODE=required` set in `.env.local`; detection verified with the EICAR test string. Still to do for production: run it as a managed service with signature updates and monitoring, and record the DB version when certifying | Med | 23 |
+| P6-B01/B02/B27 | **Partially closed (B2 live-tested 2026-12-17)**: Backblaze B2 (`photolens`, `us-west-004`) passed 11/11 certification checks (`PHASE_06_CLOUD_PROVIDER_VALIDATION.md`, `cert-b2.json`) and is active locally as `b2`. **This bucket is for testing only; production gets its own separate B2 plan (owner, 2026-12-18).** IDrive e2 still needs live certification and production primary/backup/retention decisions remain for Phase 23 | High | 23 |
 | P6-B26/R1 | Retention policy (nothing expires by itself today) | Med | with D3 |
 | P8-1 | Support e-mail address (`AFM_SUPPORT_EMAIL`): **Phase 14 uses it as the Reply-To of every system e-mail (verified locally)**; the owner still has to set it for the real installation. Until set, Help & Support says honestly that no contact is configured | Low | owner |
 | P14-1 | **Choose the SMTP provider and sending domain, set `AFM_SMTP_*` + `AFM_MAIL_FROM_ADDRESS`, publish SPF/DKIM/DMARC.** Until then e-mail is honestly shown as "not set up" and nothing is sent. Phase 14 was verified against a local test mail server only (never a real provider, never a real address). **Since Phase 17 this also decides whether invitation confirmations and reminders reach anyone** | High for commercial | owner, before 23 |
-| D13 | **Try the Lightroom file-name list in your own Lightroom (Phase 16, new).** The proofing export can write the chosen photos as one line (`IMG_0001, IMG_0002, ...`, no extension by default) for Lightroom Classic's Library Filter > Text > File Name > **Contains**. It follows what Adobe Community posts describe; **no Lightroom is installed here, so it has not been tried**. Please paste a real list into your Lightroom and tell me whether it selects the right photos (and with or without the extension) | Med | owner, before 17 |
+| D13 | **Try the Lightroom file-name list in your own Lightroom (Phase 16, new).** The proofing export can write the chosen photos as one line (`IMG_0001, IMG_0002, ...`, no extension by default) for Lightroom Classic's Library Filter > Text > File Name > **Contains**. It follows what Adobe Community posts describe; **no Lightroom is installed here, so it has not been tried**. Please paste a real list into your Lightroom and tell me whether it selects the right photos (and with or without the extension) | Med | owner |
 | D14 | **Wording of the invitation (Phase 17, new).** The invitation page, its reply card and privacy line, the confirmation and reminder e-mails (`backend/app/mailtext.py`, `portal/src/features/invitation/`, `portal/src/pages/invite/`) and the notes about what happens to a guest's name, note and e-mail address (kept until the host deletes the reply; the address is deleted 14 days after the event) are drafts. Part of the D3 legal review | Med | with D3; before any commercial use |
 | D15 | **Lead-capture wording and retention (Phase 18, new).** The sentence a guest ticks, the lead card, the confirmation e-mail and the withdraw page are drafts; leads are deleted 48 hours after if unconfirmed and **90 days after the event** otherwise (my choice, not a legal one). See `docs/OPEN_DECISIONS.md` | Med | with D3 |
-| P14-9 | **`.env.local` on this PC sets `AFM_MATCH_THRESHOLD` to 0.45, which overrides the 0.40 default you chose.** Your running API therefore matches at 0.45 (stricter) until you remove or change that line. Found when the full test run failed on it; the tests now pin 0.40 themselves. Not changed by the assistant (your file) | Med | owner, now |
+| D16 | **Studio CRM wording, tax and retention (Phase 19).** Enquiry notice, client document and agreement wording, invoice layout and numbering, how long client details are kept. See `docs/OPEN_DECISIONS.md` | High for commercial | with D3 |
+| D17 | **Desktop uploader and culling (Phase 20).** Culling thresholds untuned; HEIC decoder licence; `keyring`; no installer | High | owner |
+| D18 | **Portfolio wording and defaults (Phase 21).** Publish statement, testimonial tick, search-engine default | Med | with D3 |
+| D19 | **Plans, prices, GST and invoice wording, grace days, pass expiry, feature gating (Phase 22).** All drafts | High for commercial | before the first real payment |
+| D20 | **Platform administration and test storage (post-Phase 22).** Should people be told when an administrator disables them or changes their account type; may the photos moved to the test B2 bucket stay there. See `docs/OPEN_DECISIONS.md` | Med | owner, before real users |
+| P14-9 | **Closed 2026-12-18**: the threshold in effect on this PC is 0.40, the value you chose (it was 0.45 from `.env.local` when found in Phase 14) | closed | - |
 
 ## B. Engineering follow-ups
 
 | ID | Item | Sev | Phase |
 |---|---|---|---|
-| P9-2 | **Groq un-parked 2026-12-15 on the owner's approval** (key line active in `.env.local`; one small synthetic request succeeded). The Free-plan status itself is the owner's statement; budgets stay at the Free-plan limits (8/min, 80/day, 6,000 tokens/min, 150,000 tokens/day, 10/day per workspace, 2/min per user). Two unplanned generic requests were made in Phase 09 and two small test requests on 2026-12-15 | Low | - | Med | owner, now |
+| P9-2 | **Groq un-parked 2026-12-15 on the owner's approval** (key line active in `.env.local`; one small synthetic request succeeded). The Free-plan status itself is the owner's statement; budgets stay at the Free-plan limits (8/min, 80/day, 6,000 tokens/min, 150,000 tokens/day, 10/day per workspace, 2/min per user). Two unplanned generic requests were made in Phase 09 and two small test requests on 2026-12-15 | Low | owner |
 | P9-4 | No bulk assignment, per-event custom roles, time-limited assignment (assignment notices now also have an optional e-mail copy, Phase 14) | Low | - |
 | P8-5 | **Partly done in Phase 14**: notifications have an optional e-mail copy per category (in-app + e-mail only). No WhatsApp, SMS, digest or push (decided: not built) | Low | - |
 | P8-6 | **Closed in Phase 22** (billing engine with a simulated gateway only; see P22-1 to P22-15 for what is left: no live payment, ladder not gated, add-ons limited) | closed | - |
@@ -42,7 +47,7 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | P8-11 | Notifications poll every 60 s (Phase 14: paused while the tab is hidden, refreshed on focus); no push/websocket; sessions list has no location/IP (on purpose) | Low | - |
 | P8-12 | Portal bundle is one 563 kB chunk (no code splitting); lint shows only "fast refresh" style warnings | Low | 23 |
 | P8-13 | Session check for staff skips (with a warning) when the register is unreadable, so staff keep working during a register outage (guests stay gated) | Low | 23 |
-| P7-2 | Cloud security properties (bucket policy, least-privilege key, CORS, SSE, versions) not verified | High | 22/23 |
+| P7-2 | Cloud security properties. **Partly checked on B2 (2026-12-17)**: anonymous read and listing denied, signed links expire, versioning on, CORS set for `http://localhost:5173` only. **Not verified:** least-privilege key, bucket policy, server-side encryption, production CORS origin | High | 23 |
 | P7-3 | Presigned staff links cannot be revoked before their 120 s TTL | Low | 23 |
 | P7-4 | Audit gaps: **Phase 14 now audits quarantine and processing failure** (`asset.quarantined`, `asset.processing_failed`). Rate-limit denials and gate closures stay un-audited on purpose (an attacker could flood the audit log); they are logged only | Low | 23 |
 | P7-5 | Quota-style 429s (search limit per link, active ZIP caps) keep their own response shape without `Retry-After` | Low | 11 |
@@ -55,7 +60,7 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | P6-B16 | Quota policy beyond originals (derivatives, trash) | Low | 22 |
 | P6-B17/B23 | Egress/CPU/memory instrumentation; no run above 1000 files; one-machine benchmark | Med | 23 |
 | P6-B18 | Direct upload slower than classic POST on one machine (unchanged by Phase 10) | Med | 23 |
-| P6-B29 | Existing photos keep legacy keys/`local` provider until `storage migrate` | Low | 23 |
+| P6-B29 | **Closed locally (2026-12-17)**: all 228 local objects (`358,616,118` bytes) were migrated from `local` to `b2` (`photolens`) via `afm storage migrate` (`afm_20261217_2055_pre_b2_migrate.dump`); `afm storage migrate` remains available for future production migrations | Low | 23 |
 | P6-B10/B12/B13 | WebP/AVIF derivatives; provider composite checksums; fairness cap off by default | Low | later / 23 |
 | Phase-7 lint | 12 pre-existing ruff findings in Phase 6.x scripts/tests left alone | Low | any |
 
@@ -271,6 +276,19 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | P22-13 | Billing and account mail is delivered only when an SMTP provider is configured (**D10**); until then the portal says so and the in-app bell is the only notice. One reminder per period, no dunning series | Med | D10 |
 | P22-14 | An administrator override replaces the whole limit (add-ons are not added on top); the console labels it "Set limits". The monthly revenue figure in the admin overview is an estimate from catalogue prices, not accounting | Low | - |
 | P22-15 | The approval queue covers collaborator and organizer uploads only (photographers and admins publish directly); rejecting needs no confirmation (it goes to Trash and can be restored, into the queue). Pending photos still count as Frames | Low | - |
+
+## B16. New after Phase 22 (B2 storage, admin console, offline payments, pagination)
+
+| # | Limit | Sev | Phase |
+|---|---|---|---|
+| P22A-1 | **Verified by focused tests only** (2026-12-18: 325 backend and 587 portal tests, portal build). No full backend regression, no browser walkthrough of the new admin screens, no completion report | Med | 23 |
+| P22A-2 | Disabling an account or changing its type is audited with a reason but the person is not told and it does not appear in any workspace's Activity (**D20**) | Med | D20 |
+| P22A-3 | `admin create --password` takes the password on the command line (it can stay in shell history) and marks the address confirmed without sending anything | Low | 23 |
+| P22A-4 | **The B2 test bucket holds the only copy of the development photos**: local copies were removed after the move, and database dumps taken before it point at files that no longer exist | Med | 23 |
+| P22A-5 | **Production storage is not set up**: a separate B2 plan, bucket, restricted key, CORS origin and certification run are needed | High | 23 |
+| P22A-6 | Storage caps are for display only: the console shows used against the cap, nothing stops an upload at the cap | Low | 23 |
+| P22A-7 | Offline payments are recorded by hand; the platform does not check them against a bank or UPI statement | Med | by design; D19 |
+| P22A-8 | The per-user storage list reads every account before paging it; fine now, not for many thousands of accounts | Low | 23 |
 
 ## C-13. Closed in Phase 22
 

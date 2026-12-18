@@ -4,10 +4,10 @@ import { Link } from 'react-router'
 import { billingApi } from '../../api/billing'
 import type { BillingOverview, BillingProfile, CheckoutBody, CheckoutOut, CycleKey, Invoice, PassOut, PlanOut } from '../../api/billing'
 import { events as eventsApi } from '../../api/photographer'
-import { Alert, Badge, Button, Card, Dialog, SelectField, TextAreaField, TextField, useToast } from '../../components/ui'
+import { Alert, Badge, Button, Card, Dialog, Pager, SelectField, TextAreaField, TextField, useClientPagination, useToast } from '../../components/ui'
 import { cn, formatDate } from '../../lib/format'
 import { limitText, planLimitOf, rupees } from '../../lib/plan'
-import { CYCLE_LABEL, invoiceStateText, passStateText, percent, perMonth, saving } from './billingModel'
+import { CYCLE_LABEL, invoiceStateText, passStateText, paymentMethodSummary, percent, perMonth, saving } from './billingModel'
 
 /** Phase 22 building blocks of the Subscription page. Every price on the page is a DRAFT until the owner settles D19. */
 
@@ -289,6 +289,7 @@ function ActivateDialog({ org, pass, onClose }: { org: string; pass: PassOut | n
 export function PassesPanel({ org, o, onBuy }: { org: string; o: BillingOverview; onBuy: (sku: string, label: string) => void }) {
   const [pass, setPass] = useState<PassOut | null>(null)
   const canBuy = o.can_manage && !o.current.suspended
+  const passPage = useClientPagination(o.passes, 10)
   return (
     <section aria-labelledby="pass-h" className="mt-8">
       <h2 id="pass-h" className="font-display text-lg font-semibold">Event Passes</h2>
@@ -310,25 +311,34 @@ export function PassesPanel({ org, o, onBuy }: { org: string; o: BillingOverview
         ))}
       </ul>
       {o.passes.length > 0 && (
-        <table className="mt-4 w-full text-sm">
-          <caption className="sr-only">Your Event Passes</caption>
-          <thead>
-            <tr className="text-left text-muted"><th className="py-1">Pass</th><th>State</th><th>Event</th><th>Frames</th><th /></tr>
-          </thead>
-          <tbody>
-            {o.passes.map((p) => (
-              <tr key={p.id} className="border-t border-line">
-                <td className="py-2">{p.frames.toLocaleString('en-IN')} Frames</td>
-                <td>{passStateText(p)}{p.state === 'active' && p.expires_at ? `, until ${formatDate(p.expires_at)}` : ''}{p.state === 'unused' ? `, start by ${formatDate(p.activate_by)}` : ''}</td>
-                <td>{p.event_name ?? '—'}</td>
-                <td>{p.frames_used != null ? `${p.frames_used.toLocaleString('en-IN')} used` : '—'}</td>
-                <td className="text-right">
-                  {p.state === 'unused' && o.can_manage && !o.current.suspended && <Button size="sm" onClick={() => setPass(p)}>Use for an event</Button>}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <>
+          <table className="mt-4 w-full text-sm">
+            <caption className="sr-only">Your Event Passes</caption>
+            <thead>
+              <tr className="text-left text-muted"><th className="py-1">Pass</th><th>State</th><th>Event</th><th>Frames</th><th /></tr>
+            </thead>
+            <tbody>
+              {passPage.items.map((p) => (
+                <tr key={p.id} className="border-t border-line">
+                  <td className="py-2">{p.frames.toLocaleString('en-IN')} Frames</td>
+                  <td>{passStateText(p)}{p.state === 'active' && p.expires_at ? `, until ${formatDate(p.expires_at)}` : ''}{p.state === 'unused' ? `, start by ${formatDate(p.activate_by)}` : ''}</td>
+                  <td>{p.event_name ?? '—'}</td>
+                  <td>{p.frames_used != null ? `${p.frames_used.toLocaleString('en-IN')} used` : '—'}</td>
+                  <td className="text-right">
+                    {p.state === 'unused' && o.can_manage && !o.current.suspended && <Button size="sm" onClick={() => setPass(p)}>Use for an event</Button>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <Pager
+            className="mt-2 border-t border-line pt-2 px-0"
+            offset={passPage.offset}
+            limit={passPage.limit}
+            total={passPage.total}
+            onPage={passPage.setOffset}
+          />
+        </>
       )}
       <ActivateDialog org={org} pass={pass} onClose={() => setPass(null)} />
     </section>
@@ -369,31 +379,51 @@ export function AddOnsPanel({ o, onBuy }: { o: BillingOverview; onBuy: (b: Check
 
 // ---- invoices ---------------------------------------------------------------------------------------------
 export function InvoicesPanel({ org }: { org: string }) {
-  const q = useQuery({ queryKey: [...billingKey(org), 'invoices'], queryFn: () => billingApi.invoices(org) })
+  const [offset, setOffset] = useState(0)
+  const limit = 15
+  const q = useQuery({
+    queryKey: [...billingKey(org), 'invoices', offset, limit],
+    queryFn: () => billingApi.invoicesPaged(org, offset, limit),
+  })
+  const items = q.data?.items ?? []
+  const total = q.data?.total ?? 0
   return (
     <section aria-labelledby="inv-h" className="mt-8">
       <h2 id="inv-h" className="font-display text-lg font-semibold">Invoices</h2>
       {q.isPending && <p className="mt-2 text-sm text-muted">Loading…</p>}
       {q.error && <Alert className="mt-2">{q.error.message}</Alert>}
-      {q.data && q.data.length === 0 && <p className="mt-2 text-sm text-muted">No invoices yet. An invoice is made when a payment is received.</p>}
-      {q.data && q.data.length > 0 && (
-        <table className="mt-2 w-full text-sm">
-          <caption className="sr-only">Invoices</caption>
-          <thead>
-            <tr className="text-left text-muted"><th className="py-1">Number</th><th>Date</th><th>For</th><th className="text-right">Total</th><th>State</th></tr>
-          </thead>
-          <tbody>
-            {q.data.map((i) => (
-              <tr key={i.id} className="border-t border-line">
-                <td className="py-2"><Link className="text-brand-700 underline" to={`/app/subscription/invoices/${i.id}`}>{i.number}</Link></td>
-                <td>{formatDate(i.paid_at ?? i.created_at)}</td>
-                <td>{i.description}</td>
-                <td className="text-right">{rupees(i.total_paise)}</td>
-                <td>{invoiceStateText(i)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      {q.data && total === 0 && <p className="mt-2 text-sm text-muted">No invoices yet. An invoice is made when a payment is received.</p>}
+      {items.length > 0 && (
+        <>
+          <table className="mt-2 w-full text-sm">
+            <caption className="sr-only">Invoices</caption>
+            <thead>
+              <tr className="text-left text-muted"><th className="py-1">Number</th><th>Date</th><th>For</th><th>Method</th><th className="text-right">Total</th><th>State</th></tr>
+            </thead>
+            <tbody>
+              {items.map((i) => (
+                <tr key={i.id} className="border-t border-line">
+                  <td className="py-2"><Link className="text-brand-700 underline" to={`/app/subscription/invoices/${i.id}`}>{i.number}</Link></td>
+                  <td>{formatDate(i.paid_at ?? i.created_at)}</td>
+                  <td>{i.description}</td>
+                  <td className="text-xs text-muted">
+                    {paymentMethodSummary(i)}
+                    {i.payment_ref ? ` · ${i.payment_ref}` : ''}
+                  </td>
+                  <td className="text-right">{rupees(i.total_paise)}</td>
+                  <td>{invoiceStateText(i)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <Pager
+            className="mt-2 border-t border-line pt-2 px-0"
+            offset={offset}
+            limit={limit}
+            total={total}
+            onPage={setOffset}
+          />
+        </>
       )}
     </section>
   )

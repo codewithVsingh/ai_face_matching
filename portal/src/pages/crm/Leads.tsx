@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import { crmApi } from '../../api/crm'
 import type { Lead, LeadInput, Stage } from '../../api/crm'
-import { Alert, Badge, Button, Card, Dialog, EmptyState, Icon, PageHeader, PageSpinner, PromptDialog, TextAreaField, TextField } from '../../components/ui'
+import { Alert, Badge, Button, Card, Dialog, EmptyState, Icon, PageHeader, PageSpinner, Pager, PromptDialog, TextAreaField, TextField, useClientPagination } from '../../components/ui'
 import { day, SOURCE_LABEL, STAGE_LABEL, STAGES, StageBadge, useCrm, useCrmSettings, useDebounced } from '../../features/crm/bits'
 import { formatMoney, parseMajor, toMajorText } from '../../features/crm/money'
 import { cn } from '../../lib/format'
@@ -174,6 +174,7 @@ export default function Leads() {
   const [adding, setAdding] = useState(false)
   const stage = useStageChange()
   const list = useQuery({ queryKey: ['crm', org, 'leads', term, source], queryFn: () => crmApi.leads(org, { q: term, source }), enabled: !!org })
+  const listPage = useClientPagination(list.data ?? [], 25)
   return (
     <div className="space-y-5">
       <PageHeader
@@ -252,7 +253,7 @@ export default function Leads() {
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
-              {list.data.map((l) => (
+              {listPage.items.map((l) => (
                 <tr key={l.id}>
                   <td className="px-4 py-3">
                     <Link to={`/app/crm/leads/${l.id}`} className="font-medium hover:underline">
@@ -269,6 +270,7 @@ export default function Leads() {
               ))}
             </tbody>
           </table>
+          <Pager offset={listPage.offset} limit={listPage.limit} total={listPage.total} onPage={listPage.setOffset} />
         </Card>
       )}
       {adding && <LeadDialog open onClose={() => setAdding(false)} />}

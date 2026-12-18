@@ -308,16 +308,55 @@ def _cmd_admin(args: argparse.Namespace) -> int:
     """Phase 22: who is a platform administrator. This is the ONLY way to grant or revoke the flag; it
     is never reachable through the API or the portal. An administrator sees counts and business facts
     about workspaces, never photos, faces or guests."""
+    import uuid
+    from datetime import UTC, datetime
+
     from sqlalchemy import select
 
+    from app import mailer
     from app.audit import audit
+    from app.config import get_settings
     from app.db import SessionLocal
     from app.models import User
+    from app.security import hash_password
 
     with SessionLocal() as db:
         if args.action == "list":
             rows = db.scalars(select(User).where(User.is_platform_admin.is_(True)).order_by(User.email))
             _json({"admins": [u.email for u in rows]})
+            return 0
+        if args.action == "create":
+            email = mailer.valid_address(args.email)
+            if not email:
+                print("error: pass a valid --email address", file=sys.stderr)
+                return 1
+            password = args.password or ""
+            min_len = get_settings().min_password_length
+            if len(password) < min_len:
+                print(f"error: --password must be at least {min_len} characters", file=sys.stderr)
+                return 1
+            if db.scalar(select(User).where(User.email == email)) is not None:
+                print("error: an account with that e-mail address already exists", file=sys.stderr)
+                return 1
+            name = (args.name or "Platform Admin").strip() or "Platform Admin"
+            user = User(
+                id=uuid.uuid4(),
+                email=email,
+                password_hash=hash_password(password),
+                display_name=name,
+                is_active=True,
+                account_type=None,
+                email_verified_at=datetime.now(UTC),
+                is_platform_admin=True,
+            )
+            db.add(user)
+            db.flush()
+            audit(
+                db, "admin.created", actor=None,
+                object_type="user", object_id=user.id, via="command_line",
+            )
+            db.commit()
+            _json({"email": user.email, "display_name": user.display_name, "is_platform_admin": True})
             return 0
         email = (args.email or "").strip().lower()
         user = db.scalar(select(User).where(User.email == email)) if email else None
@@ -449,8 +488,10 @@ def main(argv: list[str] | None = None) -> int:
     rg_.set_defaults(fn=_cmd_register)
 
     ad_ = sub.add_parser("admin", help="platform administrators (command line only)")
-    ad_.add_argument("action", choices=["grant", "revoke", "list"])
+    ad_.add_argument("action", choices=["grant", "revoke", "list", "create"])
     ad_.add_argument("--email")
+    ad_.add_argument("--name")
+    ad_.add_argument("--password")
     ad_.set_defaults(fn=_cmd_admin)
 
     q = sub.add_parser("queue", help="processing queue statistics")

@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { crmApi } from '../../api/crm'
 import type { Equipment } from '../../api/crm'
-import { Alert, Badge, Button, Card, ConfirmDialog, Dialog, EmptyState, Icon, PageHeader, PageSpinner, TextField } from '../../components/ui'
+import { Alert, Badge, Button, Card, ConfirmDialog, Dialog, EmptyState, Icon, PageHeader, PageSpinner, Pager, TextField, useClientPagination } from '../../components/ui'
 import { day, useCrm, useCurrency } from '../../features/crm/bits'
 import { formatMoney, parseMajor, toMajorText } from '../../features/crm/money'
 
@@ -106,6 +106,7 @@ export default function Assets() {
   const currency = useCurrency()
   const qc = useQueryClient()
   const list = useQuery({ queryKey: ['crm', org, 'equipment'], queryFn: () => crmApi.equipment(org), enabled: !!org })
+  const page = useClientPagination(list.data ?? [], 25)
   const [editing, setEditing] = useState<Equipment | 'new' | null>(null)
   const [removing, setRemoving] = useState<Equipment | null>(null)
   const remove = useMutation({
@@ -145,7 +146,7 @@ export default function Assets() {
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
-              {list.data.map((e) => (
+              {page.items.map((e) => (
                 <tr key={e.id}>
                   <td className="px-4 py-3">
                     <p className="font-medium">{e.name}</p>
@@ -173,6 +174,7 @@ export default function Assets() {
               ))}
             </tbody>
           </table>
+          <Pager offset={page.offset} limit={page.limit} total={page.total} onPage={page.setOffset} />
         </Card>
       )}
       {editing && <EquipmentDialog item={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} />}

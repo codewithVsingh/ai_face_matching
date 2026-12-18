@@ -53,6 +53,33 @@ export function invoiceStateText(i: Pick<Invoice, 'state' | 'series'>): string {
   return { open: 'Waiting for payment', paid: 'Paid', void: 'Cancelled', credited: 'Credited' }[i.state]
 }
 
+export const PAYMENT_CHANNEL_LABELS: Record<string, string> = {
+  gateway: 'Online gateway',
+  bank: 'Bank transfer',
+  upi: 'UPI',
+  cash: 'Cash',
+  cheque: 'Cheque',
+  card: 'Card / POS',
+  other: 'Offline / other',
+}
+
+export function paymentMethodSummary(
+  i: Pick<Invoice, 'paid_method' | 'payment_channel' | 'payment_details' | 'payment_ref'>,
+): string {
+  if (i.paid_method === 'credit_note') return 'Credit note'
+  const ch = i.payment_channel
+  if (ch === 'bank' && i.payment_details?.transfer_mode) {
+    return `Bank (${i.payment_details.transfer_mode})`
+  }
+  if (ch === 'upi' && i.payment_details?.upi_app) {
+    return `UPI (${i.payment_details.upi_app})`
+  }
+  if (ch && PAYMENT_CHANNEL_LABELS[ch]) return PAYMENT_CHANNEL_LABELS[ch]
+  if (i.paid_method === 'offline') return 'Offline'
+  if (i.paid_method === 'gateway') return 'Online gateway'
+  return '—'
+}
+
 export function percent(used: number, limit: number | null): number {
   if (!limit) return 0
   return Math.min(100, Math.round((used / limit) * 100))

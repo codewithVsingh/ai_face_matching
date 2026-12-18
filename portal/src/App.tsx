@@ -7,8 +7,12 @@ import { ToastProvider } from './components/ui'
 import { queryClient, RequireAuth, RequireGuest } from './lib/session'
 import { Login, Register } from './pages/Auth'
 import { ForgotPassword, ResetPassword, VerifyEmail } from './pages/AccountLinks'
+import AdminInvoiceDetail from './pages/admin/AdminInvoiceDetail'
 import AdminLayout from './pages/admin/AdminLayout'
+import { AdminOperations } from './pages/admin/AdminOperations'
 import { AdminHome, AdminInvoices, AdminPlans, AdminSettings, AdminWebhooks, AdminWorkspace } from './pages/admin/AdminPages'
+import { AdminStorage } from './pages/admin/AdminStorage'
+import { AdminUserDetail, AdminUsers } from './pages/admin/AdminUsers'
 import InvoicePage from './pages/app/InvoicePage'
 import EventAlbums from './pages/app/EventAlbums'
 import EventAnalytics from './pages/app/EventAnalytics'
@@ -131,8 +135,13 @@ export function AppRoutes() {
       >
         <Route index element={<AdminHome />} />
         <Route path="workspaces/:orgId" element={<AdminWorkspace />} />
+        <Route path="users" element={<AdminUsers />} />
+        <Route path="users/:userId" element={<AdminUserDetail />} />
+        <Route path="storage" element={<AdminStorage />} />
+        <Route path="operations" element={<AdminOperations />} />
         <Route path="plans" element={<AdminPlans />} />
         <Route path="invoices" element={<AdminInvoices />} />
+        <Route path="invoices/:invoiceId" element={<AdminInvoiceDetail />} />
         <Route path="settings" element={<AdminSettings />} />
         <Route path="webhooks" element={<AdminWebhooks />} />
       </Route>

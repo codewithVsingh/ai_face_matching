@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { crmApi } from '../../api/crm'
 import type { Job, JobState } from '../../api/crm'
-import { Alert, Badge, Button, Card, Dialog, EmptyState, Icon, PageHeader, PageSpinner, TextAreaField, TextField } from '../../components/ui'
+import { Alert, Badge, Button, Card, Dialog, EmptyState, Icon, PageHeader, PageSpinner, Pager, TextAreaField, TextField, useClientPagination } from '../../components/ui'
 import { day, useCrm, useDebounced } from '../../features/crm/bits'
 
 export const JOB_STATE_LABEL: Record<JobState, string> = { booked: 'Booked', completed: 'Completed', cancelled: 'Cancelled' }
@@ -88,6 +88,7 @@ export default function Jobs() {
   const term = useDebounced(q.trim())
   const [adding, setAdding] = useState(false)
   const list = useQuery({ queryKey: ['crm', org, 'jobs', state, term], queryFn: () => crmApi.jobs(org, { state, q: term }), enabled: !!org })
+  const page = useClientPagination(list.data ?? [], 25)
   return (
     <div className="space-y-5">
       <PageHeader
@@ -139,7 +140,7 @@ export default function Jobs() {
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
-              {list.data.map((j) => (
+              {page.items.map((j) => (
                 <tr key={j.id}>
                   <td className="px-4 py-3">
                     <Link to={`/app/crm/jobs/${j.id}`} className="font-medium hover:underline">
@@ -161,6 +162,7 @@ export default function Jobs() {
               ))}
             </tbody>
           </table>
+          <Pager offset={page.offset} limit={page.limit} total={page.total} onPage={page.setOffset} />
         </Card>
       )}
       {adding && <JobDialog open onClose={() => setAdding(false)} />}

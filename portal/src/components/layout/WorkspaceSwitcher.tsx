@@ -189,7 +189,7 @@ export function WorkspaceSwitcher({ memberships, active, collapsed }: { membersh
             ) : (
               <button
                 type="button"
-                className="menu-item menu-item-action opacity-60 text-muted"
+                className="menu-item menu-item-action is-locked"
                 aria-disabled="true"
                 title="Upgrade subscription or contact admin to create additional workspaces"
                 onClick={() => {

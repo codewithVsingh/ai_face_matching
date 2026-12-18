@@ -275,6 +275,12 @@ export function AppLayout() {
                   <Icon name="user" />
                   Profile & settings
                 </Link>
+                {me?.is_platform_admin && (
+                  <Link to="/admin" className="menu-item" onClick={close}>
+                    <Icon name="panel" />
+                    Platform administration
+                  </Link>
+                )}
                 <Link to="/app/help" className="menu-item" onClick={close}>
                   <Icon name="help" />
                   Help & Support
@@ -305,7 +311,7 @@ export function AppLayout() {
           >
             <Icon name="chevronLeft" className={cn('transition-transform duration-150', collapsed && 'rotate-180')} />
           </button>
-          <div className="shell-sidebar-inner">
+          <div className="shell-sidebar-top">
             <div className="shell-brand-row">
               <Link to="/app" className="workspace-brand" aria-label={`${APP_NAME} home`}>
                 <Logo />
@@ -316,6 +322,8 @@ export function AppLayout() {
               </button>
             </div>
             <WorkspaceSwitcher memberships={memberships} active={active} collapsed={collapsed && !open} />
+          </div>
+          <div className="shell-sidebar-inner">
             <nav aria-label="Main" className="shell-nav">
               {renderNav()}
             </nav>

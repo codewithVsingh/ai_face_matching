@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { crmApi } from '../../api/crm'
-import { Alert, Button, Card, CheckField, Dialog, EmptyState, Icon, PageHeader, PageSpinner, TextField } from '../../components/ui'
+import { Alert, Button, Card, CheckField, Dialog, EmptyState, Icon, PageHeader, PageSpinner, Pager, TextField, useClientPagination } from '../../components/ui'
 import { todayIso, useCrm, useCurrency } from '../../features/crm/bits'
 import { formatMoney, parseMajor } from '../../features/crm/money'
 import { formatDate } from '../../lib/format'
@@ -12,6 +12,7 @@ export function Payments() {
   const { org } = useCrm()
   const currency = useCurrency()
   const list = useQuery({ queryKey: ['crm', org, 'payments'], queryFn: () => crmApi.payments(org), enabled: !!org })
+  const page = useClientPagination(list.data ?? [], 25)
   const net = list.data?.reduce((a, p) => a + p.amount_minor, 0) ?? 0
   return (
     <div className="space-y-5">
@@ -35,7 +36,7 @@ export function Payments() {
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
-              {list.data.map((p) => (
+              {page.items.map((p) => (
                 <tr key={p.id}>
                   <td className="px-4 py-3">{formatDate(p.received_on)}</td>
                   <td className="px-4 py-3">
@@ -50,6 +51,7 @@ export function Payments() {
               ))}
             </tbody>
           </table>
+          <Pager offset={page.offset} limit={page.limit} total={page.total} onPage={page.setOffset} />
         </Card>
       )}
     </div>
@@ -78,6 +80,7 @@ export function Expenses() {
     },
   })
   const del = useMutation({ mutationFn: (id: string) => crmApi.deleteExpense(org, id), onSuccess: refresh })
+  const expPage = useClientPagination(list.data ?? [], 25)
   const total = list.data?.reduce((a, e) => a + e.amount_minor, 0) ?? 0
   return (
     <div className="space-y-5">
@@ -112,7 +115,7 @@ export function Expenses() {
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
-              {list.data.map((e) => (
+              {expPage.items.map((e) => (
                 <tr key={e.id}>
                   <td className="px-4 py-3">{formatDate(e.incurred_on)}</td>
                   <td className="px-4 py-3">
@@ -133,6 +136,7 @@ export function Expenses() {
               ))}
             </tbody>
           </table>
+          <Pager offset={expPage.offset} limit={expPage.limit} total={expPage.total} onPage={expPage.setOffset} />
         </Card>
       )}
       <Dialog open={open} onClose={() => setOpen(false)} title="Record an expense">

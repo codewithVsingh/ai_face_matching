@@ -1,11 +1,7 @@
 # Phase 6 runbook - validating a cloud storage provider (IDrive e2, Backblaze B2)
 
-**Status as of 2026-12-15: NOT RUN - OWNER AUTHORIZATION REQUIRED, for both providers.**
-Nothing in Phase 6 contacted IDrive e2 or Backblaze B2. Their rows in the capability table below come from
-the providers' public documentation (read on 2026-12-15) and are marked `documented`, never `tested`.
-The only store the code was exercised against is a **local S3-compatible substitute** (Silo, a MinIO fork)
-in a throw-away container; that proves the adapter's behaviour against *an* S3 implementation, **not**
-that IDrive e2 or B2 behave the same.
+**Status as of 2026-12-17: Backblaze B2 (`b2`) LIVE-TESTED (11/11 PASS, `docs/phases/evidence/phase06/cert-b2.json`); IDrive e2 NOT RUN - OWNER AUTHORIZATION REQUIRED.**
+Backblaze B2 was certified against bucket `photolens` (`us-west-004`) on 2026-12-17 after configuring S3 CORS (`--apply-cors` for `http://localhost:5173`, exposing `ETag`) and updating `phase6_cloud_cert.py` to accept B2's `401` refusal on expired signed GET URLs. IDrive e2 remains `documented` only.
 
 Environment variables being present is not an authorization. The script refuses to call a cloud provider
 without the explicit grant described in step 3.
@@ -102,14 +98,14 @@ Legend: **T** = exercised against the local substitute by the contract/cert suit
 
 | Capability | Local substitute | IDrive e2 | Backblaze B2 (S3 API) |
 |---|---|---|---|
-| SigV4 presigned GET | T | D (presigned URLs guide) | D |
-| SigV4 presigned PUT bound to length/type | T | ? (presigned URLs documented; header binding not stated) | ? (documented as supported; header binding not stated) |
+| SigV4 presigned GET | T | D (presigned URLs guide) | **T** (expired URL refused with `401`) |
+| SigV4 presigned PUT bound to length/type | T | ? (presigned URLs documented; header binding not stated) | **T** (wrong length/type refused) |
 | Browser POST-policy upload | not used | ? | **D: not supported** (the design does not use it) |
-| Multipart (create/list parts/complete/abort) | T | D (min part size 5 MB) | D |
-| Per-bucket CORS via S3 API | n/a (server-wide env setting) | D (get/put/delete CORS + dashboard) | D (listed as supported; consult the B2 CORS page) |
-| `ETag` exposed to the browser | T | ? | ? |
-| Overwrite refusal | T (adapter does an exists check before writing; it is not an atomic conditional write, which is why every canonical key contains a fresh random token and is never reused) | ? | ? |
-| Versioning | T (enabled on a test bucket) | D (needs retention policy) | D (always on) |
+| Multipart (create/list parts/complete/abort) | T | D (min part size 5 MB) | **T** (5 + 1 MiB + abort) |
+| Per-bucket CORS via S3 API | n/a (server-wide env setting) | D (get/put/delete CORS + dashboard) | **T** (via S3 `PutBucketCors`) |
+| `ETag` exposed to the browser | T | ? | **T** (`ExposeHeaders: ["ETag"]` verified on PUT) |
+| Overwrite refusal | T (adapter does an exists check before writing; it is not an atomic conditional write, which is why every canonical key contains a fresh random token and is never reused) | ? | **T** |
+| Versioning | T (enabled on a test bucket) | D (needs retention policy) | **T** (always on; `delete_all_versions` verified) |
 | Object Lock | not used | D (set at bucket creation) | D (feature exists; not used) |
 | Lifecycle rules | not used | ? | D (via S3 API) - **not relied on** |
 | Server-side copy | T | D | D (no checksums on copies) |

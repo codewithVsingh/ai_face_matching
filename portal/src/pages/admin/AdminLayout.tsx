@@ -1,16 +1,39 @@
-import { NavLink, Outlet } from 'react-router'
-import { Link } from 'react-router'
-import { Logo } from '../../components/ui'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useState } from 'react'
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
+import { auth } from '../../api/photographer'
+import { Button, Icon, Logo } from '../../components/ui'
+import type { IconName } from '../../components/ui'
+import { initials } from '../../lib/account'
 import { APP_NAME } from '../../lib/brand'
 import { cn } from '../../lib/format'
 import { useMe } from '../../lib/session'
+import { forgetWorkspace } from '../../lib/workspace'
 
-const LINKS = [
-  { to: '/admin', label: 'Workspaces', end: true },
-  { to: '/admin/plans', label: 'Plans and prices' },
-  { to: '/admin/invoices', label: 'Invoices' },
-  { to: '/admin/settings', label: 'Platform settings' },
-  { to: '/admin/webhooks', label: 'Payment events' },
+const NAV_SECTIONS: { caption: string; items: { to: string; label: string; icon: IconName; end?: boolean }[] }[] = [
+  {
+    caption: 'Directory',
+    items: [
+      { to: '/admin', label: 'Workspaces', icon: 'grid', end: true },
+      { to: '/admin/users', label: 'Users & access', icon: 'users' },
+    ],
+  },
+  {
+    caption: 'Billing & Catalog',
+    items: [
+      { to: '/admin/plans', label: 'Plans and prices', icon: 'tag' },
+      { to: '/admin/invoices', label: 'Invoices', icon: 'card' },
+      { to: '/admin/webhooks', label: 'Payment events', icon: 'activity' },
+    ],
+  },
+  {
+    caption: 'System',
+    items: [
+      { to: '/admin/storage', label: 'Storage & caps', icon: 'folder' },
+      { to: '/admin/operations', label: 'Operations', icon: 'storage' },
+      { to: '/admin/settings', label: 'Platform settings', icon: 'settings' },
+    ],
+  },
 ]
 
 /** The platform operator's console. It is its own place (not the studio portal) and is only for accounts the
@@ -18,6 +41,23 @@ const LINKS = [
  *  other address that does not exist. It shows business facts and counts, never photos, faces or guests. */
 export default function AdminLayout() {
   const me = useMe()
+  const qc = useQueryClient()
+  const navigate = useNavigate()
+  const location = useLocation()
+  const [drawerOpen, setDrawerOpen] = useState(false)
+
+  useEffect(() => {
+    setDrawerOpen(false)
+  }, [location.pathname])
+
+  const logout = useMutation({
+    mutationFn: auth.logout,
+    onSuccess: () => {
+      forgetWorkspace()
+      qc.clear()
+      navigate('/login', { replace: true })
+    },
+  })
   if (me.isPending) return null
   if (!me.data?.is_platform_admin) {
     return (
@@ -27,30 +67,78 @@ export default function AdminLayout() {
       </div>
     )
   }
+  const name = me.data.display_name || 'Platform Admin'
   return (
-    <div className="min-h-screen bg-paper">
-      <header className="flex items-center gap-4 border-b border-line bg-surface px-5 py-3">
-        <Link to="/admin" className="flex items-center gap-2 font-semibold" aria-label={`${APP_NAME} platform administration`}>
-          <Logo />
-          <span>{APP_NAME} · Platform administration</span>
-        </Link>
-        <span className="flex-1" />
-        <Link to="/app" className="text-sm text-brand-700 underline">Back to the studio portal</Link>
+    <div className={cn('admin-shell', drawerOpen && 'is-open')}>
+      <header className="admin-header">
+        <div className="admin-header-left">
+          <button
+            type="button"
+            className="icon-button admin-menu-btn"
+            aria-label="Open admin navigation"
+            aria-expanded={drawerOpen}
+            onClick={() => setDrawerOpen(true)}
+          >
+            <Icon name="menu" />
+          </button>
+          <Link to="/admin" className="admin-brand" aria-label={`${APP_NAME} platform administration`}>
+            <Logo />
+            <span>{APP_NAME}</span>
+          </Link>
+          <span className="admin-pill-tag">Platform admin</span>
+        </div>
+        <div className="admin-header-right">
+          {me.data.memberships.length > 0 && (
+            <Link to="/app" className="text-sm font-medium text-brand-700 hover:underline">
+              Back to the studio portal
+            </Link>
+          )}
+          <span className="admin-user-chip max-sm:hidden">
+            <span className="profile-avatar">{initials(name)}</span>
+            <span>{name}</span>
+          </span>
+          <Button size="sm" variant="secondary" loading={logout.isPending} onClick={() => logout.mutate()}>
+            <Icon name="logout" />
+            Sign out
+          </Button>
+        </div>
       </header>
-      <div className="mx-auto grid max-w-7xl gap-6 px-5 py-6 lg:grid-cols-[200px_minmax(0,1fr)]">
-        <nav aria-label="Administration" className="lg:sticky lg:top-6 lg:self-start">
-          <ul role="list" className="flex gap-1 overflow-x-auto lg:flex-col">
-            {LINKS.map((l) => (
-              <li key={l.to}>
-                <NavLink to={l.to} end={l.end} className={({ isActive }) => cn('block rounded-lg px-3 py-2 text-sm font-medium', isActive ? 'bg-brand-50 text-brand-700' : 'hover:bg-ink/5')}>
-                  {l.label}
-                </NavLink>
-              </li>
+      <div className="admin-frame">
+        <aside className="admin-sidebar" aria-label="Administration">
+          <div className="flex items-center justify-between px-2 lg:hidden">
+            <span className="text-xs font-semibold uppercase tracking-wider text-muted">Navigation</span>
+            <button type="button" className="icon-button" aria-label="Close navigation" onClick={() => setDrawerOpen(false)}>
+              <Icon name="close" />
+            </button>
+          </div>
+          <nav aria-label="Administration" className="flex flex-col gap-4">
+            {NAV_SECTIONS.map((sec) => (
+              <div key={sec.caption}>
+                <p className="admin-nav-caption">{sec.caption}</p>
+                <ul role="list" className="m-0 list-none p-0">
+                  {sec.items.map((l) => (
+                    <li key={l.to}>
+                      <NavLink
+                        to={l.to}
+                        end={l.end}
+                        className={({ isActive }) => cn('admin-nav-link', isActive && 'is-active')}
+                      >
+                        <Icon name={l.icon} />
+                        <span>{l.label}</span>
+                      </NavLink>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             ))}
-          </ul>
-          <p className="mt-6 hidden text-xs text-muted lg:block">Every change needs a reason, is recorded, and is shown to the workspace owner.</p>
-        </nav>
-        <main id="main" className="min-w-0">
+          </nav>
+          <div className="admin-sidebar-note">
+            <strong>Privacy & audit guard</strong>
+            Counts and business metadata only. Every change requires a written reason and notifies workspace owners.
+          </div>
+        </aside>
+        {drawerOpen && <div className="admin-scrim" onClick={() => setDrawerOpen(false)} aria-hidden="true" />}
+        <main id="main" className="admin-main">
           <Outlet />
         </main>
       </div>

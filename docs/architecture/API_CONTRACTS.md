@@ -508,3 +508,19 @@ Full billing contract: `docs/architecture/BILLING_CONTRACT.md`. Summary of what 
 * **Poster design** `GET|PUT /api/events/{id}/poster-design` (strict model, fonts from the bundled list, background must be one of the event's own ready photos; the link's secret is never part of it).
 * **AI Delivery summary** gains `updating` (photos waiting for an automatic re-scan).
 * Restoring a *rejected* photo from Trash returns it to the approval queue (hidden), never live.
+
+## Post-Phase 22 changes (admin directory, storage analytics, offline payments, invoices & pagination; migrations `0023`, `0024`)
+
+* **Admin overview & directory** (`/api/admin`):
+  * `GET /overview` adds `users_total`, `users_active`, `users_verified`, `users_by_account_type`, `storage_original_bytes`, `storage_total_bytes`, `storage_provider`, `storage_cap_bytes`, `storage_free_bytes`, `storage_used_pct`, `workers_online`.
+  * `GET /workspaces` adds `plan`, `suspended`, `sort` filters and storage totals; `GET /workspaces/{org}` adds `storage`, `events_breakdown`, `processing`, `ai_30d`, `invitations_pending`, `members`.
+  * `GET /users`, `GET /users/{id}`, `POST /users/{id}/account-type`, `POST /users/{id}/status` (disabling revokes active sessions; self-disable refused with `409`).
+  * `GET /operations` (workers, job queue, outbox, storage by backend/kind, desktop devices) and `GET /audit` (paginated `admin.*` events).
+  * `GET /storage`, `PUT /storage/caps`, `GET /storage/users` (allotted capacity vs occupied & free space, 30-day/12-month series, per-user disk/cloud usage).
+* **Platform-admin-only offline payment collection & invoices**:
+  * `POST /api/admin/workspaces/{org}/record-payment` and `POST /api/admin/invoices/{id}/mark-paid` support `kind`: `subscription | addon | pass | manual`, `collect_now` (`true` settles and numbers `EL/INV/...`, `false` creates an `open` order), and structured `channel` (`bank | upi | cash | cheque | card | other`) + verification fields (`reference`, `received_on`, `payer_name`, `payer_contact`, `upi_id`, `upi_app`, `bank_name`, `transfer_mode`, `account_last4`, `cheque_number`, `cheque_date`, `branch`, `card_network`, `card_last4`, `custom_method`, `notes`).
+  * `POST /api/admin/invoices/{id}/void` cancels an `open` order with mandatory `reason`.
+  * `GET /api/admin/invoices/{id}` returns full invoice + collection record for `/admin/invoices/:invoiceId`.
+  * `GET /api/admin/invoices` supports `org_id`, `q`, `state` (`open|paid|credited|void`), `channel`, `kind`, returning `summary` KPIs alongside `{total, items}`.
+  * Customer-facing `GET /api/workspaces/{org}/billing/invoices/{id}` exposes `payment_channel`, `payment_ref`, and safe `payment_details` while stripping admin-only keys (`notes`, `payer_contact`, `account_last4`, `branch`).
+* **Pagination**: `GET /api/admin/webhooks` (with `q`, `provider`, `state`) and `GET /api/workspaces/{org}/billing/invoices` accept `paginated=true&offset=&limit=` returning `{total, items}` while preserving list responses when `paginated` is omitted.

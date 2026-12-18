@@ -32,6 +32,14 @@ os.environ["AFM_MALWARE_SCAN_MODE"] = "off"
 # tests switch the plan on themselves. `none`: no payment gateway unless a test asks for the fake one.
 os.environ["AFM_NEW_WORKSPACE_PLAN"] = "founders"
 os.environ["AFM_BILLING_PROVIDER"] = "none"
+# Nor on which storage it uses: `.env.local` may name a cloud bucket as the default and hold its keys.
+# The suite must never read or write a hosted bucket, so the default is local disk and the hosted
+# providers are unconfigured (an empty value wins over the dotenv files). LOCAL_S3 is left alone: the
+# storage tests use the local container.
+os.environ["AFM_STORAGE_DEFAULT_PROVIDER"] = "local"
+for _provider in ("B2", "IDRIVE_E2"):
+    for _key in ("ENDPOINT", "REGION", "BUCKET", "ACCESS_KEY_ID", "SECRET_ACCESS_KEY"):
+        os.environ[f"AFM_STORAGE_{_provider}_{_key}"] = ""
 
 from alembic import command
 from app.config import get_settings

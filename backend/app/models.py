@@ -2384,6 +2384,8 @@ SUBSCRIPTION_STATES = ("active", "past_due", "expired", "canceled")
 INVOICE_SERIES = ("INV", "CN")  # tax invoice, credit note
 INVOICE_KINDS = ("subscription", "event_pass", "addon", "manual", "credit_note")
 INVOICE_STATES = ("open", "paid", "void")
+OFFLINE_PAYMENT_CHANNELS = ("bank", "upi", "cash", "cheque", "card", "other")
+PAYMENT_CHANNELS = ("gateway", *OFFLINE_PAYMENT_CHANNELS)
 PASS_KINDS = ("single", "plus")
 PAYMENT_EVENT_STATES = ("received", "applied", "ignored", "failed")
 
@@ -2518,6 +2520,7 @@ class PlatformSetting(Base):
     sac_code: Mapped[str | None] = mapped_column(sa.Text)
     invoice_footer: Mapped[str | None] = mapped_column(sa.Text)
     grace_days: Mapped[int] = mapped_column(sa.Integer, server_default=text("7"))
+    storage_caps: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
     updated_at: Mapped[datetime] = created()
     updated_by: Mapped[uuid.UUID | None] = mapped_column(
         sa.ForeignKey("app_user.id", ondelete="SET NULL")
@@ -2560,6 +2563,11 @@ class BillingInvoice(Base):
     provider_order_ref: Mapped[str | None] = mapped_column(sa.Text)
     provider_payment_ref: Mapped[str | None] = mapped_column(sa.Text)
     paid_method: Mapped[str | None] = mapped_column(sa.Text)  # gateway | offline
+    payment_channel: Mapped[str | None] = mapped_column(sa.Text)  # gateway | bank | upi | cash | cheque | card | other
+    payment_details: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    collected_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("app_user.id", ondelete="SET NULL")
+    )
     paid_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     voided_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     reason: Mapped[str | None] = mapped_column(sa.Text)
@@ -2571,6 +2579,10 @@ class BillingInvoice(Base):
         CheckConstraint(_in("series", INVOICE_SERIES), name="series_valid"),
         CheckConstraint(_in("kind", INVOICE_KINDS), name="kind_valid"),
         CheckConstraint(_in("state", INVOICE_STATES), name="state_valid"),
+        CheckConstraint(
+            f"payment_channel IS NULL OR payment_channel IN ({', '.join(repr(c) for c in PAYMENT_CHANNELS)})",
+            name="payment_channel_valid",
+        ),
         CheckConstraint("subtotal_paise >= 0 AND total_paise >= 0", name="amounts_non_negative"),
         CheckConstraint(
             "total_paise = subtotal_paise + cgst_paise + sgst_paise + igst_paise",
@@ -2581,6 +2593,8 @@ class BillingInvoice(Base):
         UniqueConstraint("number", name="uq_billing_invoice_number"),
         Index("ix_billing_invoice_org_id_created_at", "org_id", "created_at"),
         Index("ix_billing_invoice_provider_order_ref", "provider", "provider_order_ref"),
+        Index("ix_billing_invoice_state_created_at", "state", "created_at"),
+        Index("ix_billing_invoice_payment_channel", "payment_channel"),
     )
 
 

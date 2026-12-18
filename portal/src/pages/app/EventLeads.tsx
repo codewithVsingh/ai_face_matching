@@ -4,7 +4,7 @@ import { useOutletContext } from 'react-router'
 import { crmApi } from '../../api/crm'
 import { leadsApi } from '../../api/photographer'
 import type { EventItem, LeadConfig, LeadConfigInput, LeadRow, LeadState } from '../../api/types'
-import { Alert, Badge, Button, Card, CheckField, ConfirmDialog, EmptyState, Icon, PageSpinner, TextAreaField, TextField, buttonClass, useToast } from '../../components/ui'
+import { Alert, Badge, Button, Card, CheckField, ConfirmDialog, EmptyState, Icon, PageSpinner, Pager, TextAreaField, TextField, buttonClass, useClientPagination, useToast } from '../../components/ui'
 import { formatDateTime } from '../../lib/format'
 import { useActiveWorkspace } from '../../lib/workspace'
 
@@ -140,6 +140,7 @@ function LeadList({ eventId, totals, mailConfigured, retention }: { eventId: str
     return () => window.clearTimeout(t)
   }, [q])
   const list = useQuery({ queryKey: ['leads', eventId, state, term], queryFn: () => leadsApi.list(eventId, { state: state || undefined, q: term || undefined }) })
+  const leadPage = useClientPagination(list.data?.items ?? [], 25)
   const remove = useMutation({
     mutationFn: (id: string) => leadsApi.remove(eventId, id),
     onSuccess: () => {
@@ -201,7 +202,7 @@ function LeadList({ eventId, totals, mailConfigured, retention }: { eventId: str
               </tr>
             </thead>
             <tbody>
-              {list.data.items.map((l) => (
+              {leadPage.items.map((l) => (
                 <tr key={l.id} className="border-t border-line">
                   <td className="py-2 pr-3">{l.name ?? '-'}</td>
                   <td className="px-3 py-2">{l.email}</td>
@@ -222,6 +223,13 @@ function LeadList({ eventId, totals, mailConfigured, retention }: { eventId: str
               ))}
             </tbody>
           </table>
+          <Pager
+            className="mt-3 border-t border-line pt-3 px-0"
+            offset={leadPage.offset}
+            limit={leadPage.limit}
+            total={leadPage.total}
+            onPage={leadPage.setOffset}
+          />
           {list.data.total > list.data.items.length && <p className="mt-2 text-sm text-muted">Showing the first {list.data.items.length} of {list.data.total}. Export the CSV for all of them.</p>}
         </div>
       )}

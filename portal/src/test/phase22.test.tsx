@@ -329,6 +329,158 @@ describe('the platform administration console', () => {
     await waitFor(() => expect(calls.some((c) => c.key === 'POST /api/admin/workspaces/o9/suspend')).toBe(true))
     expect(JSON.parse(String(calls.find((c) => c.key.endsWith('/suspend'))!.body))).toEqual({ reason: 'abc dispute' })
   })
+
+  it('hides /admin/users and /admin/operations from non-admins without calling the API', async () => {
+    const { calls } = mockFetch(shell(me(caps([]))))
+    renderApp(<AppRoutes />, '/admin/users')
+    expect(await screen.findByText('Page not found')).toBeInTheDocument()
+    expect(calls.some((c) => c.key.includes('/api/admin'))).toBe(false)
+  })
+
+  it('shows users, resolved permissions, account-type change, and operations health for platform admins', async () => {
+    const user = userEvent.setup()
+    const adminRow = { id: 'u1', email: 'platform.admin@example.com', display_name: 'Platform Admin', account_type: null, can_create_workspace: false, is_active: true, email_verified: true, is_platform_admin: true, created_at: '2026-12-01T00:00:00Z', workspaces_count: 0, roles: [], active_sessions_count: 1 }
+    const userRow = { id: 'u9', email: 'ira@example.com', display_name: 'Ira Mehta', account_type: 'photographer', can_create_workspace: false, is_active: true, email_verified: true, is_platform_admin: false, created_at: '2026-12-01T00:00:00Z', workspaces_count: 1, roles: ['owner'], active_sessions_count: 1 }
+    const userDetail = { ...userRow, email_verified_at: '2026-12-01T00:00:00Z', memberships: [{ org_id: 'o9', org_name: 'Mehta Photography', plan_key: 'lens', plan_name: 'Lens', suspended: false, role: 'owner', role_label: 'Studio owner', granted_permissions: [], effective_permissions: ['workspace.view', 'events.create'], event_assignments_count: 0, joined_at: '2026-12-01T00:00:00Z' }], admin_actions: [] }
+    const { calls } = mockFetch({
+      ...shell(admin),
+      'GET /api/admin/users': { body: { total: 2, summary: { total: 2, active: 2, disabled: 0, verified: 2, admins: 1, by_account_type: { photographer: 1, invited: 1 } }, items: [adminRow, userRow] } },
+      'GET /api/admin/users/u9': { body: userDetail },
+      'POST /api/admin/users/u9/account-type': { body: { id: 'u9', account_type: 'studio', can_create_workspace: true } },
+      'GET /api/admin/operations': { body: { workers: [{ worker_id: 'w1', started_at: '2026-12-17T00:00:00Z', seen_at: '2026-12-17T00:05:00Z', online: true }], queue: { states: { process_asset: { succeeded: 4 } }, quarantined_assets: 0 }, mail: { configured: false, problem: 'No SMTP server is set.', by_state: {}, failures: {} }, storage: { by_backend_kind: [{ backend: 'local', kind: 'original', objects: 4, bytes: 1048576 }], pending_tombstones: 0, active_exports: 0 }, desktop_devices: { active: 1, revoked: 0 } } },
+      'GET /api/admin/audit': { body: { total: 0, items: [] } },
+    })
+    renderApp(<AppRoutes />, '/admin/users')
+    expect(await screen.findByRole('link', { name: 'Ira Mehta' })).toHaveAttribute('href', '/admin/users/u9')
+    expect(within(screen.getByRole('table')).queryByText('Invited member')).toBeNull()
+    expect(within(screen.getByRole('table')).getAllByText('Platform admin').length).toBeGreaterThanOrEqual(1)
+    await user.click(screen.getByRole('link', { name: 'Ira Mehta' }))
+    await screen.findByText('Workspace memberships & effective permissions')
+    await user.click(screen.getByRole('button', { name: 'Show permissions' }))
+    expect(screen.getByText('events.create')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Change account type' }))
+    const dlg = await screen.findByRole('dialog')
+    await user.type(within(dlg).getByLabelText(/Reason/), 'Studio upgrade')
+    await user.click(within(dlg).getByRole('button', { name: 'Save account type' }))
+    await waitFor(() => expect(calls.some((c) => c.key === 'POST /api/admin/users/u9/account-type')).toBe(true))
+    await user.click(screen.getByRole('link', { name: 'Operations' }))
+    expect(await screen.findByText('Operations & health')).toBeInTheDocument()
+    expect(screen.getByText('w1')).toBeInTheDocument()
+  })
+
+  it('renders /admin/storage providers, caps, free space, and per-user disk usage', async () => {
+    const user = userEvent.setup()
+    const { calls } = mockFetch({
+      ...shell(admin),
+      'GET /api/admin/storage': {
+        body: {
+          summary: { total_used_bytes: 5242880, total_original_bytes: 4194304, total_derivative_bytes: 1048576, total_export_bytes: 0, total_reserved_bytes: 0, total_trashed_bytes: 0, total_objects: 6, host_disk_free_bytes: 107374182400, downloads_30d: 12, exports_30d_bytes: 0, default_provider: 'b2' },
+          providers: [
+            { id: 'b2', label: 'Backblaze B2', is_default: true, configured: true, disabled: false, bucket: 'photolens', region: 'us-west-004', cap_bytes: 10737418240, cap_is_default: true, free_bytes: 10732175360, used_pct: 0.1, alert_level: 'ok', disk: null, original_bytes: 4194304, preview_bytes: 786432, small_bytes: 262144, export_bytes: 0, reserved_bytes: 0, trashed_bytes: 0, live_objects: 6, trashed_objects: 0, total_bytes: 5242880 },
+          ],
+          series: { daily_30d: [{ period: '2026-12-17', bytes_added: 5242880, files_added: 6 }], monthly_12m: [{ period: '2026-12', bytes_added: 5242880, files_added: 6 }] },
+        },
+      },
+      'GET /api/admin/storage/users': {
+        body: {
+          total: 1,
+          platform_total_bytes: 5242880,
+          items: [{ user_id: 'u9', display_name: 'Ira Mehta', email: 'ira@example.com', account_type: 'studio', is_platform_admin: false, is_active: true, files_count: 2, trashed_files_count: 0, original_bytes: 4194304, preview_bytes: 786432, small_bytes: 262144, export_bytes: 0, reserved_bytes: 0, trashed_bytes: 0, total_bytes: 5242880, share_pct: 100, by_backend: { b2: 5242880 } }],
+        },
+      },
+      'PUT /api/admin/storage/caps': { body: { storage_caps: { b2: 21474836480 } } },
+    })
+    renderApp(<AppRoutes />, '/admin/storage')
+    expect(await screen.findByText('Backblaze B2')).toBeInTheDocument()
+    expect(screen.getByText(/Bucket: photolens/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Ira Mehta' })).toHaveAttribute('href', '/admin/users/u9')
+    await user.click(screen.getByRole('button', { name: 'Edit cap' }))
+    const dlg = await screen.findByRole('dialog')
+    await user.type(within(dlg).getByLabelText(/Reason/), 'Expand cap')
+    await user.click(within(dlg).getByRole('button', { name: 'Save cap' }))
+    await waitFor(() => expect(calls.some((c) => c.key === 'PUT /api/admin/storage/caps')).toBe(true))
+  })
+
+  it('lets platform admin collect offline UPI/bank payment, view invoice details, and paginate invoices & webhooks', async () => {
+    const user = userEvent.setup()
+    const invRow = {
+      id: 'inv-upi',
+      number: 'EL/INV/2026-27/000010',
+      series: 'INV' as const,
+      kind: 'subscription',
+      state: 'paid' as const,
+      subtotal_paise: 250800,
+      cgst_paise: 0,
+      sgst_paise: 0,
+      igst_paise: 45144,
+      total_paise: 295944,
+      paid_at: '2026-12-17T10:00:00Z',
+      paid_method: 'offline',
+      payment_channel: 'upi' as const,
+      payment_ref: '435198204112',
+      payment_details: { channel: 'upi' as const, upi_id: 'studio@okaxis', upi_app: 'GPay', payer_name: 'Ira Mehta', received_on: '2026-12-17', notes: 'Checked statement' },
+      created_at: '2026-12-17T10:00:00Z',
+      credit_note_of: null,
+      reason: 'Paid via UPI',
+      org_id: 'o9',
+      org_name: 'Mehta Photography',
+      description: 'Lens plan, annual',
+      payer_name: 'Ira Mehta',
+    }
+    const { calls } = mockFetch({
+      ...shell(admin),
+      'GET /api/admin/invoices': {
+        body: {
+          total: 2,
+          summary: { total_collected_paise: 295944, paid_this_month_paise: 295944, offline_count: 1, offline_collected_paise: 295944, paid_count: 1, open_count: 0, open_paise: 0 },
+          items: [invRow],
+        },
+      },
+      'GET /api/admin/plans': {
+        body: [{ key: 'lens', name: 'Lens', kind: 'paid', frame_limit: 20000, event_limit: null, seat_limit: 1, prices: PRICES(29900), active: true }],
+      },
+      'GET /api/admin/workspaces': { body: { total: 1, items: [row] } },
+      'GET /api/admin/settings': { body: { supplier_name: 'EventLens', supplier_gstin: null, supplier_address: null, sac_code: null, invoice_footer: null, grace_days: 7, gst_percent: 18 } },
+      'POST /api/admin/workspaces/o9/record-payment': {
+        status: 201,
+        body: { ...invRow, lines: [{ description: 'Lens plan, annual', quantity: 1, unit_paise: 250800, amount_paise: 250800 }], customer: { name: 'Mehta Photography' }, supplier: { name: 'EventLens' } },
+      },
+      'GET /api/admin/invoices/inv-upi': {
+        body: { ...invRow, lines: [{ description: 'Lens plan, annual', quantity: 1, unit_paise: 250800, amount_paise: 250800 }], customer: { name: 'Mehta Photography' }, supplier: { name: 'EventLens' }, collected_by_email: 'platform.admin@example.com', collected_by_name: 'Platform Admin', gst_percent: 18 },
+      },
+      'GET /api/admin/webhooks': {
+        body: {
+          total: 30,
+          items: [{ id: 'w1', provider: 'razorpay', event_id: 'evt_1', kind: 'payment.captured', state: 'applied', note: null, amount_paise: 295944, received_at: '2026-12-17T10:00:00Z', org_id: 'o9', org_name: 'Mehta Photography' }],
+        },
+      },
+    })
+    renderApp(<AppRoutes />, '/admin/invoices')
+    expect(await screen.findByText('EL/INV/2026-27/000010')).toBeInTheDocument()
+    expect(screen.getByText('435198204112')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Collect offline payment' }))
+    const dlg = await screen.findByRole('dialog')
+    await user.type(within(dlg).getByLabelText(/UPI transaction ID/), '435198204112')
+    await user.type(within(dlg).getByLabelText(/Payer UPI ID/), 'studio@okaxis')
+    await user.type(within(dlg).getByLabelText(/Audit reason/), 'Received via GPay')
+    await user.click(within(dlg).getByRole('button', { name: 'Record payment & issue invoice' }))
+    await waitFor(() => expect(calls.some((c) => c.key === 'POST /api/admin/workspaces/o9/record-payment')).toBe(true))
+    const sent = JSON.parse(String(calls.find((c) => c.key === 'POST /api/admin/workspaces/o9/record-payment')!.body))
+    expect(sent).toMatchObject({ kind: 'subscription', plan: 'lens', channel: 'upi', reference: '435198204112', upi_id: 'studio@okaxis', collect_now: true })
+
+    // Open admin invoice detail
+    await user.click(screen.getByRole('link', { name: 'EL/INV/2026-27/000010' }))
+    expect(await screen.findByTestId('admin-invoice-number')).toHaveTextContent('EL/INV/2026-27/000010')
+    expect(screen.getByText(/Checked statement/)).toBeInTheDocument()
+
+    // Navigate to Payment events and confirm pagination renders
+    await user.click(screen.getByRole('link', { name: 'Payment events' }))
+    expect(await screen.findByText('evt_1')).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: 'Pagination' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Next' }))
+    await waitFor(() => expect(calls.some((c) => c.key === 'GET /api/admin/webhooks' && c.headers !== undefined)).toBe(true))
+  })
 })
 
 // ---- confirming the address and resetting a password -----------------------------------------------------------------

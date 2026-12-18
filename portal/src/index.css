@@ -1,6 +1,7 @@
 @import 'tailwindcss';
 @import './workspace.css';
 @import './shell.css';
+@import './admin.css';
 @import './guest.css';
 @import './invite.css';
 @import './portfolio.css';

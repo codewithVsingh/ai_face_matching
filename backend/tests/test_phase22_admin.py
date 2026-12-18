@@ -307,3 +307,222 @@ def test_overview_lists_and_the_webhook_log_hold_ids_only(world):
                                    "received_at", "org_id"}
     assert "secret" not in json.dumps(log).lower()
     assert boss.get(A(f"/workspaces/{org_uuid('0' * 8 + '-0000-0000-0000-' + '0' * 12)}")).status_code == 404
+
+
+# ---- extended admin: users, access, utilisation, operations & audit ------------------------------------
+def test_users_and_access_directory_and_actions(world, make_client, db):
+    boss = world.boss
+    owner_me = world.owner.get("/api/auth/me").json()
+    owner_id = owner_me["id"]
+
+    # Non-admins still get 404 on every new admin route
+    for path in ("/users", f"/users/{owner_id}", "/operations", "/audit"):
+        assert world.owner.get(A(path)).status_code == 404
+
+    # Overview includes user & storage metrics
+    ov = boss.get(A("/overview")).json()
+    assert ov["users_total"] >= 2 and ov["users_active"] >= 2
+    assert "storage_original_bytes" in ov and "workers_online" in ov
+
+    # List & filter users
+    listing = boss.get(A("/users"), params={"q": owner_me["email"], "role": "owner"}).json()
+    assert listing["total"] == 1
+    row = listing["items"][0]
+    assert row["id"] == owner_id and "owner" in row["roles"]
+
+    # Detail shows memberships and resolved effective permissions
+    detail = boss.get(A(f"/users/{owner_id}")).json()
+    assert len(detail["memberships"]) == 1
+    mem = detail["memberships"][0]
+    assert mem["role"] == "owner" and "events.create" in mem["effective_permissions"]
+
+    # Change account type with mandatory reason
+    assert boss.post(A(f"/users/{owner_id}/account-type"), json={"account_type": "studio", "reason": "a"}).status_code == 422
+    changed = boss.post(A(f"/users/{owner_id}/account-type"), json={"account_type": "studio", "reason": "Upgraded to studio"})
+    assert changed.status_code == 200 and changed.json()["can_create_workspace"] is True
+
+    # Self-deactivation is refused; deactivating another user revokes active sessions immediately
+    boss_id = boss.get("/api/auth/me").json()["id"]
+    assert boss.post(A(f"/users/{boss_id}/status"), json={"is_active": False, "reason": "self test"}).status_code == 409
+
+    assert boss.post(A(f"/users/{owner_id}/status"), json={"is_active": False, "reason": "Abuse check"}).status_code == 200
+    assert world.owner.get("/api/auth/me").status_code == 401
+    assert boss.post(A(f"/users/{owner_id}/status"), json={"is_active": True, "reason": "Cleared"}).status_code == 200
+
+    # User admin actions + global audit feed record the changes
+    u_detail = boss.get(A(f"/users/{owner_id}")).json()
+    assert {a["action"] for a in u_detail["admin_actions"]} >= {
+        "admin.user_account_type_changed", "admin.user_deactivated", "admin.user_reactivated",
+    }
+    audit_feed = boss.get(A("/audit"), params={"q": "Cleared"}).json()
+    assert audit_feed["total"] >= 1 and audit_feed["items"][0]["reason"] == "Cleared"
+
+
+def test_workspace_utilisation_filters_and_operations_privacy(world):
+    boss = world.boss
+    ev = new_event(world.owner, "Confidential Gala")
+    add_photo(world.owner, ev["id"], [1])
+
+    # Workspaces list supports filters, sorting, and storage totals
+    res = boss.get(A("/workspaces"), params={"plan": "pinhole", "suspended": "false", "sort": "storage_desc"}).json()
+    assert res["total"] >= 1
+    assert any(w["id"] == world.org and w["storage_original_bytes"] >= 0 for w in res["items"])
+
+    # Workspace detail returns storage, processing, AI and member rows without leaking event titles
+    d = boss.get(A(f"/workspaces/{world.org}")).json()
+    assert d["storage"]["total_bytes"] >= 0 and d["events_breakdown"]["active"] >= 1
+    assert d["processing"]["faces_indexed"] >= 0 and d["ai_30d"]["calls"] == 0
+    assert len(d["members"]) == 1 and d["members"][0]["role"] == "owner"
+    assert "Confidential Gala" not in json.dumps(d)
+
+    # Operations endpoint returns aggregate health only
+    ops = boss.get(A("/operations")).json()
+    assert set(ops) == {"workers", "queue", "mail", "storage", "desktop_devices"}
+    assert "Confidential Gala" not in json.dumps(ops)
+
+
+def test_cli_admin_create_creates_verified_admin_without_workspace(client, session_factory, capsys, monkeypatch, db):
+    class _S:
+        def __enter__(self_):
+            self_.s = session_factory()
+            return self_.s
+
+        def __exit__(self_, *a):
+            self_.s.close()
+
+    monkeypatch.setattr("app.db.SessionLocal", lambda: _S())
+    assert cli.main(["admin", "create", "--email", "boss2@example.com", "--name", "Boss Two", "--password", PASSWORD]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["email"] == "boss2@example.com" and out["is_platform_admin"] is True
+    created = db.scalar(select(User).where(User.email == "boss2@example.com"))
+    assert created is not None and created.email_verified_at is not None and created.is_platform_admin is True
+
+
+def test_storage_overview_caps_and_per_user_usage(world, db):
+    boss = world.boss
+    ev = new_event(world.owner, "Storage Gala")
+    add_photo(world.owner, ev["id"], [1])
+    add_photo(world.owner, ev["id"], [2])
+    owner_id = world.owner.get("/api/auth/me").json()["id"]
+
+    # Non-admins get 404
+    assert world.owner.get(A("/storage")).status_code == 404
+    assert world.owner.get(A("/storage/users")).status_code == 404
+    assert world.owner.put(A("/storage/caps"), json={"caps": {"local": 1024}, "reason": "nope"}).status_code == 404
+
+    st = boss.get(A("/storage")).json()
+    assert st["summary"]["total_used_bytes"] > 0 and st["summary"]["total_objects"] >= 2
+    assert st["summary"]["host_disk_free_bytes"] is not None
+    assert len(st["series"]["daily_30d"]) == 30 and len(st["series"]["monthly_12m"]) == 12
+    assert "Storage Gala" not in json.dumps(st)
+
+    # Save a cap with mandatory reason
+    assert boss.put(A("/storage/caps"), json={"caps": {"local": 10 * 1024**3}, "reason": "ab"}).status_code == 422
+    saved = boss.put(A("/storage/caps"), json={"caps": {"local": 10 * 1024**3}, "reason": "10 GiB local cap"})
+    assert saved.status_code == 200 and saved.json()["storage_caps"]["local"] == 10 * 1024**3
+    st2 = boss.get(A("/storage")).json()
+    local_p = next(p for p in st2["providers"] if p["id"] == "local")
+    assert local_p["cap_bytes"] == 10 * 1024**3 and local_p["free_bytes"] is not None
+
+    # Per-user disk breakdown matches uploaded assets and appears on user detail
+    by_user = boss.get(A("/storage/users"), params={"sort": "total_desc"}).json()
+    assert by_user["platform_total_bytes"] > 0
+    owner_row = next(r for r in by_user["items"] if r["user_id"] == owner_id)
+    assert owner_row["files_count"] == 2 and owner_row["original_bytes"] > 0 and owner_row["share_pct"] > 0
+    u_detail = boss.get(A(f"/users/{owner_id}")).json()
+    assert u_detail["storage"]["files_count"] == 2 and u_detail["storage"]["total_bytes"] == owner_row["total_bytes"]
+
+
+def test_offline_payment_collection_channels_manual_invoices_and_pagination(world):
+    boss, org = world.boss, world.org
+
+    # Non-admins cannot record offline payments, create manual invoices, inspect admin invoices, or void orders
+    assert world.owner.post(
+        A(f"/workspaces/{org}/record-payment"),
+        json={"kind": "subscription", "plan": "lens", "cycle": "monthly", "channel": "upi", "reference": "UTR1", "reason": "nope"},
+    ).status_code == 404
+
+    # 1. Collect UPI payment for a subscription plan (only platform admin)
+    upi_inv = boss.post(
+        A(f"/workspaces/{org}/record-payment"),
+        json={
+            "kind": "subscription",
+            "plan": "lens",
+            "cycle": "annual",
+            "channel": "upi",
+            "reference": "435198204112",
+            "received_on": "2026-12-17",
+            "payer_name": "Studio Owner",
+            "payer_contact": "+919999999999",
+            "upi_id": "studio@okaxis",
+            "upi_app": "GPay",
+            "notes": "Verified in HDFC statement",
+            "reason": "Annual Lens plan paid via UPI",
+        },
+    )
+    assert upi_inv.status_code == 201
+    uj = upi_inv.json()
+    assert uj["state"] == "paid" and uj["paid_method"] == "offline" and uj["payment_channel"] == "upi"
+    assert uj["payment_ref"] == "435198204112"
+    assert uj["payment_details"]["upi_id"] == "studio@okaxis"
+    assert uj["payment_details"]["notes"] == "Verified in HDFC statement"
+
+    # Admin invoice detail exposes full metadata; customer invoice strips internal admin notes & contact
+    admin_detail = boss.get(A(f"/invoices/{uj['id']}")).json()
+    assert admin_detail["payment_details"]["notes"] == "Verified in HDFC statement"
+    assert admin_detail["collected_by_email"] == world.boss_email
+    assert world.owner.get(A(f"/invoices/{uj['id']}")).status_code == 404
+
+    cust_detail = world.owner.get(billing_base(org) + f"/invoices/{uj['id']}").json()
+    assert cust_detail["payment_channel"] == "upi" and cust_detail["payment_ref"] == "435198204112"
+    assert cust_detail["payment_details"]["upi_id"] == "studio@okaxis"
+    assert "notes" not in cust_detail["payment_details"]
+    assert "payer_contact" not in cust_detail["payment_details"]
+
+    # 2. Custom/manual charge paid via Bank Transfer (NEFT)
+    bank_inv = boss.post(
+        A(f"/workspaces/{org}/record-payment"),
+        json={
+            "kind": "manual",
+            "lines": [{"description": "Custom Darkroom onboarding fee", "quantity": 1, "unit_paise": 500000}],
+            "channel": "bank",
+            "reference": "NEFT99887766",
+            "bank_name": "HDFC Bank",
+            "transfer_mode": "NEFT",
+            "account_last4": "4321",
+            "payer_name": "Rao Studio Pvt Ltd",
+            "reason": "Bank transfer received for onboarding",
+        },
+    )
+    assert bank_inv.status_code == 201
+    bj = bank_inv.json()
+    assert bj["kind"] == "manual" and bj["payment_channel"] == "bank"
+    assert bj["payment_details"]["transfer_mode"] == "NEFT" and bj["payment_details"]["account_last4"] == "4321"
+
+    # 3. Raise an open order (collect_now=False), mark another open order void
+    open1 = boss.post(
+        A(f"/workspaces/{org}/record-payment"),
+        json={"kind": "pass", "sku": "single", "collect_now": False, "reason": "Awaiting NEFT"},
+    )
+    assert open1.status_code == 201 and open1.json()["state"] == "open" and open1.json()["number"] is None
+    open1_id = open1.json()["id"]
+    assert world.owner.post(A(f"/invoices/{open1_id}/void"), json={"reason": "nope"}).status_code == 404
+    voided = boss.post(A(f"/invoices/{open1_id}/void"), json={"reason": "Customer cancelled order"})
+    assert voided.status_code == 200 and voided.json()["state"] == "void"
+
+    # 4. Filter admin invoices by channel, kind, search query, and check paginated workspace & webhook endpoints
+    by_upi = boss.get(A("/invoices"), params={"channel": "upi", "q": "studio@okaxis"}).json()
+    assert by_upi["total"] == 1 and by_upi["items"][0]["id"] == uj["id"]
+    assert by_upi["summary"]["offline_count"] >= 2 and by_upi["summary"]["offline_collected_paise"] > 0
+
+    by_manual = boss.get(A("/invoices"), params={"kind": "manual", "channel": "bank"}).json()
+    assert by_manual["total"] == 1 and by_manual["items"][0]["id"] == bj["id"]
+
+    ws_paged = world.owner.get(billing_base(org) + "/invoices", params={"paginated": "true", "offset": 0, "limit": 1}).json()
+    assert ws_paged["total"] == 3 and len(ws_paged["items"]) == 1
+
+    wh_paged = boss.get(A("/webhooks"), params={"paginated": "true", "offset": 0, "limit": 5}).json()
+    assert set(wh_paged) == {"total", "items"}
+
+
+

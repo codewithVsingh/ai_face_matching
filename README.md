@@ -2,7 +2,7 @@
 
 Event photo platform where a guest opens an event link/QR, takes a selfie and gets back **their** photos from the event. Photographers upload and manage events, albums and access.
 
-Status: **Phases 0-5 complete; Phase 6 (storage, uploads, image processing) and Phase 6.5 (closure and readiness audit) are built locally and await owner review - uncommitted, cloud not contacted** (see `docs/PROGRESS.md` and `docs/phases/PHASE_06_5_IMPLEMENTATION_REPORT.md`). Phases 0-5: (scaffold, face engine + CLI, backend core, guest access + selfie search API, portal, full-feature layer: watermark, original/ZIP downloads, people tools, retention + tombstones, activity log). Next after your review: Phase 7 (security). Research and decisions live in `../Event_Photo_Research/` (start with `FINAL_TECHNOLOGY_RECOMMENDATION.md`). Decisions that are still open are tracked in [`docs/OPEN_DECISIONS.md`](docs/OPEN_DECISIONS.md).
+Status: **Phases 0–22 complete, plus Post-Phase 22 Platform Administration, Backblaze B2 default storage, Offline Payment Collection, and Screen Pagination** (local database at Alembic revision `0024`). Research and decisions live in `../Event_Photo_Research/` (start with `FINAL_TECHNOLOGY_RECOMMENDATION.md`). Open owner decisions are tracked in [`docs/OPEN_DECISIONS.md`](docs/OPEN_DECISIONS.md), and the latest working state is in [`docs/SESSION_HANDOFF.md`](docs/SESSION_HANDOFF.md).
 
 ## Principles (from the research)
 
@@ -15,12 +15,13 @@ Status: **Phases 0-5 complete; Phase 6 (storage, uploads, image processing) and 
 ## Layout
 
 ```text
-backend/    FastAPI API + worker (Python 3.12)
-portal/     The product: photographer app + guest gallery (React + TypeScript + Vite)
-website/    Marketing site only (Astro, static, no API, no login; EventLens V4 design)
-scripts/    clone_reference_repos.ps1, db-init/, (later) download_models.py, eval_faces.py
+backend/    FastAPI API + worker (Python 3.12, Alembic migrations 0001-0024)
+portal/     The product: studio app, CRM, portfolio, platform admin console + guest UI (React + TypeScript + Vite)
+desktop/    Python desktop uploader + local AI culling utility (paired per device)
+website/    Marketing site only (Astro, static, no API, no login; EventLens V4 design; frozen until Phase 24)
+scripts/    clone_reference_repos.ps1, db-init/, download_models.py, eval_faces.py
 models/     gitignored model files (see models/MODELS.md)
-docs/       PROGRESS.md (what is done), REFERENCE_INDEX.md, THIRD_PARTY_NOTICES.md, OPEN_DECISIONS.md
+docs/       SESSION_HANDOFF.md, OPEN_DECISIONS.md, architecture/*, phases/*, roadmap/*, runbooks/*
 ```
 
 Reference repos (Immich, LibrePhotos, DeepFace, …) are cloned **outside** this repo into `../reference_repos/`. See `docs/REFERENCE_INDEX.md` for which repo/path to read per feature, and the license rule there.
@@ -51,7 +52,7 @@ pnpm dev                                      # http://localhost:4321
 
 The portal's dev server proxies `/api` to the API on `127.0.0.1:8000` (override with `AFM_API_URL`), so the browser only ever talks to one origin and the session cookies stay same-site. Vite listens on IPv6 `localhost`, which is why `http://127.0.0.1:5173` does not answer.
 
-Tests: `cd backend; .\.venv\Scripts\python -m pytest` (needs the database container; real-model tests also need `afm models download`; the object-storage tests need the optional local S3-compatible container, see `docs/runbooks/PHASE_06_LOCAL_STORAGE_SETUP.md`, and are **skipped** without it - a skip is not a pass; set `AFM_TEST_DB` to run two test sessions at once). Portal: `cd portal; pnpm lint; pnpm exec vitest run; pnpm build`. Website: `cd website; pnpm build` (runs `astro check` first). Reference repos (one-time): `powershell -ExecutionPolicy Bypass -File scripts\clone_reference_repos.ps1`.
+Tests: `cd backend; .\.venv\Scripts\python -m pytest` (uses `afm_test` — never run two pytest sessions concurrently; object-storage tests need `afm_s3`, see `docs/runbooks/PHASE_06_LOCAL_STORAGE_SETUP.md`; real-model tests need `afm models download`). Portal: `cd portal; pnpm exec vitest run; pnpm exec tsc -b; pnpm build`. Desktop: `cd desktop; ..\backend\.venv\Scripts\python.exe -m pytest tests`. Website: `cd website; pnpm build`. Reference repos (one-time): `powershell -ExecutionPolicy Bypass -File scripts\clone_reference_repos.ps1`.
 
 Port note: the DB uses host port **54329** because 5432/5433 are commonly taken by local PostgreSQL installs.
 
@@ -121,12 +122,13 @@ How it works:
 
 | Route | What it is |
 |---|---|
-| `/`, `/login`, `/register` | `/` goes to `/app` (signed-out visitors end up on `/login`); photographer sign-in / sign-up with a plain "Back to website" link |
-| `/app` | Events list and creation |
-| `/app/events/:id` | **Photos** (upload with progress, per-file retry, select / hide / move / delete, lightbox, **download ZIP**, **don't match faces** per photo), **Albums** (nested folders), **People** (Phase 5), **Sharing** (create invite or password links, download quality, show-once link + QR, revoke, anonymous activity counts), **Settings** (details, **watermark**, face-matching switch for owners, archive, **delete event**) |
-| `/app/activity` | Owners only: the activity log (filter by event and kind) and the deletion records |
-| `/g/:token` | Guest entry: password prompt if needed, then the token is removed from the address bar |
-| `/guest`, `/guest/find`, `/guest/favorites` | Guest gallery, **Find my photos** (consent, camera or upload, results, withdraw) and favourites |
+| `/`, `/login`, `/register` | `/` goes to `/app` (signed-out visitors end up on `/login`); photographer sign-in / sign-up, e-mail confirmation (`/verify-email`), password reset (`/forgot-password`, `/reset-password`) |
+| `/app` | Studio home, events list, standalone **Galleries**, **Team** (owner-first granular permissions), **Portfolio** builder, **Subscription & Invoices** (`InvoicePage`), **Storage**, **Computers** (desktop pairing), **Account** & **Activity** |
+| `/app/crm` | **Studio CRM**: dashboard, leads & public enquiry form (`/enquire/:token`), contacts & client accounts, jobs & event linking, calendar (`.ics`), quotations/contracts/invoices & client links (`/d/:token`), hand-recorded payments/expenses, equipment clash checks, reports & CSVs |
+| `/app/events/:id` | **Overview**, **Photos** (direct uploads, select/hide/move/trash, ZIPs, **Needs approval** queue, face opt-out), **Albums** (nested folders & focal cover framing), **People**, **Design** (themes, collections, draft/publish), **Proofing** (`/app/events/:id/proofing`), **Invitation & RSVP** (`/app/events/:id/invitation`), **Sharing** (invite/password/OTP links, **QR Studio** & poster designer), **Analytics**, **Sponsors & Leads**, **AI Delivery**, **Settings** |
+| `/admin` | **Platform Administration** (requires CLI-granted `is_platform_admin`): Workspaces, Users & access (`/admin/users`), Plans & prices, **Invoices & offline collection** (`/admin/invoices`, `/admin/invoices/:invoiceId` — Bank/UPI/Cash/Cheque/Card/manual charges, credit notes, void), Payment events (`/admin/webhooks`), **Storage & caps** (`/admin/storage` — Backblaze B2 capacity vs occupied & per-user disk usage), Operations & audit log (`/admin/operations`), Platform settings |
+| `/g/:token`, `/guest/*` | Guest entry (password / test-mode e-mail OTP), gallery, **Find my photos**, favourites, guest proofing, alerts, removal requests |
+| `/i/:token`, `/p/:slug`, `/r/:token` | Public digital invitation + RSVP (`/i/:token`), photographer public portfolio (`/p/:slug`), read-only analytics report (`/r/:token`) |
 
 Design decisions worth knowing:
 
@@ -157,6 +159,13 @@ Known limits (planned): uploads are plain multi-file requests with progress, con
 
 All of these, with the reasoning and when to revisit them, are in [`docs/OPEN_DECISIONS.md`](docs/OPEN_DECISIONS.md).
 
-## Roadmap
+## Roadmap & Current Platform Capabilities
 
-0 Setup → 1 Face engine + CLI → 2 Backend core → 3 Guest search API → 4 Website → **5 Full-feature layer (done)** → 6 Storage adapters → 7 Hardening. Details in the project plan.
+Phases 0–22 are implemented locally (`0 Setup` → `1 Face engine + CLI` → `2 Backend core` → `3 Guest search API` → `4 Portal` → `5 Full-feature layer` → `6 Storage adapters` → `7 Hardening & D8 register` → `8 Workspaces & team` → `9 Dashboard & AI` → `10 Photo Drive` → `11 Guest portal` → `12 AI delivery` → `13 QR Studio` → `14 E-mail & alerts` → `15 Premium galleries & collections` → `16 Proofing` → `17 Invitations & RSVP` → `18 Analytics & corporate` → `19 Studio CRM` → `20 Desktop uploader & culling` → `21 Portfolio` → `22 Billing, subscriptions & platform admin`).
+
+**Post-Phase 22 updates**:
+- **Backblaze B2 live certification & default storage**: S3-compatible `b2` adapter certified against live bucket (`docs/runbooks/PHASE_06_CLOUD_PROVIDER_VALIDATION.md`), `AFM_STORAGE_DEFAULT_PROVIDER=b2` active locally, and existing objects migrated from `local` to `b2`.
+- **Platform Admin Console & Storage Analytics**: Redesigned `/admin`, added `/admin/users` (user directory, account-type/status management, resolved permissions), `/admin/operations` (workers, queues, outbox, audit log), and `/admin/storage` (provider caps such as Backblaze B2 10 GiB free tier vs total occupied space and per-user disk/cloud usage).
+- **Offline Payment Collection & Invoices**: Platform-admin-only collection for Bank transfer (NEFT/IMPS/RTGS/SWIFT), UPI (VPA/App/UTR), Cash, Cheque, Card/POS, and custom/manual charges; printable `/admin/invoices/:invoiceId` receipt & collection audit view; customer-safe payment method display on `/app/subscription`; and server/client pagination across Admin, Billing, Studio, and CRM tables.
+
+Next milestones (pending owner direction): **Phase 23** (production hardening, live Razorpay checkout, managed AV/SMTP) and **Phase 24** (marketing website release). Details in [`docs/SESSION_HANDOFF.md`](docs/SESSION_HANDOFF.md) and [`docs/roadmap/MASTER_IMPLEMENTATION_ROADMAP.md`](docs/roadmap/MASTER_IMPLEMENTATION_ROADMAP.md).

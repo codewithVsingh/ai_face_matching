@@ -38,7 +38,8 @@ export function Login() {
   const me = useMe()
   const qc = useQueryClient()
   const navigate = useNavigate()
-  const from = (useLocation().state as { from?: string } | null)?.from ?? '/app'
+  const fromState = (useLocation().state as { from?: string } | null)?.from
+  const from = fromState ?? '/app'
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const login = useMutation({
@@ -47,10 +48,22 @@ export function Login() {
       qc.clear()
       forgetWorkspace()
       qc.setQueryData(['me'], data)
-      navigate(from, { replace: true })
+      const dest =
+        (!fromState || fromState === '/app') && data.is_platform_admin && data.memberships.length === 0
+          ? '/admin'
+          : from
+      navigate(dest, { replace: true })
     },
   })
-  if (me.data) return <Navigate to={from.startsWith('/') ? from : '/app'} replace />
+  if (me.data) {
+    const dest =
+      (!fromState || fromState === '/app') && me.data.is_platform_admin && me.data.memberships.length === 0
+        ? '/admin'
+        : from.startsWith('/')
+          ? from
+          : '/app'
+    return <Navigate to={dest} replace />
+  }
   const submit = (e: FormEvent) => {
     e.preventDefault()
     login.mutate()

@@ -14,12 +14,14 @@ import {
   ErrorState,
   Icon,
   PageHeader,
+  Pager,
   PermissionDenied,
   SectionHeading,
   SelectField,
   Skeleton,
   Switch,
   TextField,
+  useClientPagination,
   useToast,
 } from '../../components/ui'
 import { initials } from '../../lib/account'
@@ -373,6 +375,8 @@ export default function Team() {
     enabled: canManage && !!orgId,
   })
   const matrix = useQuery({ queryKey: ['team', orgId, 'matrix'], queryFn: () => workspacesApi.permissions(orgId), enabled: !!orgId })
+  const membersPage = useClientPagination(members.data ?? [], 20)
+  const invitesPage = useClientPagination(invitations.data ?? [], 15)
   const refresh = () => qc.invalidateQueries({ queryKey: ['team', orgId] })
   const setRole = useMutation({
     mutationFn: ({ m, role }: { m: Member; role: Role }) => workspacesApi.setRole(orgId, m.user_id, role),
@@ -456,7 +460,7 @@ export default function Team() {
                     </tr>
                   </thead>
                   <tbody>
-                    {members.data.map((m) => {
+                    {membersPage.items.map((m) => {
                       const options = ROLE_ORDER.filter((r) => r === m.role || assignable.includes(r))
                       const grantedCount = m.permissions?.length ?? 0
                       return (
@@ -531,6 +535,13 @@ export default function Team() {
                     })}
                   </tbody>
                 </table>
+                <Pager
+                  className="mt-2 border-t border-line pt-2 px-0"
+                  offset={membersPage.offset}
+                  limit={membersPage.limit}
+                  total={membersPage.total}
+                  onPage={membersPage.setOffset}
+                />
               </div>
             )}
           </Card>
@@ -559,7 +570,7 @@ export default function Team() {
                       </tr>
                     </thead>
                     <tbody>
-                      {invitations.data.map((inv) => (
+                      {invitesPage.items.map((inv) => (
                         <tr key={inv.id}>
                           <td>
                             {inv.email}
@@ -583,6 +594,13 @@ export default function Team() {
                       ))}
                     </tbody>
                   </table>
+                  <Pager
+                    className="mt-2 border-t border-line pt-2 px-0"
+                    offset={invitesPage.offset}
+                    limit={invitesPage.limit}
+                    total={invitesPage.total}
+                    onPage={invitesPage.setOffset}
+                  />
                 </div>
               )}
             </Card>

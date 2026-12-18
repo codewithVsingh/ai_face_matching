@@ -241,6 +241,36 @@ def pass_order(
     )
 
 
+def manual_order(
+    db: Session,
+    org: Organization,
+    lines: list[dict],
+    *,
+    reason: str | None = None,
+    created_by: uuid.UUID | None = None,
+) -> BillingInvoice:
+    """Custom manual charge / invoice created by a platform administrator."""
+    ps = platform_settings(db)
+    supplier, customer = supplier_snapshot(ps), customer_snapshot(db, org)
+    inv = BillingInvoice(
+        id=uuid.uuid4(),
+        org_id=org.id,
+        series="INV",
+        kind="manual",
+        state="open",
+        lines=lines,
+        customer=customer,
+        supplier=supplier,
+        purchase={"type": "manual"},
+        reason=reason,
+        created_by=created_by,
+        **_totals(db, lines, supplier, customer),
+    )
+    db.add(inv)
+    db.flush()
+    return inv
+
+
 # ---- paying ----------------------------------------------------------------------------------------
 
 
@@ -306,6 +336,9 @@ def mark_paid(
     *,
     method: str,
     payment_ref: str | None = None,
+    channel: str | None = None,
+    payment_details: dict | None = None,
+    collected_by: uuid.UUID | None = None,
     now: datetime | None = None,
 ) -> bool:
     """Number the invoice, freeze it, and do what it paid for. Returns False when it was already
@@ -317,6 +350,9 @@ def mark_paid(
     inv.seq, inv.number = _next_number(db, "INV", inv.fy)
     inv.state, inv.paid_at, inv.paid_method = "paid", now, method
     inv.provider_payment_ref = payment_ref
+    inv.payment_channel = channel or ("gateway" if method == "gateway" else "other")
+    inv.payment_details = dict(payment_details or {})
+    inv.collected_by = collected_by
     db.flush()
     apply_purchase(db, inv, now)
     return True
@@ -346,7 +382,8 @@ def credit_note(
         kind="credit_note", state="paid", lines=inv.lines, subtotal_paise=inv.subtotal_paise,
         cgst_paise=inv.cgst_paise, sgst_paise=inv.sgst_paise, igst_paise=inv.igst_paise,
         total_paise=inv.total_paise, customer=inv.customer, supplier=inv.supplier,
-        credit_note_of=inv.id, paid_at=now, paid_method="credit_note", reason=reason,
+        credit_note_of=inv.id, paid_at=now, paid_method="credit_note",
+        payment_channel=inv.payment_channel, collected_by=admin_id, reason=reason,
         created_by=admin_id,
     )
     inv.voided_at = now
@@ -355,15 +392,35 @@ def credit_note(
     return cn
 
 
-def invoice_out(inv: BillingInvoice) -> dict:
-    return {
+_ADMIN_ONLY_PAYMENT_KEYS = {"notes", "payer_contact", "account_last4", "branch"}
+
+
+def _sanitized_payment_details(details: dict | None, *, include_admin_fields: bool) -> dict:
+    if not details:
+        return {}
+    if include_admin_fields:
+        return dict(details)
+    return {k: v for k, v in details.items() if k not in _ADMIN_ONLY_PAYMENT_KEYS}
+
+
+def invoice_out(inv: BillingInvoice, *, include_admin_fields: bool = False) -> dict:
+    out = {
         "id": str(inv.id), "number": inv.number, "series": inv.series, "kind": inv.kind,
         "state": "void" if inv.state == "void" else ("credited" if inv.voided_at else inv.state),
         "lines": inv.lines, "subtotal_paise": inv.subtotal_paise, "cgst_paise": inv.cgst_paise,
         "sgst_paise": inv.sgst_paise, "igst_paise": inv.igst_paise, "total_paise": inv.total_paise,
         "customer": inv.customer, "supplier": inv.supplier, "paid_at": inv.paid_at,
-        "paid_method": inv.paid_method, "created_at": inv.created_at,
+        "paid_method": inv.paid_method,
+        "payment_channel": inv.payment_channel,
+        "payment_ref": inv.provider_payment_ref,
+        "payment_details": _sanitized_payment_details(
+            inv.payment_details, include_admin_fields=include_admin_fields
+        ),
+        "created_at": inv.created_at,
         "credit_note_of": str(inv.credit_note_of) if inv.credit_note_of else None,
         "reason": inv.reason,
         "simulated": inv.provider == "fake",  # a practice payment: no money moved
     }
+    if include_admin_fields:
+        out["collected_by"] = str(inv.collected_by) if inv.collected_by else None
+    return out

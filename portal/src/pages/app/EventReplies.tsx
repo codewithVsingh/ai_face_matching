@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useOutletContext } from 'react-router'
 import { invitationApi } from '../../api/photographer'
 import type { EventItem, RsvpAnswer, RsvpReply } from '../../api/types'
-import { Alert, Badge, Button, Card, ConfirmDialog, EmptyState, ErrorState, PageSpinner, TextField, buttonClass, useToast } from '../../components/ui'
+import { Alert, Badge, Button, Card, ConfirmDialog, EmptyState, ErrorState, PageSpinner, Pager, TextField, buttonClass, useClientPagination, useToast } from '../../components/ui'
 import { useReplies, useStudioInvitation } from '../../features/invitation/hooks'
 import { REMIND_WORDS, answerLabel, reminderMessage } from '../../features/invitation/invitationModel'
 import { whatsappLink } from '../../features/qr/share'
@@ -36,6 +36,7 @@ export default function EventReplies() {
     return () => clearTimeout(t)
   }, [typed])
   const replies = useReplies(event.id, attending, search)
+  const repliesPage = useClientPagination(replies.data?.items ?? [], 25)
   const [removing, setRemoving] = useState<RsvpReply | null>(null)
   const [wipe, setWipe] = useState(false)
   const [asking, setAsking] = useState(false)
@@ -179,7 +180,7 @@ export default function EventReplies() {
               </tr>
             </thead>
             <tbody>
-              {replies.data.items.map((x) => (
+              {repliesPage.items.map((x) => (
                 <tr key={x.id} className="border-t border-line align-top">
                   <th scope="row" className="px-3 py-2 font-medium">
                     {x.name}
@@ -209,6 +210,12 @@ export default function EventReplies() {
               ))}
             </tbody>
           </table>
+          <Pager
+            offset={repliesPage.offset}
+            limit={repliesPage.limit}
+            total={repliesPage.total}
+            onPage={repliesPage.setOffset}
+          />
         </div>
       )}
       {replies.data.total > replies.data.items.length && <p className="text-sm text-muted">Showing the first {replies.data.items.length} of {replies.data.total}. Narrow the list with the filter or search, or export the CSV for everyone.</p>}

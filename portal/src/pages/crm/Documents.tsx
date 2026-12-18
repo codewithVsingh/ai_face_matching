@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import { crmApi } from '../../api/crm'
 import type { DocKind } from '../../api/crm'
-import { Alert, Button, Card, EmptyState, Icon, PageHeader, PageSpinner } from '../../components/ui'
+import { Alert, Button, Card, EmptyState, Icon, PageHeader, PageSpinner, Pager, useClientPagination } from '../../components/ui'
 import { DocStateBadge, KIND_LABEL, KIND_PLURAL, useCrm, useDebounced } from '../../features/crm/bits'
 import { formatMoney } from '../../features/crm/money'
 import { NewDocDialog } from '../../features/crm/NewDocDialog'
@@ -23,6 +23,7 @@ export default function Documents({ kind }: { kind: DocKind }) {
   const term = useDebounced(q.trim())
   const [adding, setAdding] = useState(false)
   const list = useQuery({ queryKey: ['crm', org, 'docs', kind, state, term], queryFn: () => crmApi.docs(org, { kind, state: state || undefined, q: term }), enabled: !!org && (kind !== 'invoice' || financeView) })
+  const page = useClientPagination(list.data ?? [], 25)
   const mayCreate = kind === 'invoice' ? financeManage : canManage
   return (
     <div className="space-y-5">
@@ -74,7 +75,7 @@ export default function Documents({ kind }: { kind: DocKind }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
-              {list.data.map((d) => (
+              {page.items.map((d) => (
                 <tr key={d.id}>
                   <td className="px-4 py-3">
                     <Link to={`/app/crm/docs/${d.id}`} className="font-medium hover:underline">
@@ -93,6 +94,7 @@ export default function Documents({ kind }: { kind: DocKind }) {
               ))}
             </tbody>
           </table>
+          <Pager offset={page.offset} limit={page.limit} total={page.total} onPage={page.setOffset} />
         </Card>
       )}
       {adding && <NewDocDialog open kind={kind} onClose={() => setAdding(false)} />}

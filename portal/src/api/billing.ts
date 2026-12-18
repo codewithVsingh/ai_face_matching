@@ -62,6 +62,29 @@ export type BillingOverview = {
   can_manage: boolean
 }
 
+export type PaymentChannel = 'gateway' | 'bank' | 'upi' | 'cash' | 'cheque' | 'card' | 'other'
+export type OfflinePaymentChannel = Exclude<PaymentChannel, 'gateway'>
+
+export type PaymentDetails = {
+  channel?: PaymentChannel
+  reference?: string
+  received_on?: string
+  payer_name?: string
+  payer_contact?: string
+  bank_name?: string
+  transfer_mode?: 'IMPS' | 'NEFT' | 'RTGS' | 'SWIFT' | 'Wire'
+  account_last4?: string
+  upi_id?: string
+  upi_app?: string
+  cheque_number?: string
+  cheque_date?: string
+  branch?: string
+  card_network?: string
+  card_last4?: string
+  custom_method?: string
+  notes?: string
+}
+
 export type InvoiceLine = { description: string; quantity: number; unit_paise: number; amount_paise: number }
 export type InvoiceParty = { name?: string | null; gstin?: string | null; address?: string | null; state_code?: string | null; email?: string | null }
 export type Invoice = {
@@ -80,6 +103,10 @@ export type Invoice = {
   supplier: InvoiceParty | null
   paid_at: string | null
   paid_method: string | null
+  payment_channel?: PaymentChannel | null
+  payment_ref?: string | null
+  payment_details?: PaymentDetails | null
+  collected_by?: string | null
   created_at: string
   credit_note_of: string | null
   reason: string | null
@@ -97,6 +124,66 @@ export type CheckoutBody =
   | { kind: 'subscription'; plan: string; cycle: CycleKey; extra_frames?: number; extra_seats?: number }
   | { kind: 'addon'; addon: 'frames' | 'seats'; qty: number }
   | { kind: 'pass'; sku: string }
+
+export type ManualLineInput = { description: string; quantity: number; unit_paise: number }
+
+export type OfflinePaymentMetaInput = {
+  channel: OfflinePaymentChannel
+  reference?: string
+  received_on?: string
+  payer_name?: string
+  payer_contact?: string
+  bank_name?: string
+  transfer_mode?: 'IMPS' | 'NEFT' | 'RTGS' | 'SWIFT' | 'Wire'
+  account_last4?: string
+  upi_id?: string
+  upi_app?: string
+  cheque_number?: string
+  cheque_date?: string
+  branch?: string
+  card_network?: string
+  card_last4?: string
+  custom_method?: string
+  notes?: string
+}
+
+export type RecordPaymentBody = (
+  | CheckoutBody
+  | { kind: 'manual'; lines: ManualLineInput[] }
+) &
+  OfflinePaymentMetaInput & {
+    collect_now?: boolean
+    reason: string
+  }
+
+export type MarkPaidBody = OfflinePaymentMetaInput & {
+  reference: string
+  reason: string
+}
+
+export type AdminInvoiceSummary = {
+  total_collected_paise: number
+  paid_this_month_paise: number
+  offline_count: number
+  offline_collected_paise: number
+  paid_count: number
+  open_count: number
+  open_paise: number
+}
+
+export type AdminInvoiceRow = Omit<Invoice, 'lines' | 'customer' | 'supplier'> & {
+  org_id?: string
+  org_name?: string
+  description?: string
+  payer_name?: string | null
+}
+
+export type AdminInvoiceDetail = Invoice & {
+  org_id: string
+  org_name: string | null
+  collected_by_email?: string | null
+  collected_by_name?: string | null
+}
 
 export type CheckoutOut = {
   invoice: Invoice
@@ -117,6 +204,12 @@ export const billingApi = {
   activatePass: (org: string, passId: string, eventId: string) =>
     api<PassOut>(`${base(org)}/passes/${passId}/activate`, { method: 'POST', json: { event_id: eventId } }),
   invoices: (org: string) => api<InvoiceRow[]>(`${base(org)}/invoices`),
+  invoicesPaged: async (org: string, offset = 0, limit = 15): Promise<{ total: number; items: InvoiceRow[] }> => {
+    const res = await api<InvoiceRow[] | { total: number; items: InvoiceRow[] }>(
+      `${base(org)}/invoices?paginated=true&offset=${offset}&limit=${limit}`,
+    )
+    return Array.isArray(res) ? { total: res.length, items: res.slice(offset, offset + limit) } : res
+  },
   invoice: (org: string, id: string) => api<Invoice>(`${base(org)}/invoices/${id}`),
 }
 
@@ -130,6 +223,17 @@ export type AdminOverview = {
   paid_this_month_paise: number
   open_orders: number
   gateway: { provider: string; available: boolean }
+  users_total?: number
+  users_active?: number
+  users_verified?: number
+  users_by_account_type?: Record<string, number>
+  storage_original_bytes?: number
+  storage_total_bytes?: number
+  storage_provider?: string
+  storage_cap_bytes?: number | null
+  storage_free_bytes?: number | null
+  storage_used_pct?: number | null
+  workers_online?: number
   note: string
 }
 export type AdminRow = {
@@ -146,11 +250,45 @@ export type AdminRow = {
   events_used: number
   seats_used: number
   frame_limit: number | null
+  storage_original_bytes?: number
+  storage_total_bytes?: number
+  storage_quota_bytes?: number | null
+}
+export type AdminWorkspaceMember = {
+  user_id: string
+  name: string
+  email: string
+  account_type: string | null
+  is_active: boolean
+  email_verified: boolean
+  role: string
+  role_label: string
+  granted_permissions: string[]
+  effective_permissions_count: number
+  event_assignments_count: number
+  joined_at: string
 }
 export type AdminDetail = AdminRow & {
   suspended_at: string | null
   suspended_reason: string | null
   storage_quota_bytes: number | null
+  storage?: {
+    original_bytes: number
+    preview_bytes: number
+    small_bytes: number
+    export_bytes: number
+    reserved_bytes: number
+    total_bytes: number
+    charged_bytes: number
+    available_bytes: number | null
+    quota_bytes: number | null
+    pending_uploads: number
+  }
+  events_breakdown?: { active: number; archived: number; galleries: number }
+  processing?: { queued: number; leased: number; failed: number; quarantined_assets: number; faces_indexed: number }
+  ai_30d?: { calls: number; prompt_tokens: number; completion_tokens: number }
+  invitations_pending?: number
+  members?: AdminWorkspaceMember[]
   subscription: {
     cycle: CycleKey | null
     grace_until: string | null
@@ -167,6 +305,163 @@ export type AdminDetail = AdminRow & {
   admin_actions: { at: string; action: string; reason: string | null; actor: string }[]
   photo_count: number
   event_count: number
+}
+export type AdminUserRow = {
+  id: string
+  email: string
+  display_name: string
+  account_type: string | null
+  can_create_workspace: boolean
+  is_active: boolean
+  email_verified: boolean
+  is_platform_admin: boolean
+  created_at: string
+  workspaces_count: number
+  roles: string[]
+  active_sessions_count: number
+}
+export type AdminUserSummary = {
+  total: number
+  active: number
+  disabled: number
+  verified: number
+  admins: number
+  by_account_type: Record<string, number>
+}
+export type AdminUserMembership = {
+  org_id: string
+  org_name: string
+  plan_key: string
+  plan_name: string
+  suspended: boolean
+  role: string
+  role_label: string
+  granted_permissions: string[]
+  effective_permissions: string[]
+  event_assignments_count: number
+  joined_at: string
+}
+export type AdminUserStorage = {
+  files_count: number
+  trashed_files_count: number
+  original_bytes: number
+  preview_bytes: number
+  small_bytes: number
+  export_bytes: number
+  reserved_bytes: number
+  trashed_bytes: number
+  total_bytes: number
+  by_backend: Record<string, number>
+}
+export type AdminUserDetail = {
+  id: string
+  email: string
+  display_name: string
+  account_type: string | null
+  can_create_workspace: boolean
+  is_active: boolean
+  email_verified: boolean
+  email_verified_at: string | null
+  is_platform_admin: boolean
+  created_at: string
+  active_sessions_count: number
+  memberships: AdminUserMembership[]
+  storage?: AdminUserStorage
+  admin_actions: { at: string; action: string; reason: string | null; actor: string }[]
+}
+export type AdminOperations = {
+  workers: { worker_id: string; started_at: string; seen_at: string; online: boolean }[]
+  queue: {
+    states?: Record<string, Record<string, number>>
+    oldest_queued_at?: string | null
+    durations_p50_s?: number | null
+    durations_p95_s?: number | null
+    succeeded_timed?: number
+    retried_jobs?: number
+    failures?: Record<string, number>
+    quarantined_assets: number
+  }
+  mail: {
+    configured: boolean
+    problem: string | null
+    by_state: Record<string, number>
+    failures: Record<string, number>
+  }
+  storage: {
+    by_backend_kind: { backend: string; kind: string; objects: number; bytes: number }[]
+    pending_tombstones: number
+    active_exports: number
+  }
+  desktop_devices: { active: number; revoked: number }
+}
+export type AdminAuditRow = {
+  id: number
+  at: string
+  action: string
+  object_type: string | null
+  object_id: string | null
+  org_id: string | null
+  org_name: string | null
+  actor_email: string | null
+  reason: string | null
+}
+export type AdminStorageProvider = {
+  id: string
+  label: string
+  is_default: boolean
+  configured: boolean
+  disabled: boolean
+  bucket: string | null
+  region: string | null
+  cap_bytes: number | null
+  cap_is_default: boolean
+  free_bytes: number | null
+  used_pct: number | null
+  alert_level: 'ok' | 'warn' | 'critical' | null
+  disk: { total_bytes: number; used_bytes: number; free_bytes: number } | null
+  original_bytes: number
+  preview_bytes: number
+  small_bytes: number
+  export_bytes: number
+  reserved_bytes: number
+  trashed_bytes: number
+  live_objects: number
+  trashed_objects: number
+  total_bytes: number
+}
+export type AdminStoragePoint = {
+  period: string
+  bytes_added: number
+  files_added: number
+}
+export type AdminStorageOverview = {
+  summary: {
+    total_used_bytes: number
+    total_original_bytes: number
+    total_derivative_bytes: number
+    total_export_bytes: number
+    total_reserved_bytes: number
+    total_trashed_bytes: number
+    total_objects: number
+    host_disk_free_bytes: number | null
+    downloads_30d: number
+    exports_30d_bytes: number
+    default_provider: string
+  }
+  providers: AdminStorageProvider[]
+  series: {
+    daily_30d: AdminStoragePoint[]
+    monthly_12m: AdminStoragePoint[]
+  }
+}
+export type AdminStorageUserRow = AdminUserStorage & {
+  user_id: string | null
+  display_name: string
+  email: string
+  account_type: string | null
+  is_platform_admin: boolean
+  is_active: boolean
+  share_pct: number
 }
 export type AdminPlan = PlanOut & { active: boolean; sort?: number }
 export type PlatformSettings = {
@@ -188,15 +483,33 @@ export type WebhookRow = {
   amount_paise: number | null
   received_at: string
   org_id: string | null
+  org_name?: string | null
 }
 
 const A = '/api/admin'
 const post = <T,>(path: string, json: unknown) => api<T>(`${A}${path}`, { method: 'POST', json })
 
+function qs(params: Record<string, string | number | boolean | undefined>): string {
+  const sp = new URLSearchParams()
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== '') sp.set(k, String(v))
+  }
+  return sp.toString()
+}
+
 export const adminApi = {
   overview: () => api<AdminOverview>(`${A}/overview`),
-  workspaces: (q: string, offset = 0) =>
-    api<{ items: AdminRow[]; total: number }>(`${A}/workspaces?${new URLSearchParams({ ...(q ? { q } : {}), offset: String(offset) })}`),
+  workspaces: (q: string, offset = 0, opts?: { plan?: string; suspended?: string; sort?: string; limit?: number }) =>
+    api<{ items: AdminRow[]; total: number }>(
+      `${A}/workspaces?${qs({
+        q: q || undefined,
+        plan: opts?.plan || undefined,
+        suspended: opts?.suspended || undefined,
+        sort: opts?.sort || undefined,
+        offset,
+        limit: opts?.limit,
+      })}`,
+    ),
   workspace: (id: string) => api<AdminDetail>(`${A}/workspaces/${id}`),
   changePlan: (id: string, b: { plan: string; cycle?: CycleKey | null; period_months?: number | null; reason: string }) => post<AdminRow>(`/workspaces/${id}/plan`, b),
   setLimits: (id: string, b: { frames?: number; events?: number; seats?: number; storage_bytes?: number; clear?: string[]; reason: string }) =>
@@ -205,19 +518,47 @@ export const adminApi = {
   grantPass: (id: string, b: { sku: string; reason: string }) => post<{ granted: number }>(`/workspaces/${id}/passes`, b),
   suspend: (id: string, reason: string) => post<AdminRow>(`/workspaces/${id}/suspend`, { reason }),
   unsuspend: (id: string, reason: string) => post<AdminRow>(`/workspaces/${id}/unsuspend`, { reason }),
-  recordPayment: (id: string, b: CheckoutBody & { reference: string; reason: string }) => post<Invoice>(`/workspaces/${id}/record-payment`, b),
-  markPaid: (invoiceId: string, b: { reference: string; reason: string }) => post<Invoice>(`/invoices/${invoiceId}/mark-paid`, b),
-  creditNote: (invoiceId: string, reason: string) => post<Invoice>(`/invoices/${invoiceId}/credit-note`, { reason }),
-  invoices: (state?: string, offset = 0) =>
-    api<{ items: (Invoice & { org_id?: string; org_name?: string })[]; total: number }>(
-      `${A}/invoices?${new URLSearchParams({ ...(state ? { state } : {}), offset: String(offset) })}`,
-    ),
+  recordPayment: (id: string, b: RecordPaymentBody) => post<AdminInvoiceDetail>(`/workspaces/${id}/record-payment`, b),
+  markPaid: (invoiceId: string, b: MarkPaidBody) => post<AdminInvoiceDetail>(`/invoices/${invoiceId}/mark-paid`, b),
+  voidInvoice: (invoiceId: string, reason: string) => post<AdminInvoiceDetail>(`/invoices/${invoiceId}/void`, { reason }),
+  creditNote: (invoiceId: string, reason: string) => post<AdminInvoiceDetail>(`/invoices/${invoiceId}/credit-note`, { reason }),
+  invoice: (invoiceId: string) => api<AdminInvoiceDetail>(`${A}/invoices/${invoiceId}`),
+  invoices: (params?: string | { org_id?: string; q?: string; state?: string; channel?: string; kind?: string; offset?: number; limit?: number }, offsetArg = 0) => {
+    const p =
+      typeof params === 'string' || params === undefined
+        ? { state: params || undefined, offset: offsetArg }
+        : params
+    return api<{ items: AdminInvoiceRow[]; total: number; summary?: AdminInvoiceSummary }>(`${A}/invoices?${qs(p)}`)
+  },
   plans: () => api<AdminPlan[]>(`${A}/plans`),
   editPlan: (key: string, b: { name: string; frame_limit: number | null; event_limit: number | null; seat_limit: number | null; prices: Record<string, number>; active: boolean; reason: string }) =>
     api<{ key: string }>(`${A}/plans/${key}`, { method: 'PUT', json: b }),
   settings: () => api<PlatformSettings>(`${A}/settings`),
   saveSettings: (b: Partial<PlatformSettings> & { reason: string }) => api<PlatformSettings>(`${A}/settings`, { method: 'PUT', json: b }),
   webhooks: () => api<WebhookRow[]>(`${A}/webhooks`),
+  webhooksPaged: async (params: { q?: string; provider?: string; state?: string; offset?: number; limit?: number }) => {
+    const res = await api<WebhookRow[] | { total: number; items: WebhookRow[] }>(
+      `${A}/webhooks?${qs({ paginated: true, ...params })}`,
+    )
+    const offset = params.offset ?? 0
+    const limit = params.limit ?? 25
+    return Array.isArray(res) ? { total: res.length, items: res.slice(offset, offset + limit) } : res
+  },
+  users: (params: { q?: string; account_type?: string; status?: string; verified?: string; role?: string; offset?: number; limit?: number }) =>
+    api<{ total: number; summary: AdminUserSummary; items: AdminUserRow[] }>(`${A}/users?${qs(params)}`),
+  user: (id: string) => api<AdminUserDetail>(`${A}/users/${id}`),
+  setUserAccountType: (id: string, b: { account_type: 'photographer' | 'studio' | 'organizer'; reason: string }) =>
+    post<{ id: string; account_type: string; can_create_workspace: boolean }>(`/users/${id}/account-type`, b),
+  setUserStatus: (id: string, b: { is_active: boolean; reason: string }) =>
+    post<{ id: string; is_active: boolean }>(`/users/${id}/status`, b),
+  operations: () => api<AdminOperations>(`${A}/operations`),
+  audit: (params: { q?: string; offset?: number; limit?: number }) =>
+    api<{ total: number; items: AdminAuditRow[] }>(`${A}/audit?${qs(params)}`),
+  storage: () => api<AdminStorageOverview>(`${A}/storage`),
+  saveStorageCaps: (b: { caps: Record<string, number | null>; reason: string }) =>
+    api<{ storage_caps: Record<string, number | null> }>(`${A}/storage/caps`, { method: 'PUT', json: b }),
+  storageUsers: (params: { q?: string; sort?: string; offset?: number; limit?: number }) =>
+    api<{ total: number; platform_total_bytes: number; items: AdminStorageUserRow[] }>(`${A}/storage/users?${qs(params)}`),
 }
 
 // ---- e-mail confirmation and password reset ----------------------------------------------------------
