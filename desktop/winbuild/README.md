@@ -27,6 +27,22 @@ shortcut, optional "start when I sign in" (same registry value the app's own set
 that leaves photos and the app's saved state alone. **The installer script was compiled on 2026-12-18 (Inno Setup 6.7.3)** and a silent install, first start and silent
 uninstall were tried in a scratch folder; the visible wizard and an upgrade over a running copy were not.
 
+### Signing with a code-signing certificate
+
+Once you own a certificate (a hardware token, a cloud signing service, or a certificate installed in Windows), find its
+thumbprint (`certmgr.msc`, or `Get-ChildItem Cert:\CurrentUser\My`) and build with it set:
+
+```
+set EVENTLENS_SIGN_THUMBPRINT=<the thumbprint>
+build-venv\Scripts\python desktop\winbuild\build_windows.py --installer
+```
+
+The build then signs `EventLens.exe` (before it goes into the installer) and the finished installer, with a timestamp
+(`EVENTLENS_SIGN_TIMESTAMP_URL`, default DigiCert's free service) so the signature outlives the certificate. A token may
+ask for its PIN. With no thumbprint the build says "NOT SIGNED" and carries on. **Tested only with a temporary
+self-signed certificate (signature applied and timestamped, then the certificate was deleted); never with a real
+certificate.** This is separate from the update-signing key below: update files are signed with the release key either way.
+
 ## 3. Publish a release (the owner, with the signing key)
 
 ```
