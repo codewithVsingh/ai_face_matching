@@ -104,7 +104,7 @@ The OFL allows bundling and redistribution with software; the fonts are not sold
 | `rawpy` 0.28 (wrapper) and **LibRaw** (`raw_r.dll`) | MIT; LibRaw LGPL-2.1 (the GPL2/GPL3 demosaic packs are **not** included in the wheel) | full RAW development. The DLL stays a separate file in the one-folder build so it can be replaced; keep `LICENSE.LibRaw` with each release and offer LibRaw's source |
 | `pystray` 0.19 | LGPL-3.0 | notification-area icon, separate files in the one-folder build; ship the licence text |
 | `keyring` 25, `pywin32-ctypes`, `jaraco.*`, `six`, `altgraph`, `pefile` | MIT / BSD-3-Clause | Windows Credential Manager access and build support |
-| Inno Setup 6 (installer builder, **not installed yet**) | Inno Setup licence (free for commercial use) | would compile `installer.iss`; confirm before installing |
+| Inno Setup 6.7.3 (installer builder, installed 2026-12-18 with the owner's go-ahead) | Inno Setup licence (free for commercial use) | would compile `installer.iss`; confirm before installing |
 
 No code was copied from any of them. `pillow-heif` is still not used (GPL wheel).
 

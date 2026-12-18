@@ -28,7 +28,8 @@ def make_icon(target: Path) -> None:
 
 
 def find_iscc() -> str | None:
-    for p in (shutil.which("iscc"), r"C:\Program Files (x86)\Inno Setup 6\ISCC.exe", r"C:\Program Files\Inno Setup 6\ISCC.exe"):
+    for p in (shutil.which("iscc"), r"C:\Program Files (x86)\Inno Setup 6\ISCC.exe", r"C:\Program Files\Inno Setup 6\ISCC.exe",
+              str(Path.home() / "AppData" / "Local" / "Programs" / "Inno Setup 6" / "ISCC.exe")):
         if p and Path(p).is_file():
             return p
     return None

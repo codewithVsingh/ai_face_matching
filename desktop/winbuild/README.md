@@ -24,8 +24,8 @@ build-venv\Scripts\python desktop\winbuild\build_windows.py --installer
 
 `installer.iss` makes a per-user installer (no administrator rights): a Start-menu entry, optional desktop
 shortcut, optional "start when I sign in" (same registry value the app's own setting uses), and an uninstaller
-that leaves photos and the app's saved state alone. **The installer script has not been compiled or run yet**
-(Inno Setup is not installed on the development computer); the program build above was run.
+that leaves photos and the app's saved state alone. **The installer script was compiled on 2026-12-18 (Inno Setup 6.7.3)** and a silent install, first start and silent
+uninstall were tried in a scratch folder; the visible wizard and an upgrade over a running copy were not.
 
 ## 3. Publish a release (the owner, with the signing key)
 
