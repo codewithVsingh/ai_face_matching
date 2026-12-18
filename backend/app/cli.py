@@ -20,6 +20,7 @@ The selfie is read, embedded in memory and never written anywhere.
 from __future__ import annotations
 
 import argparse
+import getpass
 import json
 import sys
 import time
@@ -304,6 +305,14 @@ def _cmd_register(args: argparse.Namespace) -> int:
     return 0
 
 
+def _read_new_password(from_stdin: bool) -> str:
+    """Never an argument: arguments stay in shell history and process lists. '' = not usable."""
+    if from_stdin:
+        return sys.stdin.readline().rstrip("\r\n")
+    first = getpass.getpass("New administrator password: ")
+    return first if getpass.getpass("Type it again: ") == first else ""
+
+
 def _cmd_admin(args: argparse.Namespace) -> int:
     """Phase 22: who is a platform administrator. This is the ONLY way to grant or revoke the flag; it
     is never reachable through the API or the portal. An administrator sees counts and business facts
@@ -330,10 +339,10 @@ def _cmd_admin(args: argparse.Namespace) -> int:
             if not email:
                 print("error: pass a valid --email address", file=sys.stderr)
                 return 1
-            password = args.password or ""
+            password = _read_new_password(args.password_stdin)
             min_len = get_settings().min_password_length
             if len(password) < min_len:
-                print(f"error: --password must be at least {min_len} characters", file=sys.stderr)
+                print(f"error: the password must be at least {min_len} characters and typed the same twice", file=sys.stderr)
                 return 1
             if db.scalar(select(User).where(User.email == email)) is not None:
                 print("error: an account with that e-mail address already exists", file=sys.stderr)
@@ -491,7 +500,7 @@ def main(argv: list[str] | None = None) -> int:
     ad_.add_argument("action", choices=["grant", "revoke", "list", "create"])
     ad_.add_argument("--email")
     ad_.add_argument("--name")
-    ad_.add_argument("--password")
+    ad_.add_argument("--password-stdin", action="store_true", help="read the password from standard input")
     ad_.set_defaults(fn=_cmd_admin)
 
     q = sub.add_parser("queue", help="processing queue statistics")

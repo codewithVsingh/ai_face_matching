@@ -73,7 +73,7 @@ export function AdminOperations() {
             />
           </div>
 
-          <div className="mb-6 grid gap-4 lg:grid-cols-2">
+          <div className="mb-6 grid grid-cols-1 gap-4 lg:grid-cols-2">
             <Card>
               <div className="flex items-center justify-between">
                 <h2 className="font-medium">Background workers</h2>
@@ -135,7 +135,7 @@ export function AdminOperations() {
             </Card>
           </div>
 
-          <div className="mb-6 grid gap-4 lg:grid-cols-2">
+          <div className="mb-6 grid grid-cols-1 gap-4 lg:grid-cols-2">
             <Card>
               <h2 className="font-medium">Processing queue</h2>
               <div className="mt-3 space-y-2.5 text-sm">

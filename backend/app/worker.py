@@ -33,6 +33,7 @@ from app import (
     removals,
     rescan,
     scanning,
+    storage_capacity,
     tombstones,
     uploads,
 )
@@ -616,6 +617,10 @@ def main(argv: list[str] | None = None) -> int:
             _guarded(
                 "automatic re-scan after a settings change",
                 lambda: _with_db(lambda db, _s: rescan.sweep(db), storage),
+            )
+            _guarded(
+                "storage nearly full",
+                lambda: _with_db(lambda db, _s: storage_capacity.sweep(db), storage),
             )
             _guarded(
                 "removal request tidy-up",

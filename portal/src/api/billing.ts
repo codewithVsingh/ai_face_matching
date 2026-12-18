@@ -417,6 +417,8 @@ export type AdminStorageProvider = {
   cap_is_default: boolean
   free_bytes: number | null
   used_pct: number | null
+  /** How full the machine's disk is (local storage only): other files count too. */
+  disk_used_pct?: number | null
   alert_level: 'ok' | 'warn' | 'critical' | null
   disk: { total_bytes: number; used_bytes: number; free_bytes: number } | null
   original_bytes: number

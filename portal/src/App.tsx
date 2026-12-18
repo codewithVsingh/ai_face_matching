@@ -134,6 +134,7 @@ export function AppRoutes() {
         }
       >
         <Route index element={<AdminHome />} />
+        <Route path="workspaces" element={<Navigate to="/admin" replace />} />
         <Route path="workspaces/:orgId" element={<AdminWorkspace />} />
         <Route path="users" element={<AdminUsers />} />
         <Route path="users/:userId" element={<AdminUserDetail />} />

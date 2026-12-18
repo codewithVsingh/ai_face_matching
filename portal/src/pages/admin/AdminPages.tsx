@@ -880,7 +880,7 @@ export function AdminPlans() {
           </table>
         )}
       </AdminTableCard>
-      <ReasonDialog open={!!edit} title={`Edit ${edit?.name ?? ''}`} confirm="Save plan" busy={save.isPending} error={save.error?.message} onClose={() => setEdit(null)} onSubmit={(r) => save.mutate(r)}>
+      <ReasonDialog platformWide open={!!edit} title={`Edit ${edit?.name ?? ''}`} confirm="Save plan" busy={save.isPending} error={save.error?.message} onClose={() => setEdit(null)} onSubmit={(r) => save.mutate(r)}>
         <TextField label="Name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
         <div className="grid grid-cols-3 gap-2">
           <TextField label="Frames" type="number" value={f.frames} onChange={(e) => setF({ ...f, frames: e.target.value })} hint="Empty = no limit" />
@@ -1274,7 +1274,7 @@ export function AdminSettings() {
           </div>
         </div>
       )}
-      <ReasonDialog open={ask} title="Save platform settings" confirm="Save" busy={save.isPending} error={save.error?.message} onClose={() => setAsk(false)} onSubmit={(r) => save.mutate(r)} />
+      <ReasonDialog platformWide open={ask} title="Save platform settings" confirm="Save" busy={save.isPending} error={save.error?.message} onClose={() => setAsk(false)} onSubmit={(r) => save.mutate(r)} />
     </>
   )
 }

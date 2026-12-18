@@ -281,14 +281,24 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 
 | # | Limit | Sev | Phase |
 |---|---|---|---|
-| P22A-1 | **Verified by focused tests only** (2026-12-18: 325 backend and 587 portal tests, portal build). No full backend regression, no browser walkthrough of the new admin screens, no completion report | Med | 23 |
 | P22A-2 | Disabling an account or changing its type is audited with a reason but the person is not told and it does not appear in any workspace's Activity (**D20**) | Med | D20 |
-| P22A-3 | `admin create --password` takes the password on the command line (it can stay in shell history) and marks the address confirmed without sending anything | Low | 23 |
 | P22A-4 | **The B2 test bucket holds the only copy of the development photos**: local copies were removed after the move, and database dumps taken before it point at files that no longer exist | Med | 23 |
 | P22A-5 | **Production storage is not set up**: a separate B2 plan, bucket, restricted key, CORS origin and certification run are needed | High | 23 |
-| P22A-6 | Storage caps are for display only: the console shows used against the cap, nothing stops an upload at the cap | Low | 23 |
 | P22A-7 | Offline payments are recorded by hand; the platform does not check them against a bank or UPI statement | Med | by design; D19 |
-| P22A-8 | The per-user storage list reads every account before paging it; fine now, not for many thousands of accounts | Low | 23 |
+
+Added in 22.1:
+
+| # | Limit | Sev | Phase |
+|---|---|---|---|
+| P221-1 | A storage cap still refuses nothing; platform administrators are warned (console, and e-mail when a mail server is set up) | Low | by design |
+| P221-2 | Several admin tables scroll sideways inside their card on a phone | Low | 22.7 |
+
+## C-14. Closed in 22.1
+
+- **P22A-1** full backend and portal regression, a browser walkthrough of the admin screens and a report (`docs/phases/PHASE_22_1_COMPLETION_REPORT.md`).
+- **P22A-3** `admin create` asks for the password at a prompt.
+- **P22A-6** administrators are warned when storage is nearly full (the cap remains advisory, P221-1).
+- **P22A-8** the per-user storage list is paged in the database.
 
 ## C-13. Closed in Phase 22
 

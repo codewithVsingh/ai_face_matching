@@ -175,6 +175,7 @@ export function ReasonDialog({
   error,
   onClose,
   onSubmit,
+  platformWide = false,
 }: {
   open: boolean
   title: string
@@ -184,6 +185,8 @@ export function ReasonDialog({
   error?: string
   onClose: () => void
   onSubmit: (reason: string) => void
+  /** A change that belongs to no workspace, so no workspace owner is shown it. */
+  platformWide?: boolean
 }) {
   const [reason, setReason] = useState('')
   useEffect(() => {
@@ -209,7 +212,7 @@ export function ReasonDialog({
       <div className="space-y-3">
         {children}
         <TextField
-          label="Reason (recorded, and shown to the workspace owner)"
+          label={platformWide ? 'Reason (recorded in the admin audit log)' : 'Reason (recorded, and shown to the workspace owner)'}
           value={reason}
           onChange={(e) => setReason(e.target.value)}
           maxLength={300}

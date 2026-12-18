@@ -9,7 +9,6 @@ workspace's own Activity so the owner can see it."""
 
 from __future__ import annotations
 
-import shutil
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Literal
@@ -18,7 +17,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 from sqlalchemy import func, or_, select, update
 
-from app import mailer, notifications, permissions, storageops, usage
+from app import mailer, notifications, permissions, storage_capacity, storageops, usage
 from app.audit import audit
 from app.billing import catalog, entitlements, gateway, invoices, service
 from app.config import get_settings
@@ -115,7 +114,8 @@ def overview(admin: PlatformAdmin, db: DbSession) -> dict:
     month = datetime.now(UTC).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     paid_month = db.scalar(
         select(func.coalesce(func.sum(BillingInvoice.total_paise), 0)).where(
-            BillingInvoice.series == "INV", BillingInvoice.state == "paid", BillingInvoice.paid_at >= month
+            BillingInvoice.series == "INV", BillingInvoice.state == "paid", BillingInvoice.paid_at >= month,
+            BillingInvoice.provider.is_distinct_from("fake"),  # practice payments are not money
         )
     )
     users_total = db.scalar(select(func.count()).select_from(User)) or 0
@@ -138,14 +138,12 @@ def overview(admin: PlatformAdmin, db: DbSession) -> dict:
     default_pid = settings.storage_default_provider
     ps = invoices.platform_settings(db)
     stored_caps: dict[str, int | None] = dict(getattr(ps, "storage_caps", None) or {})
-    storage_cap = stored_caps[default_pid] if default_pid in stored_caps else _DEFAULT_STORAGE_CAPS.get(default_pid)
-    if storage_cap is None and default_pid == "local":
-        try:
-            storage_cap = int(shutil.disk_usage(settings.storage_root).total)
-        except OSError:
-            storage_cap = None
-    storage_free = max(0, storage_cap - storage_total) if storage_cap is not None else None
-    storage_used_pct = round(min(999.0, (storage_total / storage_cap) * 100), 1) if storage_cap else None
+    storage_cap = storage_capacity.cap_for(default_pid, stored_caps)
+    disk = storage_capacity.disk_usage() if default_pid == "local" else None
+    state = storage_capacity.capacity(storage_total, storage_cap, disk)
+    if storage_cap is None and disk:
+        storage_cap = disk["total_bytes"]
+    storage_free, storage_used_pct = state["free_bytes"], state["used_pct"]
     cutoff = datetime.now(UTC) - timedelta(seconds=60)
     workers_online = db.scalar(select(func.count()).where(WorkerHeartbeat.seen_at >= cutoff)) or 0
     return {
@@ -879,7 +877,7 @@ def _invoice_summary(db) -> dict:
             BillingInvoice.state == "paid",
             BillingInvoice.series == "INV",
             BillingInvoice.voided_at.is_(None),
-            BillingInvoice.provider != "fake",
+            BillingInvoice.provider.is_distinct_from("fake"),
         )
     ) or 0
     paid_month = db.scalar(
@@ -888,7 +886,7 @@ def _invoice_summary(db) -> dict:
             BillingInvoice.series == "INV",
             BillingInvoice.voided_at.is_(None),
             BillingInvoice.paid_at >= month_start,
-            BillingInvoice.provider != "fake",
+            BillingInvoice.provider.is_distinct_from("fake"),
         )
     ) or 0
     offline_row = db.execute(
@@ -1503,7 +1501,6 @@ def admin_audit(
 # =========================================================================================
 # storage analytics, caps & per-user disk usage
 # =========================================================================================
-_DEFAULT_STORAGE_CAPS: dict[str, int] = {"b2": 10 * 1024**3}
 _ALLOWED_PROVIDERS = ("local", "local_s3", "b2", "idrive_e2")
 _KIND_MAP = {"original": "original_bytes", "preview": "preview_bytes", "thumb": "small_bytes"}
 
@@ -1612,16 +1609,6 @@ def _user_storage_map(db, *, only_user_id: uuid.UUID | None = None) -> dict[uuid
     return out
 
 
-def _cap_alert(used_pct: float | None) -> str | None:
-    if used_pct is None:
-        return None
-    if used_pct >= 90:
-        return "critical"
-    if used_pct >= 75:
-        return "warn"
-    return "ok"
-
-
 @router.get("/storage")
 def storage_overview(admin: PlatformAdmin, db: DbSession) -> dict:
     _read(db, admin)
@@ -1697,13 +1684,7 @@ def storage_overview(admin: PlatformAdmin, db: DbSession) -> dict:
         p["reserved_bytes"] += amt
         p["total_bytes"] += amt
 
-    local_disk = None
-    try:
-        settings.storage_root.mkdir(parents=True, exist_ok=True)
-        du = shutil.disk_usage(settings.storage_root)
-        local_disk = {"total_bytes": int(du.total), "used_bytes": int(du.used), "free_bytes": int(du.free)}
-    except OSError:
-        local_disk = None
+    local_disk = storage_capacity.disk_usage()
 
     disabled_set = {p.strip() for p in settings.storage_disabled_providers.split(",") if p.strip()}
     provider_ids = list(
@@ -1720,26 +1701,9 @@ def storage_overview(admin: PlatformAdmin, db: DbSession) -> dict:
             continue
         adapter = registry.for_backend(pid) if configured else None
         cfg = getattr(adapter, "cfg", None)
-        if pid in stored_caps:
-            cap_bytes = stored_caps[pid]
-        else:
-            cap_bytes = _DEFAULT_STORAGE_CAPS.get(pid)
-
-        used = metrics["total_bytes"]
+        cap_bytes = storage_capacity.cap_for(pid, stored_caps)
         disk_info = local_disk if pid == "local" else None
-        if cap_bytes is not None and cap_bytes > 0:
-            cap_free = max(0, cap_bytes - used)
-            free_bytes = min(cap_free, disk_info["free_bytes"]) if disk_info else cap_free
-            used_pct = round(min(999.0, (used / cap_bytes) * 100), 1)
-            if disk_info and disk_info["total_bytes"] > 0:
-                disk_pct = round((disk_info["used_bytes"] / disk_info["total_bytes"]) * 100, 1)
-                used_pct = max(used_pct, disk_pct)
-        elif disk_info and disk_info["total_bytes"] > 0:
-            free_bytes = disk_info["free_bytes"]
-            used_pct = round((disk_info["used_bytes"] / disk_info["total_bytes"]) * 100, 1)
-        else:
-            free_bytes = None
-            used_pct = None
+        state = storage_capacity.capacity(metrics["total_bytes"], cap_bytes, disk_info)
 
         providers.append(
             {
@@ -1751,10 +1715,8 @@ def storage_overview(admin: PlatformAdmin, db: DbSession) -> dict:
                 "bucket": getattr(cfg, "bucket", None),
                 "region": getattr(cfg, "region", None),
                 "cap_bytes": cap_bytes,
-                "cap_is_default": pid not in stored_caps and pid in _DEFAULT_STORAGE_CAPS,
-                "free_bytes": free_bytes,
-                "used_pct": used_pct,
-                "alert_level": _cap_alert(used_pct),
+                "cap_is_default": pid not in stored_caps and pid in storage_capacity.DEFAULT_CAPS,
+                **state,
                 "disk": disk_info,
                 **metrics,
             }
@@ -1900,56 +1862,60 @@ def storage_by_user(
     _read(db, admin)
     usage_map = _user_storage_map(db)
     platform_total = sum(v["total_bytes"] for v in usage_map.values())
-    all_users = db.scalars(select(User).order_by(User.created_at.desc())).all()
-    rows: list[dict] = []
     needle = (q or "").strip().lower()
-
-    for u in all_users:
-        if needle and needle not in u.email.lower() and needle not in u.display_name.lower():
-            continue
-        st = usage_map.get(u.id, _empty_user_storage())
-        total_b = st["total_bytes"]
-        rows.append(
-            {
-                "user_id": str(u.id),
-                "display_name": u.display_name,
-                "email": u.email,
-                "account_type": u.account_type,
-                "is_platform_admin": u.is_platform_admin,
-                "is_active": u.is_active,
-                "share_pct": round((total_b / platform_total) * 100, 1) if platform_total > 0 else 0.0,
-                **st,
-            }
+    matches = []
+    if needle:
+        matches.append(
+            func.lower(User.email).contains(needle, autoescape=True)
+            | func.lower(User.display_name).contains(needle, autoescape=True)
         )
+    key_fn = {
+        "total_desc": lambda s: (s["total_bytes"], s["files_count"]),
+        "originals_desc": lambda s: (s["original_bytes"], s["total_bytes"]),
+        "files_desc": lambda s: (s["files_count"], s["total_bytes"]),
+        "trashed_desc": lambda s: (s["trashed_bytes"], s["total_bytes"]),
+    }[sort]
 
+    # Accounts that hold something come first, ordered by how much; everyone else follows, newest
+    # first, and is only read for the page that shows them.
+    holders = [uid for uid in usage_map if uid is not None]
+    ranked: list[tuple[tuple, float, uuid.UUID | None]] = [
+        (key_fn(usage_map[uid]), created.timestamp(), uid)
+        for uid, created in db.execute(
+            select(User.id, User.created_at).where(User.id.in_(holders), *matches)
+        )
+    ]
     if None in usage_map and usage_map[None]["total_bytes"] > 0 and (
         not needle or needle in "unattributed system"
     ):
-        st = usage_map[None]
-        total_b = st["total_bytes"]
-        rows.append(
+        ranked.append((key_fn(usage_map[None]), 0.0, None))
+    ranked.sort(key=lambda r: (r[0], r[1]), reverse=True)
+
+    rest = select(User.id).where(User.id.not_in(holders), *matches)
+    total = len(ranked) + (db.scalar(select(func.count()).select_from(rest.subquery())) or 0)
+    page_ids: list[uuid.UUID | None] = [uid for _, _, uid in ranked[offset : offset + limit]]
+    if len(page_ids) < limit:
+        page_ids += db.scalars(
+            rest.order_by(User.created_at.desc(), User.id)
+            .offset(max(0, offset - len(ranked)))
+            .limit(limit - len(page_ids))
+        ).all()
+
+    users_by_id = {u.id: u for u in db.scalars(select(User).where(User.id.in_([i for i in page_ids if i])))}
+    items: list[dict] = []
+    for uid in page_ids:
+        st = usage_map.get(uid, _empty_user_storage())
+        u = users_by_id.get(uid) if uid else None
+        items.append(
             {
-                "user_id": None,
-                "display_name": "Unattributed / System",
-                "email": "Guest exports or deleted uploaders",
-                "account_type": None,
-                "is_platform_admin": False,
-                "is_active": True,
-                "share_pct": round((total_b / platform_total) * 100, 1) if platform_total > 0 else 0.0,
+                "user_id": str(u.id) if u else None,
+                "display_name": u.display_name if u else "Unattributed / System",
+                "email": u.email if u else "Guest exports or deleted uploaders",
+                "account_type": u.account_type if u else None,
+                "is_platform_admin": bool(u and u.is_platform_admin),
+                "is_active": u.is_active if u else True,
+                "share_pct": round((st["total_bytes"] / platform_total) * 100, 1) if platform_total > 0 else 0.0,
                 **st,
             }
         )
-
-    key_fn = {
-        "total_desc": lambda r: (r["total_bytes"], r["files_count"]),
-        "originals_desc": lambda r: (r["original_bytes"], r["total_bytes"]),
-        "files_desc": lambda r: (r["files_count"], r["total_bytes"]),
-        "trashed_desc": lambda r: (r["trashed_bytes"], r["total_bytes"]),
-    }[sort]
-    rows.sort(key=key_fn, reverse=True)
-    total = len(rows)
-    return {
-        "total": total,
-        "platform_total_bytes": platform_total,
-        "items": rows[offset : offset + limit],
-    }
+    return {"total": int(total), "platform_total_bytes": platform_total, "items": items}

@@ -475,3 +475,15 @@
     padding: 20px 16px 40px;
   }
 }
+
+/* Narrow screens: the header must not be wider than the page. `max-sm:hidden` cannot win against
+   the unlayered display rule of `.admin-user-chip`. */
+@media (max-width: 639px) {
+  .admin-user-chip {
+    display: none;
+  }
+  .admin-header-left,
+  .admin-header-right {
+    gap: 8px;
+  }
+}

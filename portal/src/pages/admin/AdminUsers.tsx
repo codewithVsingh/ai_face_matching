@@ -502,6 +502,7 @@ export function AdminUserDetail() {
       </Card>
 
       <ReasonDialog
+        platformWide
         open={act === 'accountType'}
         title="Change account type"
         confirm="Save account type"
@@ -518,6 +519,7 @@ export function AdminUserDetail() {
       </ReasonDialog>
 
       <ReasonDialog
+        platformWide
         open={act === 'status'}
         title={u.is_active ? 'Deactivate user account' : 'Reactivate user account'}
         confirm={u.is_active ? 'Deactivate' : 'Reactivate'}

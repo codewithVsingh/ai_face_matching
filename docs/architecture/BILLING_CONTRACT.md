@@ -112,9 +112,9 @@ Approval queue and poster (`/api/events/{id}`): `GET /review`, `POST /review/app
 
 `app_user.is_platform_admin` is set **only** from the server command line; there is no API to set it.
 `python -m app.cli admin grant|revoke|list --email ...` works on existing accounts.
-`admin create --email ... --name ... --password ...` makes a new administrator account with no workspace,
-already marked as e-mail confirmed; it refuses an address that already has an account. The password is a
-command-line argument, so it can stay in shell history. The flag opens `/api/admin/*` and **nothing
+`admin create --email ... --name ...` makes a new administrator account with no workspace,
+already marked as e-mail confirmed; it refuses an address that already has an account. The password is
+typed twice at a prompt (`--password-stdin` for scripts), never passed as an argument. The flag opens `/api/admin/*` and **nothing
 else**: it does not make the person a member of any workspace, and a test asserts `load_membership` is
 unchanged. There is no re-authentication prompt (reason + audit only).
 
@@ -127,6 +127,14 @@ What the console shows:
 * **Invoices**: billing details and, for offline payments, the recorded payer, reference and notes.
 * **Operations and storage**: workers, queues, mail states, the `admin.*` audit log, bytes by provider
   and by user.
+
+Money figures (collected, paid this month) include offline payments and leave out simulated ones.
+
+Storage capacity: `used_pct` is use of the provider's cap (of the disk when there is no cap),
+`disk_used_pct` is the server disk (local storage only), `free_bytes` is never more than the disk has
+left, and `alert_level` follows the worse of the two (75% warn, 90% critical). The worker mails each
+platform administrator at most once a day per level when the default provider reaches it, if a mail
+server is set up. Studios are not told, and no upload is refused because of a cap.
 
 It never shows photos, faces, guests, clients, CRM or portfolio content.
 

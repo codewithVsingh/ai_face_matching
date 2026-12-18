@@ -27,7 +27,9 @@ function ProviderStorageCard({
 }) {
   const capOrDisk = p.cap_bytes ?? (p.is_default ? p.disk?.total_bytes : null) ?? null
   const pct = p.is_default || p.cap_bytes != null ? (p.used_pct ?? 0) : null
-  const fillTone = p.alert_level === 'critical' ? 'tone-bad' : p.alert_level === 'warn' ? 'tone-warn' : ''
+  // The bar shows use of the cap, so its colour follows the cap; a filling server disk is said in words.
+  const barLevel = p.cap_bytes == null ? p.alert_level : (pct ?? 0) >= 90 ? 'critical' : (pct ?? 0) >= 75 ? 'warn' : 'ok'
+  const fillTone = barLevel === 'critical' ? 'tone-bad' : barLevel === 'warn' ? 'tone-warn' : ''
   const liveCount = p.live_objects.toLocaleString('en-IN')
   const trashedCount = p.trashed_objects.toLocaleString('en-IN')
   const freeDisplay = p.cap_bytes != null ? p.free_bytes : p.is_default ? p.free_bytes : null
@@ -124,6 +126,15 @@ function ProviderStorageCard({
       </p>
     </Card>
   )
+}
+
+/** Says which limit is close: the provider's cap, or the server's own disk. */
+function alertText(p: { id: string; cap_bytes: number | null; used_pct: number | null; disk_used_pct?: number | null }) {
+  const name = p.id === 'local' ? 'local storage' : p.id
+  const parts: string[] = []
+  if (p.cap_bytes != null && (p.used_pct ?? 0) >= 75) parts.push(`${name} has used ${p.used_pct?.toFixed(1)}% of its cap`)
+  if ((p.disk_used_pct ?? 0) >= 75) parts.push(`the server disk is ${p.disk_used_pct?.toFixed(1)}% full`)
+  return parts.length ? parts.join(' and ') : `${name} is at ${p.used_pct?.toFixed(1)}%`
 }
 
 function StorageTrendChart({
@@ -268,7 +279,7 @@ export function AdminStorage() {
     defaultProv?.cap_bytes != null
       ? `${providerName}${defaultProv.bucket ? ` · ${defaultProv.bucket}` : ''}${defaultProv.cap_is_default ? ' (free tier)' : ''}`
       : `Default target: ${d?.summary.default_provider ?? 'local'}`
-  const freeLabel = defaultProv?.id === 'b2' ? 'Backblaze B2 free' : defaultProv?.id === 'local' ? 'Host disk free' : `${providerName} free`
+  const freeLabel = defaultProv?.cap_bytes != null ? 'Free within the cap' : defaultProv?.id === 'local' ? 'Host disk free' : `${providerName} free`
   const freeValue =
     defaultProv?.free_bytes != null
       ? formatBytes(defaultProv.free_bytes)
@@ -277,7 +288,7 @@ export function AdminStorage() {
         : 'Unlimited'
   const freeHint =
     defaultProv?.cap_bytes != null
-      ? `${defaultProv.used_pct?.toFixed(1) ?? '0.0'}% occupied of ${formatBytes(defaultProv.cap_bytes)}`
+      ? `${defaultProv.used_pct?.toFixed(1) ?? '0.0'}% of the ${formatBytes(defaultProv.cap_bytes)} cap used`
       : `Default target: ${d?.summary.default_provider ?? 'local'}`
 
   return (
@@ -291,7 +302,7 @@ export function AdminStorage() {
         <Alert tone={alerts.some((a) => a.alert_level === 'critical') ? 'bad' : 'warn'} className="mb-5">
           Capacity alert:{' '}
           {alerts
-            .map((a) => `${a.id} is at ${a.used_pct?.toFixed(1)}%${a.free_bytes != null ? ` (${formatBytes(a.free_bytes)} free)` : ''}`)
+            .map((a) => alertText(a))
             .join(' · ')}
         </Alert>
       )}
@@ -598,6 +609,7 @@ export function AdminStorage() {
       </AdminTableCard>
 
       <ReasonDialog
+        platformWide
         open={!!capTarget}
         title={`Storage cap for ${capTarget?.id ?? ''}`}
         confirm="Save cap"

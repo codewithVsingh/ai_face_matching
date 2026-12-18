@@ -187,6 +187,13 @@ describe('the Subscription page', () => {
     expect(screen.getByRole('link', { name: row.number as string })).toHaveAttribute('href', '/app/subscription/invoices/i1')
   })
 
+  it('keeps an order that was cancelled before payment (it has no number) openable', async () => {
+    const { lines: _l, customer: _c, supplier: _s, ...row } = invoice({ number: null, state: 'void' })
+    mockFetch({ ...shell(owner), 'GET /api/workspaces/o1/billing': { body: overview() }, 'GET /api/workspaces/o1/billing/invoices': { body: [{ ...row, description: 'Lens plan, every 12 months' }] }, 'GET /api/workspaces/o1/billing/profile': { body: {} } })
+    renderApp(<AppRoutes />, '/app/subscription')
+    expect(await screen.findByRole('link', { name: 'Order (not numbered)' })).toHaveAttribute('href', '/app/subscription/invoices/i1')
+  })
+
   it('changes the prices when the billing period changes', async () => {
     const user = userEvent.setup()
     mockFetch({ ...shell(owner), 'GET /api/workspaces/o1/billing': { body: overview() }, 'GET /api/workspaces/o1/billing/invoices': { body: [] }, 'GET /api/workspaces/o1/billing/profile': { body: {} } })

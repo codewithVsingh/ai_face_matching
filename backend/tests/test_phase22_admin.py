@@ -5,16 +5,18 @@ needs a reason, is audited and is shown to the workspace owner. All data is synt
 
 from __future__ import annotations
 
+import io
 import json
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 from sqlalchemy import select, text
 
-from app import cli
+from app import cli, storage_capacity
 from app.billing import catalog
 from app.config import get_settings
-from app.models import AuditEvent, Organization, Plan, Subscription, User
+from app.models import AuditEvent, Organization, OutboundMessage, Plan, Subscription, User
 from tests.conftest import PASSWORD, new_event, register
 from tests.crm_support import loose_limits
 from tests.guest_support import add_photo, upload
@@ -298,7 +300,8 @@ def test_overview_lists_and_the_webhook_log_hold_ids_only(world):
     boss = world.boss
     buy_and_pay(world.owner, world.org, plan="lens", cycle="monthly")
     o = boss.get(A("/overview")).json()
-    assert o["workspaces"] >= 2 and o["by_plan"]["lens"] == 1 and o["paid_this_month_paise"] > 0
+    assert o["workspaces"] >= 2 and o["by_plan"]["lens"] == 1
+    assert o["paid_this_month_paise"] == 0  # a simulated payment is not money
     assert o["gateway"]["provider"] == "fake" and "not accounting" in o["note"]
     found = boss.get(A("/workspaces"), params={"q": "User"}).json()
     assert found["items"] and all("owners" in w for w in found["items"])
@@ -391,7 +394,8 @@ def test_cli_admin_create_creates_verified_admin_without_workspace(client, sessi
             self_.s.close()
 
     monkeypatch.setattr("app.db.SessionLocal", lambda: _S())
-    assert cli.main(["admin", "create", "--email", "boss2@example.com", "--name", "Boss Two", "--password", PASSWORD]) == 0
+    monkeypatch.setattr("sys.stdin", io.StringIO(PASSWORD + "\n"))
+    assert cli.main(["admin", "create", "--email", "boss2@example.com", "--name", "Boss Two", "--password-stdin"]) == 0
     out = json.loads(capsys.readouterr().out)
     assert out["email"] == "boss2@example.com" and out["is_platform_admin"] is True
     created = db.scalar(select(User).where(User.email == "boss2@example.com"))
@@ -525,4 +529,69 @@ def test_offline_payment_collection_channels_manual_invoices_and_pagination(worl
     assert set(wh_paged) == {"total", "items"}
 
 
+# ---- 22.1: money figures, capacity, paging, the storage warning -------------------------------------
+def test_offline_money_counts_and_simulated_money_does_not(world):
+    boss, org = world.boss, world.org
+    paid = boss.post(
+        A(f"/workspaces/{org}/record-payment"),
+        json={"kind": "subscription", "plan": "lens", "cycle": "monthly", "channel": "cash",
+              "reference": "RCPT-1", "payer_name": "Studio Owner", "reason": "cash at the desk"},
+    )
+    assert paid.status_code == 201, paid.text
+    total = paid.json()["total_paise"]
+    buy_and_pay(world.owner, org, plan="wide", cycle="monthly")  # simulated gateway
+    assert boss.get(A("/overview")).json()["paid_this_month_paise"] == total
+    summary = boss.get(A("/invoices")).json()["summary"]
+    assert summary["total_collected_paise"] == total == summary["paid_this_month_paise"]
 
+
+def test_free_space_is_never_more_than_the_disk_has_left():
+    disk = {"total_bytes": 1000, "used_bytes": 920, "free_bytes": 80}
+    s = storage_capacity.capacity(100, 500, disk)
+    assert s["free_bytes"] == 80 and s["used_pct"] == 20.0 and s["disk_used_pct"] == 92.0
+    assert s["alert_level"] == "critical"  # the disk is the closer limit
+    assert storage_capacity.capacity(400, 500, None) == {
+        "free_bytes": 100, "used_pct": 80.0, "disk_used_pct": None, "alert_level": "warn"}
+    assert storage_capacity.capacity(5, None, None)["free_bytes"] is None
+
+
+def test_per_user_storage_pages_without_gaps_or_repeats(world, make_client):
+    ev = new_event(world.owner, "Paging Gala")
+    add_photo(world.owner, ev["id"], [1])
+    for _ in range(3):
+        register(make_client())
+    boss = world.boss
+    everyone = boss.get(A("/storage/users"), params={"limit": 100}).json()
+    assert everyone["total"] == len(everyone["items"]) == 5
+    assert everyone["items"][0]["files_count"] == 1  # whoever holds most comes first
+    seen = []
+    for offset in (0, 2, 4):
+        page = boss.get(A("/storage/users"), params={"offset": offset, "limit": 2}).json()
+        assert page["total"] == 5
+        seen += [r["user_id"] for r in page["items"]]
+    assert seen == [r["user_id"] for r in everyone["items"]]
+    one = boss.get(A("/storage/users"), params={"q": world.boss_email}).json()
+    assert one["total"] == 1 and one["items"][0]["email"] == world.boss_email
+    assert boss.get(A("/storage/users"), params={"q": "%"}).json()["total"] == 0
+
+
+def test_administrators_are_mailed_once_a_day_when_storage_is_nearly_full(world, db, mailbox):
+    add_photo(world.owner, new_event(world.owner, "Full Gala")["id"], [1])
+    boss = world.boss
+    boss.put(A("/storage/caps"), json={"caps": {"local": 10 * 1024**4}, "reason": "room to spare"})
+    # the test machine's own disk must not decide the outcome
+    roomy = {"total_bytes": 10**12, "used_bytes": 10**11, "free_bytes": 9 * 10**11}
+    with patch.object(storage_capacity, "disk_usage", return_value=roomy):
+        assert storage_capacity.sweep(db) == {"queued": 0}
+        boss.put(A("/storage/caps"), json={"caps": {"local": 1}, "reason": "nearly full"})
+        db.expire_all()
+        assert storage_capacity.sweep(db) == {"queued": 1}
+        assert storage_capacity.sweep(db) == {"queued": 0}
+    row = db.scalar(select(OutboundMessage).where(OutboundMessage.kind == "admin.storage_critical"))
+    assert row.to_email == world.boss_email and "Full Gala" not in row.body
+
+
+def test_no_storage_warning_is_queued_without_a_mail_server(world, db):
+    world.boss.put(A("/storage/caps"), json={"caps": {"local": 1}, "reason": "nearly full"})
+    add_photo(world.owner, new_event(world.owner, "Quiet Gala")["id"], [1])
+    assert storage_capacity.sweep(db) == {"queued": 0}

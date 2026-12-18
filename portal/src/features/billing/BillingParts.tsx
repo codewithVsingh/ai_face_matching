@@ -403,7 +403,7 @@ export function InvoicesPanel({ org }: { org: string }) {
             <tbody>
               {items.map((i) => (
                 <tr key={i.id} className="border-t border-line">
-                  <td className="py-2"><Link className="text-brand-700 underline" to={`/app/subscription/invoices/${i.id}`}>{i.number}</Link></td>
+                  <td className="py-2"><Link className="text-brand-700 underline" to={`/app/subscription/invoices/${i.id}`}>{i.number ?? 'Order (not numbered)'}</Link></td>
                   <td>{formatDate(i.paid_at ?? i.created_at)}</td>
                   <td>{i.description}</td>
                   <td className="text-xs text-muted">

@@ -53,6 +53,16 @@ def password_reset(url: str, minutes: int):
     )
 
 
+def storage_alert(provider: str, percent: float, url: str):
+    where = "local storage" if provider == "local" else provider
+    return (
+        f"EventLens storage is {percent:.0f}% full",
+        f"The platform's {where} is {percent:.0f}% full (the storage cap or the server disk, whichever "
+        f"is closer). Uploads are not blocked.\n\nSee the breakdown:\n{url}\n\n"
+        "You get this because you administer the platform. At most one a day is sent." + SIGNATURE,
+    )
+
+
 def test_message(workspace: str):
     return (
         "Test e-mail from EventLens",
