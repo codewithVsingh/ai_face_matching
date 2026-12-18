@@ -21,6 +21,7 @@ from app import (
     alerts,
     delivery,
     exports,
+    gallery_access,
     jobs,
     permissions,
     tombstones,
@@ -174,6 +175,13 @@ class EventOut(BaseModel):
     album_count: int = 0
     # published = active and reachable through at least one live guest link (derived, never stored)
     published: bool = False
+    # Phase 25: gallery access controls. The PINs are for members who may switch downloads (writers).
+    gallery_expires_at: datetime | None = None
+    view_only: bool = False
+    has_view_pin: bool = False
+    has_download_pin: bool = False
+    view_pin: str | None = None
+    download_pin: str | None = None
     last_activity_at: datetime | None = None
     my_role: str | None = None
     can_manage_face_search: bool = False
@@ -306,6 +314,7 @@ def _enrich(
         granted = None if isinstance(m_or_role, str) else m_or_role.permissions
         sees_client = role in WRITE_ROLES or role == "organizer"
         can_face = permissions.has_perm(role, granted, "ai.face_toggle")
+        sees_pins = permissions.has_perm(role, granted, "links.download_toggle")
         out.append(
             EventOut(
                 id=e.id,
@@ -339,6 +348,12 @@ def _enrich(
                 poster_design=e.poster_design if role in WRITE_ROLES else None,
                 album_count=albums.get(e.id, 0),
                 published=e.state == "active" and e.id in live,
+                gallery_expires_at=e.gallery_expires_at,
+                view_only=e.view_only,
+                has_view_pin=e.view_pin_enc is not None,
+                has_download_pin=e.download_pin_enc is not None,
+                view_pin=gallery_access.get_pin(e, "view") if sees_pins else None,
+                download_pin=gallery_access.get_pin(e, "download") if sees_pins else None,
                 last_activity_at=active_at.get(e.id) or e.created_at,
                 my_role=role,
                 can_manage_face_search=can_face,

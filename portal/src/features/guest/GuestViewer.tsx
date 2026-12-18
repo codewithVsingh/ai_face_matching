@@ -4,6 +4,7 @@ import type { GuestAsset } from '../../api/types'
 import { Icon } from '../../components/ui/Icon'
 import { canShareFiles, DownloadError, fetchPhoto, saveBlob, sharePhoto } from './download'
 import { toggledChoice } from '../proofing/guestHooks'
+import { useDownloadPin } from './DownloadPin'
 import { ProofViewerBar } from '../proofing/ProofControls'
 import type { ProofApi } from '../proofing/ProofControls'
 
@@ -186,7 +187,9 @@ export function GuestViewer({ items, index, onIndexChange, onClose, onNearEnd, o
     if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) go(dx < 0 ? 1 : -1)
   }
 
-  const download = async (share: boolean) => {
+  const pin = useDownloadPin()
+  const download = (share: boolean) => pin.guard(() => void runDownload(share))
+  const runDownload = async (share: boolean) => {
     if (!item?.download_url) return
     setError(null)
     setBusy({ label: share ? 'Preparing' : 'Downloading', fraction: 0 })
@@ -205,6 +208,7 @@ export function GuestViewer({ items, index, onIndexChange, onClose, onNearEnd, o
 
   return (
     <dialog ref={ref} aria-label="Photo viewer" data-guest-viewer onClose={onClose} className="guest-viewer">
+      {pin.dialog}
       {item && index !== null && (
         <div className="flex h-full flex-col">
           <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5">

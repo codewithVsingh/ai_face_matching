@@ -30,6 +30,7 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | D18 | **Portfolio wording and defaults (Phase 21).** Publish statement, testimonial tick, search-engine default | Med | with D3 |
 | D19 | **Plans, prices, GST and invoice wording, grace days, pass expiry, feature gating (Phase 22).** All drafts | High for commercial | before the first real payment |
 | D20 | **Platform administration and test storage (post-Phase 22).** Should people be told when an administrator disables them or changes their account type; may the photos moved to the test B2 bucket stay there. See `docs/OPEN_DECISIONS.md` | Med | owner, before real users |
+| D22 | **Gallery access wording and limits (Phase 25).** Draft texts on the PIN prompt, expiry page, download-PIN dialog and the Access controls card; PIN length 4 to 8; lock limits (5 per visitor, 40 per gallery, 15 min); closing date ends 23:59 studio time; proofing links also ask for the PIN. Also verify SnapShare's real prices (screen Rs 420 vs documents Rs 700 a month) before comparing | Low | with D3 |
 | P14-9 | **Closed 2026-12-18**: the threshold in effect on this PC is 0.40, the value you chose (it was 0.45 from `.env.local` when found in Phase 14) | closed | - |
 
 ## B. Engineering follow-ups
@@ -463,3 +464,16 @@ Added in 22.1:
 | P23-10 | Accessibility: automated scan (axe-core, WCAG 2.0/2.1 A and AA) of 22 views is clean after fixes; **no screen-reader or keyboard-only walkthrough was done by a person**, and automated tools find only part of the problems | Med | later |
 | P23-11 | The app's page is served by Caddy from the web image and the API image carries its own copy of `index.html`; both must be built from the same commit (the compose build does this) | Low | - |
 | P23-12 | `ruff check app tests` reports 3 findings in old files (`test_phase18_sponsors_overlay.py` import order, `test_phase8_workspace.py` unused variable, `tests/uploads/test_quota.py` broad except); none in Phase 23 code | Low | later |
+
+## B23. New in Phase 25 (known limits; competitor-gap programme, first phase)
+
+| ID | Item | Sev | Phase |
+|---|---|---|---|
+| P25-1 | **No browser walkthrough** was done (backend tested on a real database, portal against mocked replies): click through Sharing > Access controls and a private-window guest visit once | Med | owner / next phase |
+| P25-2 | A PIN is a deterrent (4 to 8 digits, attempt-limited), not strong security; a distributed attacker is held to 40 wrong tries per gallery per 15 minutes | Low | - |
+| P25-3 | Existing guest sessions stay valid when a PIN is added or changed, and an unlocked download session stays unlocked until it ends; replace or revoke the link to cut access at once | Low | later |
+| P25-4 | Per-folder and per-photo PINs (SnapShare has them) are not built | Low | later |
+| P25-5 | View only cannot stop screenshots or opening a preview's own address; no promise is made to the studio or guest | Low | - |
+| P25-6 | A5 quick share link per photo (staff side) not built; B4-lite watermark step in the upload flow moves to Phase 26; A7 dashboard widgets stay in Phase 28 | Low | 26 / 28 |
+| P25-7 | PIN and closing-date chips are on the Galleries page only, not the Events list | Low | 28 |
+| P25-8 | Competitor-gap programme still to build (proposed, not approved in detail): 26 design templates + watermark presets, 27 guest engagement and photographer insight, 28 studio presence. Open owner questions are in the gap-analysis plan (contact gate, guest uploads, video, flipbook, liveness, FTP, refer-and-earn, WhatsApp credits) | - | owner |

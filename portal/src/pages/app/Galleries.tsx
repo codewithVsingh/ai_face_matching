@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router'
 import { events } from '../../api/photographer'
 import { Alert, Badge, Button, Card, EmptyState, Icon, PageHeader, PageSpinner, PermissionDenied, TextAreaField, TextField } from '../../components/ui'
 import { EventCover, StatusBadge } from '../../features/events/EventBits'
+import { AccessChips } from '../../features/events/AccessChips'
 import { useActiveWorkspace } from '../../lib/workspace'
 
 /**
@@ -69,6 +70,7 @@ export default function Galleries() {
                   </div>
                 </Card>
               </Link>
+              <AccessChips ev={g} />
             </li>
           ))}
         </ul>

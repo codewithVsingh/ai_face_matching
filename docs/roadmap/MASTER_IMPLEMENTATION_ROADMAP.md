@@ -33,6 +33,7 @@ privacy by design (selfie never stored, embeddings event-local); deployment is a
 | 22 | Subscription, billing and platform administration | Critical | **Done**, committed and pushed (`2eeda23`), plus the deferred-work programme **22.1 to 22.7** (accounts and privacy, messaging, payments, plan features, desktop program, backlog sweep), pushed to GitHub on 2026-12-19 (`55b199b`). Payments, e-mail, SMS and WhatsApp run against simulated providers until the keys step. |
 | 23 | Complete platform integration and production readiness | Mandatory | **Built and pushed, NOT deployed** (`22b35fa`, report `docs/phases/PHASE_23_COMPLETION_REPORT.md`, checklist `docs/runbooks/PHASE_23_GO_LIVE_CHECKLIST.md`). Full regression passed. Not verified: a real server, real certificates and DNS, CI on a runner, real off-site backup, penetration test. Final deployment certification waits for the owner's server, domain and production storage. |
 | 24 | Public marketing website | Last | Frozen. `website/` was verified unchanged throughout Phase 6. |
+| 25 | Competitor-gap programme, part 1: gallery access controls (PIN to open, PIN to download, closing date, view only) | Product (added 2026-12-19, built before the website) | **Built, committed locally, not pushed.** Report `docs/phases/PHASE_25_COMPLETION_REPORT.md`; `afm` at `0031`. Phases 26 to 28 of the programme are proposed only. |
 
 ## Phase 6 scope and result
 

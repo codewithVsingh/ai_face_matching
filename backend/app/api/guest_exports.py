@@ -16,7 +16,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 
 from app import collections as collection_sets
-from app import exports, tombstones
+from app import exports, gallery_access, tombstones
 from app.api.export_common import ExportOut, export_out, zip_response
 from app.audit import audit
 from app.config import get_settings
@@ -59,8 +59,7 @@ def _own(db, ctx: GuestContext, export_id: uuid.UUID) -> ExportJob:
 @router.post("", response_model=ExportOut, status_code=status.HTTP_202_ACCEPTED)
 def request_export(body: ExportRequest, ctx: Guest, db: DbSession) -> ExportOut:
     settings = get_settings()
-    if not ctx.grant.can_download:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Downloads are not allowed for this link")
+    gallery_access.require_download(ctx)
     enforce(db, "export.create", f"guest:{ctx.session.id}")
     if (body.album_id is not None or body.collection_id is not None) and body.scope != "all":
         raise _bad("bad_request", "album_id and collection_id can only be used with scope 'all'.")

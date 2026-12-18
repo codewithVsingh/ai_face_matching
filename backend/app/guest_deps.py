@@ -16,7 +16,7 @@ from typing import Annotated
 from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy import ColumnElement, select
 
-from app import collections, register
+from app import collections, gallery_access, register
 from app.billing import keepsake
 from app.closed import workspace_closed
 from app.deps import DbSession
@@ -90,6 +90,7 @@ def current_guest(request: Request, db: DbSession) -> GuestContext:
         raise unauth
     ensure_not_paused(row[2], row[1])
     keepsake.ensure_open(db, row[2], preview=row[1].preview)
+    gallery_access.ensure_not_expired(row[2], preview=row[1].preview)
     return GuestContext(session=row[0], grant=row[1], event=row[2])
 
 

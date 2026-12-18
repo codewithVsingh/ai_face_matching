@@ -252,6 +252,7 @@ class ReturnIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     token: str = Field(min_length=10, max_length=200)
     password: str | None = Field(default=None, max_length=128)
+    pin: str | None = Field(default=None, max_length=16)  # Phase 25: the gallery PIN, if it has one
 
 
 @router.post("/return", response_model=GuestSessionOut)
@@ -276,7 +277,8 @@ def return_to_gallery(
         ).first()
     grant, event = (row[0], row[1]) if row else (None, None)
     return admit(
-        db, request, response, storage, grant, event, body.password, ip_key, via="alert_email"
+        db, request, response, storage, grant, event, body.password, ip_key, via="alert_email",
+        pin=body.pin,
     )
 
 

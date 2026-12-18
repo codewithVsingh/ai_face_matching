@@ -297,6 +297,14 @@ class Event(Base):
     review_new_uploads: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("false"))
     # Phase 22 (P13-2): the saved QR poster design (strict JSON, see app.poster_design)
     poster_design: Mapped[dict | None] = mapped_column(JSONB)
+    # Phase 25: gallery access controls. The two PINs are kept ENCRYPTED (app.secretbox) because the
+    # studio reads them back to tell clients; they are a deterrent, not strong security (4 to 8
+    # digits, attempt-limited). `gallery_expires_at` closes the gallery to guests at that moment
+    # (the studio keeps every photo); `view_only` switches guest downloads off for every link.
+    view_pin_enc: Mapped[str | None] = mapped_column(sa.Text)
+    download_pin_enc: Mapped[str | None] = mapped_column(sa.Text)
+    gallery_expires_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    view_only: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("false"))
     __table_args__ = (
         UniqueConstraint("id", "org_id", name="uq_event_id_org_id"),  # target for composite FKs
         CheckConstraint(_in("state", ("active", "archived")), name="state_valid"),
@@ -759,6 +767,8 @@ class GuestSession(Base):
     contact_channel: Mapped[str | None] = mapped_column(sa.Text)
     contact_value: Mapped[str | None] = mapped_column(sa.Text)
     otp_verified_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    # Phase 25: set when this guest typed the right download PIN (only matters if the event has one)
+    downloads_unlocked_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     created_at: Mapped[datetime] = created()
     __table_args__ = (
         ForeignKeyConstraint(

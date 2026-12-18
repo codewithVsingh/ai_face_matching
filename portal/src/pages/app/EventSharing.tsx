@@ -17,6 +17,7 @@ import {
   useClientPagination,
   useToast,
 } from '../../components/ui'
+import { AccessControlsCard } from '../../features/sharing/AccessControlsCard'
 import { CriticalGrantActionDialog, LinkReadyDialog, NewLinkDialog } from '../../features/sharing/ShareLinkDialogs'
 import { can } from '../../lib/events'
 import { formatDate, formatDateTime } from '../../lib/format'
@@ -370,6 +371,8 @@ export default function EventSharing() {
           />
         </div>
       )}
+
+      {canDownloadToggle && <AccessControlsCard event={event} />}
 
       {a && (
         <Card>

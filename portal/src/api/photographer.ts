@@ -44,6 +44,7 @@ import type {
   AiStatus,
   DashboardData,
   EventDetailsInput,
+  EventAccess,
   EventItem,
   EventTeam,
   ExportItem,
@@ -275,6 +276,13 @@ export const assets = {
 export const uploadSessions = {
   active: (eventId: string) => api<UploadSessionInfo[]>(`/api/events/${eventId}/uploads?active=true`),
   cancel: (id: string) => api(`/api/uploads/${id}/cancel`, { method: 'POST' }),
+}
+
+export const eventAccess = {
+  get: (eventId: string) => api<EventAccess>(`/api/events/${eventId}/access`),
+  /** a field that is present changes; null or blank removes a PIN or the date */
+  put: (eventId: string, b: Partial<EventAccess>) =>
+    api<EventAccess>(`/api/events/${eventId}/access`, { method: 'PUT', json: b }),
 }
 
 export const grants = {

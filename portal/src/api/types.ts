@@ -195,6 +195,13 @@ export type WorkspaceUsage = Membership & {
 }
 export type AccountUsage = { total_bytes: number; organizations: WorkspaceUsage[] }
 
+export type EventAccess = {
+  view_pin: string | null
+  download_pin: string | null
+  gallery_expires_at: string | null
+  view_only: boolean
+}
+
 export type EventItem = {
   id: string
   org_id: string
@@ -212,6 +219,13 @@ export type EventItem = {
   watermark_text: string | null
   /** Phase 22: photos uploaded by collaborators and organizers wait for approval first */
   review_new_uploads?: boolean
+  /** Phase 25: gallery access controls (the PINs only for members who may switch downloads) */
+  gallery_expires_at?: string | null
+  view_only?: boolean
+  has_view_pin?: boolean
+  has_download_pin?: boolean
+  view_pin?: string | null
+  download_pin?: string | null
   /** Phase 22: how many photos wait for approval (counted for members who may approve) */
   pending_review?: number
   created_at: string
@@ -535,6 +549,10 @@ export type GuestSession = {
   album_id: string | null
   can_download: boolean
   download_quality: DownloadQuality
+  /** Phase 25: downloads are on but wait for the download PIN / the studio switched downloads off */
+  download_pin_required?: boolean
+  view_only?: boolean
+  gallery_expires_at?: string | null
   expires_at: string
   /** Phase 16: this link is a client's proofing link (a selection to make, not just a gallery to browse) */
   proofing?: GuestProofingBrief | null

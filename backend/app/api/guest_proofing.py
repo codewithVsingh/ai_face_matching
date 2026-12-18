@@ -16,6 +16,7 @@ from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, ConfigDict, StringConstraints, model_validator
 from sqlalchemy import select
 
+from app import gallery_access
 from app import proofing as rules
 from app.deps import DbSession
 from app.guest_deps import Guest, GuestContext, load_visible_asset, visible_asset_filter
@@ -187,7 +188,7 @@ def my_proofing(ctx: Guest, db: DbSession) -> StateOut:
         reopen_note=c.reopen_note if c.round > 1 else None,
         submitted_at=c.submitted_at,
         approved_at=c.approved_at,
-        can_download=ctx.grant.can_download,
+        can_download=gallery_access.can_download(ctx.grant, ctx.event),
     )
 
 

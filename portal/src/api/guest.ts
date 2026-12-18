@@ -19,11 +19,15 @@ export const guest = {
     password?: string,
     src?: 'qr',
     otp?: { contact: string; otp_code: string; challenge_token: string },
+    pin?: string,
   ) =>
     api<GuestSession>('/api/guest/enter', {
       method: 'POST',
-      json: { token, password, ...(src ? { src } : {}), ...(otp ?? {}) },
+      json: { token, password, ...(src ? { src } : {}), ...(otp ?? {}), ...(pin ? { pin } : {}) },
     }),
+  /** Phase 25: type the download PIN once; this guest session may then download */
+  unlockDownloads: (pin: string) =>
+    api<GuestSession>('/api/guest/download-pin', { method: 'POST', json: { pin } }),
   session: () => api<GuestSession>('/api/guest/session'),
   exit: () => api('/api/guest/exit', { method: 'POST' }),
   albums: () => api<GuestAlbum[]>('/api/guest/albums'),
@@ -61,8 +65,8 @@ export const guestExtras = {
   subscribeAlerts: (email: string) => api<{ status: string }>('/api/guest/alerts', { method: 'POST', json: { email } }),
   confirmAlerts: (token: string) => api<{ event_name: string }>('/api/guest/alerts/confirm', { method: 'POST', json: { token } }),
   unsubscribeAlerts: (token: string) => api('/api/guest/alerts/unsubscribe', { method: 'POST', json: { token } }),
-  returnToGallery: (token: string, password?: string) =>
-    api<GuestSession>('/api/guest/return', { method: 'POST', json: { token, password } }),
+  returnToGallery: (token: string, password?: string, pin?: string) =>
+    api<GuestSession>('/api/guest/return', { method: 'POST', json: { token, password, ...(pin ? { pin } : {}) } }),
   pulse: () => api<GuestPulse>('/api/guest/pulse'),
 }
 

@@ -8,7 +8,7 @@ import { Alert, Button, Card, Logo, PageSpinner, TextField } from '../../compone
 import { APP_NAME } from '../../lib/brand'
 import { PausedNotice } from './PausedNotice'
 
-type View = 'entering' | 'password' | 'otp' | 'invalid' | 'throttled' | 'error' | 'paused'
+type View = 'entering' | 'password' | 'pin' | 'otp' | 'invalid' | 'throttled' | 'error' | 'paused' | 'expired'
 
 /**
  * `/g/:token` - what a QR code or shared link opens. `mode="return"` is `/g/r/:token`, the link in an
@@ -24,6 +24,8 @@ export default function GuestEnter({ mode = 'link' }: { mode?: 'link' | 'return'
   const [view, setView] = useState<View>('entering')
   const [password, setPassword] = useState('')
   const [wrong, setWrong] = useState(false)
+  const [pin, setPin] = useState('')
+  const [wrongPin, setWrongPin] = useState(false)
   const [contact, setContact] = useState('')
   const [byPhone, setByPhone] = useState(false)
   const [challenge, setChallenge] = useState<GuestOtpChallenge | null>(null)
@@ -43,8 +45,8 @@ export default function GuestEnter({ mode = 'link' }: { mode?: 'link' | 'return'
   const enter = useMutation({
     mutationFn: (vars?: { pw?: string; otp?: { contact: string; otp_code: string; challenge_token: string } }) =>
       mode === 'return'
-        ? guestExtras.returnToGallery(token, vars?.pw)
-        : guest.enter(token, vars?.pw, fromQr ? 'qr' : undefined, vars?.otp),
+        ? guestExtras.returnToGallery(token, vars?.pw, pin || undefined)
+        : guest.enter(token, vars?.pw, fromQr ? 'qr' : undefined, vars?.otp, pin || undefined),
     onSuccess: (session) => {
       qc.removeQueries({ queryKey: ['guest'] })
       qc.setQueryData(['guest', 'session'], session)
@@ -58,7 +60,12 @@ export default function GuestEnter({ mode = 'link' }: { mode?: 'link' | 'return'
       else if (e instanceof ApiError && e.status === 401 && e.code === 'wrong_password') {
         setView('password')
         setWrong(true)
-      } else if (e instanceof ApiError && e.status === 401 && e.code === 'otp_required') {
+      } else if (e instanceof ApiError && e.status === 401 && e.code === 'pin_required') setView('pin')
+      else if (e instanceof ApiError && e.status === 401 && e.code === 'wrong_view_pin') {
+        setView('pin')
+        setWrongPin(true)
+      } else if (e instanceof ApiError && e.status === 410 && e.code === 'gallery_expired') setView('expired')
+      else if (e instanceof ApiError && e.status === 401 && e.code === 'otp_required') {
         setByPhone((e.detail as { by_phone?: boolean } | null)?.by_phone === true)
         setView('otp')
       } else if (e instanceof ApiError && e.status === 401 && e.code === 'wrong_otp') {
@@ -112,6 +119,42 @@ export default function GuestEnter({ mode = 'link' }: { mode?: 'link' | 'return'
               Open gallery
             </Button>
           </form>
+        </Card>
+      )}
+      {view === 'pin' && (
+        <Card className="mt-6">
+          <h1 className="font-display text-2xl font-semibold">Enter the gallery PIN</h1>
+          <p className="mt-1 text-[15px] text-muted">The photographer gave this gallery a PIN. Ask them or check the message that came with the link.</p>
+          <form
+            className="mt-5 space-y-4"
+            onSubmit={(e) => {
+              e.preventDefault()
+              setWrongPin(false)
+              enter.mutate({ pw: password || undefined })
+            }}
+          >
+            <TextField
+              label="PIN"
+              type="text"
+              inputMode="numeric"
+              autoComplete="off"
+              maxLength={8}
+              value={pin}
+              onChange={(e) => setPin(e.target.value.replace(/\D+/g, '').slice(0, 8))}
+              autoFocus
+              required
+              error={wrongPin ? 'That PIN isn’t right.' : null}
+            />
+            <Button type="submit" size="lg" className="w-full" loading={enter.isPending} disabled={pin.length < 4}>
+              Open gallery
+            </Button>
+          </form>
+        </Card>
+      )}
+      {view === 'expired' && (
+        <Card className="mt-6">
+          <h1 className="font-display text-2xl font-semibold">This gallery has expired</h1>
+          <p className="mt-2 text-[15px] text-muted">The photographer set a closing date and it has passed. Ask them to open it again, or for a new link.</p>
         </Card>
       )}
       {view === 'otp' && (

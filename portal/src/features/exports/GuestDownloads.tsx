@@ -5,6 +5,7 @@ import { Alert, Button, useToast } from '../../components/ui'
 import { useGuestSession } from '../../lib/session'
 import { isBusy } from '../../lib/exports'
 import { ExportList } from './ExportList'
+import { useDownloadPin } from '../guest/DownloadPin'
 
 /**
  * "Download as ZIP" for a guest: asks the server to build it, then polls until it is ready.
@@ -15,6 +16,7 @@ export function GuestDownloads({ scope, albumId, collectionId, count, label, lis
   const session = useGuestSession().data
   const qc = useQueryClient()
   const toast = useToast()
+  const pin = useDownloadPin()
   const list = useQuery({
     queryKey: ['guest', 'exports'],
     queryFn: guestExports.list,
@@ -37,7 +39,7 @@ export function GuestDownloads({ scope, albumId, collectionId, count, label, lis
   return (
     <div className="mb-4">
       <div className="flex flex-wrap items-center gap-3">
-        <Button variant="secondary" size="sm" loading={create.isPending} disabled={count === 0} onClick={() => create.mutate()}>
+        <Button variant="secondary" size="sm" loading={create.isPending} disabled={count === 0} onClick={() => pin.guard(() => create.mutate())}>
           {label}
         </Button>
         {showList && (
@@ -46,6 +48,7 @@ export function GuestDownloads({ scope, albumId, collectionId, count, label, lis
           </p>
         )}
       </div>
+      {pin.dialog}
       {create.error && <Alert className="mt-3">{create.error.message}</Alert>}
       {remove.error && <Alert className="mt-3">{remove.error.message}</Alert>}
       {showList && (

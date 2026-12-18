@@ -93,7 +93,15 @@ export function GuestLayout() {
   const studioName = s.studio.name
 
   return (
-    <div className="guest-root" style={look?.style} {...look?.attrs}>
+    <div
+      className={s.view_only ? 'guest-root guest-view-only' : 'guest-root'}
+      style={look?.style}
+      {...look?.attrs}
+      // view only deters casual saving of a photo (right-click, long-press); it cannot stop a screenshot
+      onContextMenu={(e) => {
+        if (s.view_only && (e.target as HTMLElement).tagName === 'IMG') e.preventDefault()
+      }}
+    >
       <a href="#main" className="sr-only-focusable guest-on-ink fixed left-3 top-3 z-50 rounded px-3 py-2">
         Skip to content
       </a>

@@ -58,6 +58,7 @@ from app.api import (
 )
 from app.api import analytics as analytics_api
 from app.api import device as device_api
+from app.api import gallery_access as gallery_access_api
 from app.api import leads as leads_api
 from app.api import portfolio as portfolio_api
 from app.api import privacy as privacy_api
@@ -164,6 +165,7 @@ app.include_router(collections.router)
 app.include_router(guest_preview.router)
 app.include_router(guest.router)
 app.include_router(guest_extras.router)
+app.include_router(gallery_access_api.router)
 app.include_router(guest_proofing.router)
 app.include_router(invitations.router)
 app.include_router(invitation_guests.router)

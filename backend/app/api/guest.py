@@ -31,6 +31,7 @@ from app import collections as collection_sets
 from app import consent as consent_notice
 from app import (
     exports,
+    gallery_access,
     guest_otp,
     guest_view,
     jobs,
@@ -108,6 +109,8 @@ class EnterIn(BaseModel):
     # Phase 18: where this visit came from, for the host's aggregate numbers. Only "qr" (the link was
     # opened from a QR code made by QR Studio) is ever sent; anything else is refused, not stored.
     src: Literal["qr"] | None = None
+    # Phase 25: the gallery's PIN, when the studio set one (4 to 8 digits)
+    pin: str | None = Field(default=None, max_length=16)
 
 
 class OtpRequestIn(BaseModel):
@@ -165,6 +168,10 @@ class GuestSessionOut(BaseModel):
     album_id: uuid.UUID | None
     can_download: bool
     download_quality: str
+    # Phase 25: downloads are on but wait for the download PIN / the studio switched downloads off
+    download_pin_required: bool = False
+    view_only: bool = False
+    gallery_expires_at: datetime | None = None
     expires_at: datetime
     face_search: FaceSearchState
     studio: guest_view.StudioOut
@@ -226,7 +233,9 @@ def _asset_out(a: MediaAsset, ctx: GuestContext, favorites: set[uuid.UUID]) -> G
         captured_at=a.captured_at,
         thumb_url=f"/api/guest/assets/{a.id}/thumb",
         preview_url=f"/api/guest/assets/{a.id}/preview",
-        download_url=f"/api/guest/assets/{a.id}/download" if ctx.grant.can_download else None,
+        download_url=f"/api/guest/assets/{a.id}/download"
+        if gallery_access.can_download(ctx.grant, ctx.event)
+        else None,
         favorite=a.id in favorites,
     )
 
@@ -300,8 +309,12 @@ def _session_out(db, ctx: GuestContext) -> GuestSessionOut:
         platform_badge="no_badge" not in entitlements.effective(db, db.get(Organization, ctx.event.org_id)).features,
         proofing=ProofingBrief(id=mine[0], title=mine[1], state=mine[2]) if mine else None,
         album_id=ctx.grant.album_id,
-        can_download=ctx.grant.can_download,
+        can_download=gallery_access.can_download(ctx.grant, ctx.event),
         download_quality=ctx.grant.download_quality,
+        download_pin_required=gallery_access.can_download(ctx.grant, ctx.event)
+        and gallery_access.download_locked(ctx.event, ctx.session),
+        view_only=ctx.event.view_only,
+        gallery_expires_at=ctx.event.gallery_expires_at,
         expires_at=ctx.session.expires_at,
         face_search=FaceSearchState(
             available=ctx.event.face_search_enabled,
@@ -466,6 +479,7 @@ def enter(
         contact=body.contact,
         otp_code=body.otp_code,
         challenge_token=body.challenge_token,
+        pin=body.pin,
     )
 
 
@@ -484,6 +498,7 @@ def admit(
     contact: str | None = None,
     otp_code: str | None = None,
     challenge_token: str | None = None,
+    pin: str | None = None,
 ) -> GuestSessionOut:
     """The one way into a gallery: checks the link (unknown / revoked / expired / event archived all
     answer alike), the password for password links, ends this browser's previous guest session and
@@ -518,6 +533,7 @@ def admit(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "This link is not valid any more")
     ensure_not_paused(event, grant)
     keepsake.ensure_open(db, event, preview=grant.preview)
+    gallery_access.ensure_not_expired(event, preview=grant.preview)
 
     if grant.kind == "password":
         gkey = f"grant:{grant.id}"
@@ -546,6 +562,21 @@ def admit(
                 {"code": "wrong_password", "message": "Wrong password"},
             )
         grant_password_limiter.clear(db, gkey)
+
+    # Phase 25: the gallery PIN, a second step on top of the link (and its password, if any)
+    if event.view_pin_enc is not None and not grant.preview:
+        if not pin:
+            raise HTTPException(
+                status.HTTP_401_UNAUTHORIZED,
+                {"code": "pin_required", "message": "Enter the gallery PIN to open this gallery."},
+            )
+        try:
+            gallery_access.check_pin(db, event, "view", pin, ip_key)
+        except HTTPException as exc:
+            if exc.status_code == status.HTTP_401_UNAUTHORIZED:
+                guest_entry_limiter.record_failure(db, ip_key)
+                db.commit()
+            raise
 
     code_checked = False
     # A link from an alert e-mail already proves the address: it was sent there, after a double opt-in.
@@ -632,6 +663,23 @@ def admit(
     tombstones.run_and_commit(db, storage, leftovers)
     _set_cookie(response, token, int((expires - now).total_seconds()))
     return _session_out(db, GuestContext(session=session, grant=grant, event=event))
+
+
+class DownloadPinIn(BaseModel):
+    pin: str = Field(max_length=16)
+
+
+@router.post("/download-pin", response_model=GuestSessionOut)
+def unlock_downloads(
+    body: DownloadPinIn, request: Request, ctx: Guest, db: DbSession
+) -> GuestSessionOut:
+    """Phase 25: type the download PIN once; this browser's guest session then may download."""
+    if not gallery_access.can_download(ctx.grant, ctx.event) or ctx.event.download_pin_enc is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "No download PIN is needed here.")
+    gallery_access.check_pin(db, ctx.event, "download", body.pin, f"ip:{_client_ip(request)}")
+    ctx.session.downloads_unlocked_at = datetime.now(UTC)
+    db.commit()
+    return _session_out(db, ctx)
 
 
 @router.get("/session", response_model=GuestSessionOut)
@@ -775,8 +823,8 @@ def get_file(
     re-encoding). The event's watermark, if set, is stamped over everything shown or downloaded at
     web size - never over an original, and never on the photographer's own views."""
     asset = load_visible_asset(db, ctx, asset_id)
-    if kind == "download" and not ctx.grant.can_download:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Downloads are not allowed for this link")
+    if kind == "download":
+        gallery_access.require_download(ctx)
     enforce(db, "guest.download" if kind == "download" else "guest.file", str(ctx.session.id))
     original = kind == "download" and ctx.grant.download_quality == "original"
     stored = "original" if original else ("preview" if kind == "download" else kind)

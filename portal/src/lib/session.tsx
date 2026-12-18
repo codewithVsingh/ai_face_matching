@@ -64,6 +64,17 @@ export function RequireGuest({ children }: { children: ReactNode }) {
   const s = useGuestSession()
   if (s.isPending) return <PageSpinner label="Opening the gallery" />
   if (isPaused(s.error)) return <PausedNotice note={(s.error as ApiError).message} onRetry={() => void s.refetch()} />
+  if (s.error instanceof ApiError && s.error.status === 410) return <GalleryClosedNotice />
   if (!s.data) return <Navigate to="/guest/ended" replace />
   return children
+}
+
+/** Phase 25: the studio's closing date has passed (or the keepsake window ended). The studio keeps every photo. */
+function GalleryClosedNotice() {
+  return (
+    <div className="mx-auto max-w-md px-4 py-20 text-center">
+      <h1 className="font-display text-3xl font-semibold">This gallery has closed</h1>
+      <p className="mt-3 text-muted">The photographer set a closing date and it has passed. Ask them to open it again.</p>
+    </div>
+  )
 }
