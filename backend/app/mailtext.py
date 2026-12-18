@@ -234,3 +234,56 @@ def rsvp_reminder(title: str, when: str, where: str, invitation_url: str, unsubs
         + SIGNATURE
     )
     return subject, body
+
+
+# ---- 22.3 messaging ------------------------------------------------------------------------------
+def one_time_code(who: str, code: str, minutes: int) -> tuple[str, str]:
+    return (
+        f"{code} is your code",
+        (
+            f"Your code for {who} is {code}.\n\nIt works once and for {minutes} minutes. If you did not "
+            "ask for it, you can ignore this message."
+        ),
+    )
+
+
+def one_time_code_short(who: str, code: str, minutes: int) -> str:
+    return f"{code} is your code for {who[:40]}. It works once, for {minutes} minutes."
+
+
+def proofing_invite(name: str, studio: str, title: str, link: str) -> tuple[str, str]:
+    return (
+        f"Choose your photos: {title}",
+        (
+            f"Hello {name},\n\n{studio} has a selection of photos ready for you to choose from: {title}.\n\n"
+            f"Your private link:\n{link}\n\nAnyone with this link can see these photos, so keep it to yourself."
+        ),
+    )
+
+
+def proofing_reminder(name: str, studio: str, title: str, link: str, deadline: str | None) -> tuple[str, str]:
+    by = f" Please finish by {deadline}." if deadline else ""
+    return (
+        f"Reminder: choose your photos for {title}",
+        f"Hello {name},\n\n{studio} is waiting for your photo selection: {title}.{by}\n\n{link}",
+    )
+
+
+def proofing_short(studio: str, title: str, link: str, *, reminder: bool) -> str:
+    lead = "Reminder: choose" if reminder else "Choose"
+    return f"{studio[:40]}: {lead} your photos ({title[:40]}) {link}"
+
+
+def client_document(name: str, studio: str, label: str, link: str) -> tuple[str, str]:
+    return (
+        f"{label} from {studio}",
+        f"Hello {name},\n\n{studio} has sent you this {label.lower()}:\n{link}\n\nThe link is private to you.",
+    )
+
+
+def client_document_short(studio: str, label: str, link: str) -> str:
+    return f"{studio[:40]} sent you a {label.lower()}: {link}"
+
+
+def stop_line(link: str) -> str:
+    return f"\n\nTo stop messages like this: {link}"

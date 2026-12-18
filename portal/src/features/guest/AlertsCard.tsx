@@ -2,7 +2,9 @@ import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
 import { guestExtras } from '../../api/guest'
 import { ApiError } from '../../api/http'
+import { messagingApi } from '../../api/messaging'
 import { Alert, Button, TextField } from '../../components/ui'
+import { pushSupported, subscribeBrowser } from '../../lib/push'
 import { useGuestSession } from '../../lib/session'
 
 /**
@@ -15,8 +17,9 @@ export function AlertsCard() {
   const s = useGuestSession().data
   const [email, setEmail] = useState('')
   const sub = useMutation({ mutationFn: () => guestExtras.subscribeAlerts(email.trim()) })
-  if (!s?.alerts_available) return null
+  if (!s?.alerts_available) return s?.push_key && pushSupported() ? <PushAlerts serverKey={s.push_key} /> : null
   return (
+    <>
     <section className="rounded-2xl border border-line bg-surface p-5" aria-labelledby="alerts-title">
       <h2 id="alerts-title" className="guest-serif text-xl font-medium">
         Get an e-mail when more photos are added
@@ -51,6 +54,35 @@ export function AlertsCard() {
             Send me a confirmation
           </Button>
         </form>
+      )}
+    </section>
+    {s.push_key && pushSupported() && <PushAlerts serverKey={s.push_key} />}
+    </>
+  )
+}
+
+/** 22.3: the same alert as a notification on this device, with no address at all. */
+function PushAlerts({ serverKey }: { serverKey: string }) {
+  const on = useMutation({
+    mutationFn: async () => messagingApi.guestPush(await subscribeBrowser(serverKey)),
+  })
+  return (
+    <section className="rounded-2xl border border-line bg-surface p-5" aria-labelledby="push-title">
+      <h2 id="push-title" className="guest-serif text-xl font-medium">
+        Or be told on this device
+      </h2>
+      {on.isSuccess ? (
+        <Alert tone="good" className="mt-3">
+          This device will be told when more photos are added. You can switch notifications off in your browser at any time.
+        </Alert>
+      ) : (
+        <div className="mt-3 space-y-3">
+          <p className="text-sm text-muted">No address needed. It ends when the link is switched off or the event closes.</p>
+          {on.error && <Alert>{on.error.message}</Alert>}
+          <Button variant="secondary" loading={on.isPending} onClick={() => on.mutate()}>
+            Notify me on this device
+          </Button>
+        </div>
       )}
     </section>
   )

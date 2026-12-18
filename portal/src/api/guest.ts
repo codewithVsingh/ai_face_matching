@@ -2,10 +2,10 @@ import { api } from './http'
 import type { ConsentNotice, ExportItem, GuestCorporate, LeadInput, GuestAlbum, GuestAssetPage, GuestCollection, GuestExportScope, GuestProofMark, GuestProofMarkInput, GuestProofMarkResult, GuestProofState, GuestPulse, GuestSession, GuestTree, SearchResult } from './types'
 
 export type GuestOtpChallenge = {
-  channel: 'email'
   contact: string
   challenge_token: string
   expires_in_seconds: number
+  channel?: 'email' | 'sms' | 'whatsapp' | 'screen'
   test_otp: string | null
 }
 

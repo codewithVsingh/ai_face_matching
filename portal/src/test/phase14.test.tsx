@@ -70,7 +70,7 @@ describe('notification settings and e-mail delivery', () => {
     expect(JSON.parse(String(mock.calls.find((c) => c.key === 'PATCH /api/account/preferences')?.body))).toEqual({ email: { team: false } })
     expect(screen.getByRole('checkbox', { name: 'Guest requests: by e-mail' })).toBeChecked()
     expect(screen.getByRole('checkbox', { name: 'Uploads: by e-mail' })).not.toBeChecked() // the noisy one is off until chosen
-    expect(screen.getByText(/no whatsapp, text-message or push delivery/i)).toBeInTheDocument()
+    expect(screen.getByText(/browser and mobile\s+delivery is set up below/i)).toBeInTheDocument()
   })
 
   it('says plainly that e-mail copies do nothing while the installation has no mail server', async () => {

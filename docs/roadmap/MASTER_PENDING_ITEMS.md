@@ -118,13 +118,13 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | ID | Item | Sev | Phase |
 |---|---|---|---|
 | P14-2 | **Closed in Phase 22**: e-mail confirmation and password reset (signed, expiring, single-use links; same answer for every address; reset signs out everywhere). Billing mail goes only to confirmed addresses. Delivery still needs an SMTP provider (D10) | closed | - |
-| P14-3 | No bounce or complaint handling: a refused recipient marks the message failed (code only) and nothing more; no suppression list for repeated hard bounces | Med | 23 |
+| P14-3 | **Closed in 22.3 for Brevo** (delivery and bounce webhooks, suppression list). Plain SMTP still only records a refused recipient. Webhooks are tested with sample payloads, never with Brevo itself | Low | keys step |
 | P14-5 | The return link in an alert e-mail is as sensitive as the gallery link itself (anyone who gets the e-mail can open the gallery); a password-protected link still asks for the password. The guest page says so | Low | - |
 | P14-6 | Rotating `AFM_SECRET_KEY` invalidates every confirm, unsubscribe and return link already mailed (tokens are derived, not stored) | Low | 23 |
 | P14-7 | WhatsApp Business API, SMS and push are not built (WhatsApp stays click-to-chat). "Tell me when photos of ME appear" needs retained face templates and was rejected | Low | - |
 | P14-8 | Mail templates are plain text with a minimal HTML copy; not checked in real Gmail / Outlook / Apple Mail or on a phone. No open or click tracking, by design | Low | 23 |
 | P14-10 | The guest "new photos" banner polls every 60 s while the tab is visible (no SSE/WebSocket). Alert digests: one per 6 hours at most, 10 per subscription, 500 subscriptions per event, after a 10-minute quiet period; a photo added and another hidden in the same period cancel out | Low | - |
-| P14-11 | The outbox page shows counts and the last test only; there is no per-message list of failures for the owner | Low | 23 |
+| P14-11 | **Closed in 22.3**: list of messages that did not arrive, addresses shortened, under Settings > Notifications | - | done |
 | P14-12 | Alert addresses are stored readable (needed to send) and are deleted by the rules above; no encryption at rest on top of the database | Low | 23 |
 
 ## B7. New in Phase 15 (known limits)
@@ -145,12 +145,12 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 
 | ID | Item | Sev | Phase |
 |---|---|---|---|
-| P16-1 | **Nothing is e-mailed to clients.** The studio sends each client's private link themselves (copy, WhatsApp, mail app); the client e-mail field is only a note. No invitation, reminder or "deadline is near" e-mail exists. Needs D10 (SMTP) and a decision on what a client may be mailed. (Phase 17 invitations do send e-mail, but only to guests who opted in and confirmed; proofing clients are still not mailed) | Med | after D10 |
+| P16-1 | **Built in 22.3**: invitation and reminder by e-mail, SMS or WhatsApp from the client row, and an optional automatic reminder two days before the deadline. Nothing has reached a real inbox or phone yet | Med | keys step |
 | P16-2 | **Lightroom list not verified in Lightroom (D13).** The one-line list and its how-to follow Adobe Community descriptions. Very long lists (over 300 names) are flagged because Lightroom can stall; Lightroom matches partially, so the extension setting and the studio's own file names matter | Med | owner (D13) |
 | P16-3 | Selections are **separate per client**. There is no shared single selection for a couple or a family (the studio's review shows all clients together and "chosen by everyone") | Low | - |
 | P16-4 | No "Preview as this client" (the studio sees a client's marks on the Review page, and the gallery itself in Guest preview). A photographer's guest preview cannot change a selection (403) | Low | - |
 | P16-5 | No album page-spread / layout design, no print sales or payments, no automatic Lightroom collection or catalogue write-back | Low | - |
-| P16-6 | A passed deadline only locks the client (read-only, with a plain message); the studio gets no notice when a deadline passes and must extend it or reopen the client | Low | - |
+| P16-6 | **Closed in 22.3**: the workspace's managers are told when a deadline passes with clients unfinished | - | done |
 | P16-7 | The proofing grid is a fixed grid (not the gallery's masonry / editorial layout), and the filters other than All load every photo in the browser (fine for hundreds of photos, not tuned for thousands) | Low | - |
 | P16-8 | Each submitted round is stored as a frozen list (used for the "file name changed since submission" and "no longer available" flags), but there is no page that lists earlier rounds | Low | - |
 | P16-9 | Checked in a desktop Chromium at 1280 px and a touch-emulated 390 px phone, not on a real phone and not with a screen reader (D6) | Med | owner (D6) |
@@ -196,7 +196,7 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 
 | ID | Item | Sev | Phase |
 |---|---|---|---|
-| X-1 | **E-mail codes are not sent (your decision: later).** The guest code and the revoke / replace code work in test mode only, on screen. Before sending: queue through the outbox (needs D10), limit requests per address and per link, make a code single-use, and word the notice for D3. No SMS provider and no phone option (your decision) | High for commercial | owner, later |
+| X-1 | **Built in 22.3**: guest codes by e-mail or SMS/WhatsApp (single use, 5 tries, rate limited); the revoke / replace code by e-mail. They still show on screen in dev/test while no channel is set up. The notice wording waits for D3 | Med | keys step |
 | X-2 | Workspace creation is limited by the account type **the person picked at sign-up**; there is no billing behind the "upgrade your subscription" wording | Med | with subscriptions |
 | X-3 | Share link secrets are derived from the server key, so authorised staff can show a link again; whoever holds that key and the link ids could rebuild them | Med | 23 |
 | X-4 | Activity rows written before the review fix still hold staff names, e-mail addresses and reasons (the audit log is not rewritten; development data only) | Low | - |
@@ -399,3 +399,15 @@ Added in 22.1:
 - Persistent database migrated to **0005** (backup verified first) and then **0006**; `afm` now at head.
 - Phase 07 checkpoint concerns: quota-reservation lock covered by a deterministic test (mutation caught); register-outage window closed by a local spool; revoked sessions refused before reconciliation; `localhost`/`127.0.0.1` dev origins accepted.
 - D9 (apply 0004) was closed earlier. P6-B28 (commit the Phase 6 source) was closed in earlier commits.
+
+## B18. New in 22.3 (known limits)
+
+| Id | Item | Sev | Phase |
+|---|---|---|---|
+| P223-1 | No message has ever been sent through Brevo: the e-mail and SMS calls follow its documentation; the WhatsApp template parameters and WhatsApp delivery events are **unverified** | High | keys step |
+| P223-2 | SMS to Indian numbers needs DLT registration and approved templates; WhatsApp needs an approved sender and templates | High | owner |
+| P223-3 | Invitation guests are not messaged by SMS or WhatsApp (there is no guest list yet) | Med | 22.7 (P17-2) |
+| P223-4 | Push was tested against the published encryption example and a stand-in push service, not a real browser push service | Med | 23 / owner |
+| P223-5 | Quiet hours use one time zone for the whole platform | Low | - |
+| P223-6 | Staff push covers one browser per sign-up; there is no list of a person's browsers to remove one remotely | Low | 22.7 |
+| P223-7 | Replies such as STOP by SMS or WhatsApp are not read; opting out is by the link (the WhatsApp template must include it) | Med | keys step |

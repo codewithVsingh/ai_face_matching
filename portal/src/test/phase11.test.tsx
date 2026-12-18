@@ -354,7 +354,7 @@ describe('guest e-mail code (test mode) & EventLens branding', () => {
     expect((await screen.findAllByText(/EventLens/i)).length).toBeGreaterThanOrEqual(1)
   })
 
-  it('asks for an e-mail address only, shows the test code, and enters the gallery', async () => {
+  it('takes an e-mail address, shows the test code, and enters the gallery', async () => {
     let enteredWithOtp: unknown = null
     mockFetch({
       'POST /api/guest/enter': ({ body }: { body: unknown }) => {

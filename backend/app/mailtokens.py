@@ -25,6 +25,7 @@ from app.config import get_settings
 # version) and `doc` (a client's quotation, contract or invoice page; `extra` is the document's link
 # version, so "Replace link" kills the old one).
 PURPOSES = (
+    "stop",  # 22.3: "stop sending me these", in a studio's message to its client
     "confirm",
     "unsub",
     "return",

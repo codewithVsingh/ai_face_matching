@@ -1,9 +1,8 @@
-"""Stateless HMAC-signed 6-digit one-time codes, by e-mail address only.
+"""HMAC-signed 6-digit one-time codes, to an e-mail address or a mobile number.
 
-Sending is NOT built yet. Until it is, a code exists only in test mode, where it is handed back to the
-caller and shown on screen, so it proves nothing about who they are. Outside test mode no code is
-issued and the option cannot be switched on (see `available`).
-"""
+The code is sent by e-mail, SMS or WhatsApp when that channel is set up (22.3). On a developer machine
+with nothing set up it is handed back and shown on screen instead, which proves nothing about who the
+person is; outside development, no channel means no codes. A code works once and allows five tries."""
 
 from __future__ import annotations
 
@@ -17,18 +16,81 @@ import time
 import uuid
 from typing import Literal
 
+from sqlalchemy.orm import Session
+
+from app import mailer, mailtext, outbox, ratelimit
 from app.config import get_settings
+from app.messaging import addresses, providers
 
 OTP_TTL_SECONDS = 600
+MAX_TRIES = 5
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
-def available() -> bool:
-    """Can a code reach the person asking? Only on a developer machine, until e-mail sending is built."""
+def phone_channel() -> str | None:
+    """How a code reaches a mobile number here, if at all."""
+    if providers.configured("sms"):
+        return "sms"
+    return "whatsapp" if providers.configured("whatsapp", "otp") else None
+
+
+def shows_on_screen() -> bool:
     return get_settings().env == "dev"
 
 
-UNAVAILABLE = "E-mail codes cannot be sent yet, so this option is not available on this server."
+def available() -> bool:
+    """Can a code reach the person asking?"""
+    return mailer.configured() or phone_channel() is not None or shows_on_screen()
+
+
+UNAVAILABLE = "Codes cannot be sent from this server yet, so this option is not available."
+
+
+def normalize_contact(raw: str) -> tuple[str, str]:
+    """`("email", address)` or `("phone", "+91…")`."""
+    if "@" in (raw or ""):
+        return "email", normalize_email(raw)
+    phone = addresses.normalize_phone(raw)
+    if phone is None:
+        raise ValueError("Enter your e-mail address or mobile number.")
+    return "phone", phone
+
+
+def deliver(
+    db: Session, contact: str, code: str, *, who: str, org_id=None, event_id=None, metered: bool = True
+) -> str | None:
+    """Queue the code. Returns the channel used, or None when it must be shown on screen instead.
+    Raises ValueError with a plain message when it can be neither sent nor shown. The caller commits."""
+    kind, value = normalize_contact(contact)
+    minutes = OTP_TTL_SECONDS // 60
+    if kind == "email":
+        if not mailer.configured():
+            if shows_on_screen():
+                return None
+            raise ValueError("Codes cannot be sent by e-mail from this server.")
+        subject, body = mailtext.one_time_code(who, code, minutes)
+        result = outbox.enqueue(
+            db, kind="account.code" if org_id is None else "guest.code", to_email=value,
+            subject=subject, body=body, org_id=org_id, event_id=event_id,
+        )
+        channel = "email"
+    else:
+        channel = phone_channel()
+        if channel is None:
+            if shows_on_screen():
+                return None
+            raise ValueError("Codes cannot be sent to a mobile number from this server.")
+        result = outbox.enqueue(
+            db, kind="account.code" if org_id is None else "guest.code", channel=channel, to_phone=value,
+            body=mailtext.one_time_code_short(who, code, minutes), purpose="otp", params={"code": code},
+            org_id=org_id, event_id=event_id, metered=metered, urgent=True,
+        )
+    if result != "queued":
+        raise ValueError(
+            "A code cannot be sent right now. Ask your photographer."
+            if result == "over_allowance" else "A code cannot be sent to that address."
+        )
+    return channel
 
 
 def normalize_email(raw: str) -> str:
@@ -101,8 +163,8 @@ def _verify_payload(
 
 
 def issue_challenge(grant_id: uuid.UUID, raw_email: str) -> tuple[str, str, str]:
-    """Return `(email, code, signed_challenge_token)`."""
-    email = normalize_email(raw_email)
+    """Return `(contact, code, signed_challenge_token)`."""
+    email = normalize_contact(raw_email)[1]
     code = f"{secrets.randbelow(900000) + 100000}"
     token = _sign_payload(f"guest:{grant_id}:{email}", {"g": str(grant_id), "c": email}, code)
     return email, code, token
@@ -110,11 +172,31 @@ def issue_challenge(grant_id: uuid.UUID, raw_email: str) -> tuple[str, str, str]
 
 def verify_challenge(grant_id: uuid.UUID, raw_email: str, code: str, challenge_token: str) -> bool:
     try:
-        email = normalize_email(raw_email)
+        email = normalize_contact(raw_email)[1]
     except ValueError:
         return False
     return _verify_payload(
         f"guest:{grant_id}:{email}", {"g": str(grant_id), "c": email}, code, challenge_token
+    )
+
+
+def use(db: Session, challenge_token: str, check) -> bool:
+    """Run `check()` for one challenge, allowing at most MAX_TRIES tries and one success."""
+    if ratelimit.hit(db, "otp.try", challenge_token, OTP_TTL_SECONDS * 2) > MAX_TRIES:
+        return False
+    if not check():
+        return False
+    return ratelimit.hit(db, "otp.used", challenge_token, OTP_TTL_SECONDS * 2) <= 1
+
+
+def issue_phone_challenge(user_id: uuid.UUID, phone: str) -> tuple[str, str]:
+    code = f"{secrets.randbelow(900000) + 100000}"
+    return code, _sign_payload(f"phone:{user_id}:{phone}", {"u": str(user_id), "p": phone}, code)
+
+
+def verify_phone_challenge(user_id: uuid.UUID, phone: str, code: str, challenge_token: str) -> bool:
+    return _verify_payload(
+        f"phone:{user_id}:{phone}", {"u": str(user_id), "p": phone}, code, challenge_token
     )
 
 

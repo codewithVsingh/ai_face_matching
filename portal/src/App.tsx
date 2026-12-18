@@ -6,7 +6,7 @@ import { GuestLayout } from './components/layout/GuestLayout'
 import { ToastProvider } from './components/ui'
 import { queryClient, RequireAuth, RequireGuest } from './lib/session'
 import { Login, Register } from './pages/Auth'
-import { EmailChangeLink, ForgotPassword, PrivacyConfirm, ResetPassword, VerifyEmail } from './pages/AccountLinks'
+import { EmailChangeLink, ForgotPassword, PrivacyConfirm, ResetPassword, StopMessages, VerifyEmail } from './pages/AccountLinks'
 import { AdminSecurity } from './pages/admin/AdminSecurity'
 import AdminInvoiceDetail from './pages/admin/AdminInvoiceDetail'
 import AdminLayout from './pages/admin/AdminLayout'
@@ -255,6 +255,7 @@ export function AppRoutes() {
       <Route path="g/alerts/unsubscribe" element={<GuestAlertUnsubscribe />} />
       <Route path="guest/ended" element={<GuestEnded />} />
       <Route path="privacy-request" element={<PrivacyConfirm />} />
+      <Route path="stop-messages" element={<StopMessages />} />
       <Route
         path="guest"
         element={

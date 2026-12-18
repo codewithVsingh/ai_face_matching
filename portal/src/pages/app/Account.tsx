@@ -17,6 +17,7 @@ import {
   useToast,
 } from '../../components/ui'
 import { EmailStatus } from '../../features/account/EmailConfirmation'
+import { MessagingCard, WorkspaceMessages } from '../../features/account/MessagingCards'
 import { DeleteAccountCard, EmailChangeCard, TotpCard } from '../../features/account/SecurityCards'
 import { WorkspaceSafety } from '../../features/account/WorkspaceSafety'
 import { initials } from '../../lib/account'
@@ -376,8 +377,8 @@ export function NotificationSettings() {
     <div className="settings-grid">
       <Card>
         <SectionHeading icon="settings" title="Notifications">
-          Choose which kinds of notification appear in the bell, and which of them you also want as an e-mail. There is no WhatsApp,
-          text-message or push delivery.
+          Choose which kinds of notification appear in the bell, and which of them you also want as an e-mail. Browser and mobile
+          delivery is set up below.
         </SectionHeading>
         {prefs.data && !prefs.data.email_configured && (
           <Alert tone="warn" className="mb-3">
@@ -424,7 +425,9 @@ export function NotificationSettings() {
           })}
         </ul>
       </Card>
+      <MessagingCard />
       {active && can('workspace.manage') && <EmailDelivery orgId={active.org_id} />}
+      {active && can('workspace.manage') && <WorkspaceMessages orgId={active.org_id} />}
       <Card>
         <SectionHeading icon="clock" title="Time zone">
           Used when dates and times are shown to you.

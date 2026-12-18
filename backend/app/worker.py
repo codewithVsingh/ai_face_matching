@@ -32,6 +32,7 @@ from app import (
     outbox,
     privacy,
     profiling,
+    proofing_messages,
     removals,
     rescan,
     retention,
@@ -632,6 +633,10 @@ def main(argv: list[str] | None = None) -> int:
             _guarded(
                 "studio retention choices",
                 lambda: _with_db(lambda db, _s: retention.studio_sweep(db), storage),
+            )
+            _guarded(
+                "proofing reminders",
+                lambda: _with_db(lambda db, _s: proofing_messages.sweep(db), storage),
             )
             _guarded(
                 "privacy request tidy-up",

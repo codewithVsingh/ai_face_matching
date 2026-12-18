@@ -44,6 +44,7 @@ from app.api import (
     invitations,
     invite_public,
     lead_public,
+    messaging,
     notifications,
     people,
     proofing,
@@ -167,6 +168,9 @@ app.include_router(email_status.router)
 app.include_router(event_review.router)
 app.include_router(billing.router)
 app.include_router(billing.webhook_router)
+app.include_router(messaging.account_router)
+app.include_router(messaging.public_router)
+app.include_router(messaging.router)
 app.include_router(account_mail.router)
 app.include_router(admin.router)
 

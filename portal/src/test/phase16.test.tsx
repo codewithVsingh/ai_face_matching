@@ -505,7 +505,7 @@ describe('one proofing and its clients', () => {
     await waitFor(() => expect(sent).toEqual([{ note: 'Please add two group photos' }]))
   })
 
-  it('adds a client, shows their private link once and sends nothing', async () => {
+  it('adds a client, shows their private link once and sends nothing by itself', async () => {
     const user = userEvent.setup()
     const sent: unknown[] = []
     const net = mockFetch({
@@ -517,9 +517,9 @@ describe('one proofing and its clients', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Add a client' })
     await user.type(within(dialog).getByLabelText('Name'), 'Asha Mehta')
     await user.type(within(dialog).getByLabelText(/E-mail/), 'asha@example.com')
-    expect(within(dialog).getByText(/Nothing is ever sent to it/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/Used only if you send the link from here/)).toBeInTheDocument()
     await user.click(within(dialog).getByRole('button', { name: 'Create private link' }))
-    await waitFor(() => expect(sent).toEqual([{ name: 'Asha Mehta', email: 'asha@example.com', kind: 'invite' }]))
+    await waitFor(() => expect(sent).toEqual([{ name: 'Asha Mehta', email: 'asha@example.com', phone: null, kind: 'invite' }]))
     const ready = await screen.findByRole('dialog', { name: /Asha Mehta’s private link/ })
     expect(within(ready).getByLabelText('Client link')).toHaveValue(`${window.location.origin}/g/SECRET123`)
     expect(within(ready).getByText('only once')).toBeInTheDocument()

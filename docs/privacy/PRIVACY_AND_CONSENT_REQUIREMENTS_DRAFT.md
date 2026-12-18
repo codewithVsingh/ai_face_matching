@@ -92,3 +92,11 @@ consent-gated search and selfie non-retention.
 * **Accounts and workspaces.** Deletion is carried out 14 days after the request. A person's row is anonymised; a workspace keeps only invoices, billing details, payment events, deletion records and the activity log (ids).
 * **Retention (R1, D16).** Each workspace may choose periods for archiving events, deleting RSVP replies, clearing lost enquiries and erasing archived contacts. Nothing is chosen by default and photos are never deleted by it. Which defaults should apply is still a legal decision.
 * **Restores.** Unsubscriptions, account deletions and workspace deletions are written to the deletion register and re-applied to a restored backup.
+
+## Messaging (added 22.3; wording still needs D3 legal review)
+
+* **Mobile numbers.** A guest's number, typed for a code, is kept only with that one-time code and the queued message (deleted after two weeks). A staff number is kept after they confirm it, and removed by them or with the account. A studio's client number is kept on the proofing until the studio removes the client.
+* **Browser notifications.** A sign-up stores the address the browser gives (at its own push service) and two keys, and nothing about the person. Notification text is encrypted to that browser and contains no photo and no face data.
+* **Consent per channel.** SMS and WhatsApp plan notices need a confirmed number and a separate tick each. A client can stop a studio's messages from a link: in every e-mail, in the SMS when there is no e-mail for them, and as a value the WhatsApp template can show. A reply such as STOP is not read.
+* **Suppression list.** Addresses that bounce, block or unsubscribe are kept so they are not written to again.
+* **Third party.** With Brevo configured, addresses, numbers and message texts pass through Brevo. Name it in the privacy notice before real use.

@@ -37,6 +37,7 @@ from app.models import (
     Proofing,
     User,
 )
+from app.ratelimit import enforce
 from app.security import hash_password, token_hash
 from app.storage import get_storage
 from app.storage.base import StorageAdapter
@@ -514,7 +515,7 @@ class StaffActionOtpIn(BaseModel):
 
 
 class StaffActionOtpOut(BaseModel):
-    channel: Literal["email"] = "email"
+    channel: Literal["email", "screen"] = "email"
     contact: str
     challenge_token: str
     expires_in: int = OTP_TTL_SECONDS
@@ -522,7 +523,7 @@ class StaffActionOtpOut(BaseModel):
 
 
 def _verify_critical_action(
-    user, grant: AccessGrant, expected_word: Literal["REVOKE", "REPLACE"], body: CriticalGrantActionIn | None
+    db, user, grant: AccessGrant, expected_word: Literal["REVOKE", "REPLACE"], body: CriticalGrantActionIn | None
 ) -> str:
     if body is not None:
         typed = " ".join((body.confirm_text or "").split()).strip().upper()
@@ -530,8 +531,11 @@ def _verify_critical_action(
             return "typed_text"
         if body.otp_code and body.challenge_token:
             action: Literal["revoke", "replace"] = "revoke" if expected_word == "REVOKE" else "replace"
-            if verify_staff_challenge(
-                user.id, grant.id, action, user.email, body.otp_code, body.challenge_token
+            if guest_otp.use(
+                db, body.challenge_token,
+                lambda: verify_staff_challenge(
+                    user.id, grant.id, action, user.email, body.otp_code, body.challenge_token
+                ),
             ):
                 return "otp"
             raise HTTPException(
@@ -551,14 +555,23 @@ def _verify_critical_action(
 def request_grant_action_otp(
     grant_id: uuid.UUID, body: StaffActionOtpIn, user: CurrentUser, db: DbSession
 ) -> StaffActionOtpOut:
-    """A one-time code instead of typing the word. Test mode only: nothing is e-mailed yet."""
+    """A one-time code instead of typing the word: e-mailed when mail is set up, else shown in test mode."""
     need = "links.replace" if body.action == "replace" else "links.revoke"
     grant = _load_grant(db, user, grant_id, need=need)
     if grant.preview:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Link not found")
     _need_codes()
+    enforce(db, "message.code", f"staff:{user.id}")
     code, challenge = issue_staff_challenge(user.id, grant.id, body.action, user.email)
-    return StaffActionOtpOut(contact=user.email, challenge_token=challenge, test_otp=code)
+    try:
+        sent = guest_otp.deliver(db, user.email, code, who="EventLens")
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from None
+    db.commit()
+    return StaffActionOtpOut(
+        contact=user.email, challenge_token=challenge, channel="email" if sent else "screen",
+        test_otp=None if sent else code,
+    )
 
 
 @router.post("/grants/{grant_id}/revoke", status_code=status.HTTP_204_NO_CONTENT)
@@ -573,7 +586,7 @@ def revoke_grant_verified(
     grant = _load_grant(db, user, grant_id, need="links.revoke")
     if grant.preview:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Link not found")
-    verified_by = _verify_critical_action(user, grant, "REVOKE", body)
+    verified_by = _verify_critical_action(db, user, grant, "REVOKE", body)
     leftovers = _revoke(
         db,
         grant,
@@ -609,7 +622,7 @@ def replace_grant(
     if event.state != "active":
         raise HTTPException(status.HTTP_409_CONFLICT, "Event is archived")
     _not_suspended(db, event.org_id)
-    verified_by = _verify_critical_action(user, old, "REPLACE", body)
+    verified_by = _verify_critical_action(db, user, old, "REPLACE", body)
     now = datetime.now(UTC)
     expires = old.expires_at
     given = body.expires_at if body else None

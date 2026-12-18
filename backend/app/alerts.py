@@ -131,6 +131,47 @@ def subscribe(
     )
 
 
+def subscribe_push(
+    db: Session, grant: AccessGrant, event: Event, endpoint: str, p256dh: str, auth: str,
+    *, now: datetime | None = None,
+) -> str:
+    """Alerts to this browser. Allowing notifications in the browser is the consent, so there is no
+    confirmation mail. Returns `active` or `event_full`. The caller commits."""
+    now = now or datetime.now(UTC)
+    sub = db.scalar(
+        select(GuestSubscription).where(
+            GuestSubscription.event_id == event.id, GuestSubscription.push_endpoint == endpoint
+        )
+    )
+    if sub is None:
+        total = db.scalar(
+            select(func.count()).select_from(GuestSubscription).where(GuestSubscription.event_id == event.id)
+        )
+        if (total or 0) >= get_settings().guest_alert_max_per_event:
+            return "event_full"
+        sub = GuestSubscription(
+            org_id=event.org_id, event_id=event.id, grant_id=grant.id, push_endpoint=endpoint,
+            state="active", created_at=now, confirmed_at=now,
+        )
+        db.add(sub)
+    sub.grant_id, sub.push_p256dh, sub.push_auth = grant.id, p256dh, auth
+    count = visible_count(db, event.id, grant.album_id, grant.collection_id)
+    sub.notified_count = sub.seen_count = count
+    sub.seen_at = now
+    db.flush()
+    return "active"
+
+
+def unsubscribe_push(db: Session, event_id: uuid.UUID, endpoint: str) -> bool:
+    return bool(
+        db.execute(
+            delete(GuestSubscription).where(
+                GuestSubscription.event_id == event_id, GuestSubscription.push_endpoint == endpoint
+            )
+        ).rowcount
+    )
+
+
 def confirm(db: Session, sub_id: uuid.UUID, *, now: datetime | None = None):
     """Switch the alerts on. None = the link is no good (unknown, expired, link or event gone)."""
     now = now or datetime.now(UTC)
@@ -212,6 +253,17 @@ def sweep(db: Session, *, now: datetime | None = None) -> dict[str, int]:
         if sub.seen_at is not None and now - sub.seen_at < QUIET:
             continue
         if sub.last_notified_at is not None and now - sub.last_notified_at < MIN_INTERVAL:
+            continue
+        if sub.push_endpoint:  # 22.3: this subscriber asked in the browser instead of by e-mail
+            result = outbox.enqueue_push(
+                db, kind="guest.alert", title=f"New photos: {event.name}"[:100],
+                body=f"{count - sub.notified_count} more since you last looked.", url=return_url(sub.id),
+                guest_subscription_id=sub.id, org_id=event.org_id, event_id=event.id, now=now,
+            )
+            if result == "queued":
+                sub.notified_count, sub.last_notified_at = count, now
+                sub.alerts_sent += 1
+                sent += 1
             continue
         subject, body = mailtext.guest_alert(
             event.name,

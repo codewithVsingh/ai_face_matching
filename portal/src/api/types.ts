@@ -528,6 +528,8 @@ export type GuestSession = {
   proofing?: GuestProofingBrief | null
   /** e-mail alerts need an SMTP server on the platform; a photographer's preview cannot sign anybody up */
   alerts_available: boolean
+  /** 22.3: the key this browser needs to be told about new photos; absent or null = not offered */
+  push_key?: string | null
   removal_available: boolean
   face_search: {
     available: boolean
@@ -745,6 +747,8 @@ export type ProofClient = {
   proofing_id: string
   name: string
   email: string | null
+  phone?: string | null
+  reminded_at?: string | null
   state: ProofClientState
   display_state: ProofDisplayState
   round: number
@@ -766,6 +770,7 @@ export type ProofClient = {
 /** The secret appears here once and nowhere else. */
 export type ProofClientCreated = ProofClient & { token: string; path: string; url: string }
 export type Proofing = {
+  auto_remind?: boolean
   id: string
   event_id: string
   title: string
@@ -797,6 +802,7 @@ export type ProofingInput = {
   can_download?: boolean
   download_quality?: DownloadQuality
   link_expires_at?: string | null
+  auto_remind?: boolean
 }
 export type ProofingPatch = Partial<Omit<ProofingInput, 'album_id' | 'collection_id'>>
 export type ProofReviewFilter = 'selected' | 'maybe' | 'rejected' | 'favorite' | 'noted' | 'all' | 'selected_all' | 'unavailable'

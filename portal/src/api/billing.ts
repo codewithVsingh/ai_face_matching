@@ -465,7 +465,7 @@ export type AdminStorageUserRow = AdminUserStorage & {
   is_active: boolean
   share_pct: number
 }
-export type AdminPlan = PlanOut & { active: boolean; sort?: number }
+export type AdminPlan = PlanOut & { active: boolean; sort?: number; message_allowance?: number | null }
 export type PlatformSettings = {
   supplier_name: string | null
   supplier_gstin: string | null
@@ -533,7 +533,7 @@ export const adminApi = {
     return api<{ items: AdminInvoiceRow[]; total: number; summary?: AdminInvoiceSummary }>(`${A}/invoices?${qs(p)}`)
   },
   plans: () => api<AdminPlan[]>(`${A}/plans`),
-  editPlan: (key: string, b: { name: string; frame_limit: number | null; event_limit: number | null; seat_limit: number | null; prices: Record<string, number>; active: boolean; reason: string }) =>
+  editPlan: (key: string, b: { name: string; frame_limit: number | null; event_limit: number | null; seat_limit: number | null; message_allowance: number | null; prices: Record<string, number>; active: boolean; reason: string }) =>
     api<{ key: string }>(`${A}/plans/${key}`, { method: 'PUT', json: b }),
   settings: () => api<PlatformSettings>(`${A}/settings`),
   saveSettings: (b: Partial<PlatformSettings> & { reason: string }) => api<PlatformSettings>(`${A}/settings`, { method: 'PUT', json: b }),

@@ -22,6 +22,7 @@ from app.api.guest import GuestSessionOut, Storage, _photos_pending, admit
 from app.audit import audit
 from app.deps import DbSession
 from app.guest_deps import Guest, ensure_gate_open, load_visible_asset
+from app.messaging import push
 from app.models import (
     MAX_REMOVAL_REASON_CHARS,
     AccessGrant,
@@ -158,6 +159,42 @@ def subscribe(body: AlertIn, ctx: Guest, request: Request, db: DbSession) -> Ale
         )
     db.commit()
     return AlertOut()
+
+
+class PushIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    endpoint: str = Field(min_length=20, max_length=1000)
+    p256dh: str = Field(min_length=20, max_length=200)
+    auth: str = Field(min_length=10, max_length=100)
+
+
+class PushOut(BaseModel):
+    endpoint: str = Field(min_length=20, max_length=1000)
+
+
+@router.post("/alerts/push", status_code=status.HTTP_204_NO_CONTENT)
+def subscribe_push(body: PushIn, ctx: Guest, request: Request, db: DbSession) -> None:
+    """"Tell me on this device" (22.3)."""
+    _no_preview(ctx)
+    enforce(db, "guest.alert", f"session:{ctx.session.id}")
+    enforce(db, "guest.alert_ip", f"ip:{client_ip(request)}")
+    if push.private_key() is None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, {"code": "push_not_configured", "message": "Alerts are not available here."}
+        )
+    if not push.allowed_endpoint(body.endpoint) or not push.valid_keys(body.p256dh, body.auth):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "This browser's alert service is not supported.")
+    if alerts.subscribe_push(db, ctx.grant, ctx.event, body.endpoint, body.p256dh, body.auth) == "active":
+        audit(db, "guest.alert_signup", org_id=ctx.event.org_id, event_id=ctx.event.id,
+              object_type="grant", object_id=ctx.grant.id)
+    db.commit()
+
+
+@router.post("/alerts/push/stop", status_code=status.HTTP_204_NO_CONTENT)
+def stop_push(body: PushOut, ctx: Guest, db: DbSession) -> None:
+    enforce(db, "guest.alert", f"session:{ctx.session.id}")
+    alerts.unsubscribe_push(db, ctx.event.id, body.endpoint)
+    db.commit()
 
 
 class TokenIn(BaseModel):

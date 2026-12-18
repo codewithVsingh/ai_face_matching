@@ -46,11 +46,14 @@ class MailError(Exception):
 def problem() -> str | None:
     """Why mail cannot be sent right now (None = it can). Safe to show to an owner/admin."""
     s = get_settings()
-    if not s.smtp_host.strip():
+    if s.mail_provider == "brevo":
+        if not s.brevo_api_key:
+            return "The Brevo API key is missing (AFM_BREVO_API_KEY)."
+    elif not s.smtp_host.strip():
         return "No SMTP server is set (AFM_SMTP_HOST)."
     if valid_address(s.mail_from_address) is None:
         return "The sender address is missing or invalid (AFM_MAIL_FROM_ADDRESS)."
-    if s.smtp_security == "none" and not _is_local(s.smtp_host):
+    if s.mail_provider == "smtp" and s.smtp_security == "none" and not _is_local(s.smtp_host):
         return "Unencrypted SMTP is only accepted for a server on this machine or network."
     return None
 
@@ -136,9 +139,15 @@ def build_message(
     return msg
 
 
-def send(msg: EmailMessage) -> None:
-    """What the worker calls (tests replace this one and never reach a real server)."""
+def send(msg: EmailMessage) -> str | None:
+    """What the worker calls (tests replace this one and never reach a real server). Returns the id the
+    provider will quote in its delivery reports."""
+    if get_settings().mail_provider == "brevo":
+        from app.messaging import providers  # providers import this module's error type
+
+        return providers.send_email_api(msg)
     deliver_smtp(msg)
+    return str(msg["Message-ID"] or "") or None
 
 
 def deliver_smtp(msg: EmailMessage) -> None:

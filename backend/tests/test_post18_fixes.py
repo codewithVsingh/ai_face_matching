@@ -12,10 +12,14 @@ from tests.conftest import new_event
 from tests.guest_support import create_grant, enter
 
 
-def test_a_phone_number_is_no_longer_accepted(client, owner, make_client):
+def test_a_phone_number_is_refused_where_no_code_can_reach_it(client, owner, make_client, mailbox, monkeypatch):
+    """22.3: numbers are accepted again (SMS / WhatsApp), but only with a channel that can carry the code."""
     grant = create_grant(client, new_event(client)["id"], require_otp=True)
-    r = make_client().post("/api/guest/otp/request", json={"token": grant["token"], "contact": "+91 9876543210"})
-    assert r.status_code == 422
+    monkeypatch.setattr(guest_otp, "shows_on_screen", lambda: False)
+    guest = make_client()
+    assert enter(guest, grant).json()["detail"]["by_phone"] is False
+    r = guest.post("/api/guest/otp/request", json={"token": grant["token"], "contact": "+91 9876543210"})
+    assert r.status_code == 422 and "test_otp" not in r.text
 
 
 def test_without_test_mode_codes_cannot_be_switched_on_or_requested(client, owner, make_client, monkeypatch):

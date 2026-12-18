@@ -41,6 +41,7 @@ function ProofingForm({ event, editing, onClose, onSaved }: Omit<Props, 'open'>)
   const [max, setMax] = useState(editing?.max_select ? String(editing.max_select) : '')
   const [deadline, setDeadline] = useState(toLocalInput(editing?.deadline_at))
   const [expires, setExpires] = useState(toLocalInput(editing?.link_expires_at))
+  const [autoRemind, setAutoRemind] = useState(editing?.auto_remind ?? false)
   const [canDownload, setCanDownload] = useState(editing?.can_download ?? false)
   const [quality, setQuality] = useState<DownloadQuality>(editing?.download_quality ?? 'web')
   const lo = asCount(min)
@@ -55,6 +56,7 @@ function ProofingForm({ event, editing, onClose, onSaved }: Omit<Props, 'open'>)
         max_select: hi,
         deadline_at: fromLocalInput(deadline),
         can_download: canDownload,
+        auto_remind: autoRemind,
         download_quality: canDownload ? quality : ('web' as const),
       }
       if (editing) {
@@ -124,6 +126,12 @@ function ProofingForm({ event, editing, onClose, onSaved }: Omit<Props, 'open'>)
         value={deadline}
         onChange={(e) => setDeadline(e.target.value)}
         hint="After this time clients can look but not change anything. You can extend it, or set a past time to close selection now."
+      />
+      <CheckField
+        label="Send one reminder before the deadline"
+        hint="Two days before, to clients who have an e-mail or mobile number here and have not submitted."
+        checked={autoRemind}
+        onChange={(e) => setAutoRemind(e.target.checked)}
       />
       <TextField
         label="Links expire (optional)"

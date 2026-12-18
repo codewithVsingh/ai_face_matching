@@ -1,4 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { messagingApi } from '../../api/messaging'
+import type { SendChannel } from '../../api/messaging'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { crmApi } from '../../api/crm'
@@ -189,6 +191,14 @@ function ClientLink({ doc }: { doc: CrmDoc }) {
     },
   })
   const sent = useMutation({ mutationFn: () => crmApi.markSent(org, doc.id), onSuccess: () => void qc.invalidateQueries({ queryKey: ['crm', org] }) })
+  const deliver = useMutation({
+    mutationFn: (channel: SendChannel) => messagingApi.sendDoc(org, doc.id, channel),
+    onSuccess: (r) => {
+      toast.show(r.message, r.result === 'queued' ? 'success' : 'error')
+      void qc.invalidateQueries({ queryKey: ['crm', org] })
+    },
+    onError: (e) => toast.show(e.message, 'error'),
+  })
   const url = link.data ? absoluteLink(link.data.path) : ''
   const copy = async (text: string, done: string) => {
     try {
@@ -202,7 +212,7 @@ function ClientLink({ doc }: { doc: CrmDoc }) {
   return (
     <Card>
       <h2 className="font-display text-lg font-semibold">Send to the client</h2>
-      <p className="mt-1 text-sm text-muted">Nothing is e-mailed from here. Copy the private link and send it yourself. Anyone with the link can open this document, so share it only with the client.</p>
+      <p className="mt-1 text-sm text-muted">Send the private link to the client from here, or copy it and send it yourself. Anyone with the link can open this document, so share it only with the client.</p>
       {link.error && <Alert className="mt-3">{link.error.message}</Alert>}
       {link.data && (
         <>
@@ -220,6 +230,13 @@ function ClientLink({ doc }: { doc: CrmDoc }) {
             <Button size="sm" variant="secondary" onClick={() => setReplacing(true)}>
               Replace link
             </Button>
+          </div>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {(['email', 'sms', 'whatsapp'] as const).map((channel) => (
+              <Button key={channel} size="sm" variant="ghost" disabled={deliver.isPending} onClick={() => deliver.mutate(channel)}>
+                Send by {channel === 'email' ? 'e-mail' : channel === 'sms' ? 'SMS' : 'WhatsApp'}
+              </Button>
+            ))}
           </div>
         </>
       )}

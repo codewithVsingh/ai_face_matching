@@ -42,15 +42,16 @@ class SeedPlan:
     seats: int | None
     prices: dict[str, int]
     sort: int
+    messages: int | None = None  # SMS + WhatsApp a month (22.3); None = no limit
 
 
 SEED_PLANS: tuple[SeedPlan, ...] = (
-    SeedPlan("pinhole", "Pinhole", "free", 2_000, 2, 1, {}, 10),
-    SeedPlan("lens", "Lens", "paid", 20_000, None, 1, rupees(299, 807, 1434, 2508), 20),
-    SeedPlan("prime", "Prime", "paid", 50_000, None, 1, rupees(549, 1482, 2634, 4608), 30),
-    SeedPlan("zoom", "Zoom", "paid", 150_000, None, 2, rupees(1199, 3237, 5754, 10068), 40),
-    SeedPlan("wide", "Wide", "paid", 300_000, None, 3, rupees(1999, 5397, 9594, 16788), 50),
-    SeedPlan("panorama", "Panorama", "paid", 600_000, None, 5, rupees(3499, 9447, 16794, 29388), 60),
+    SeedPlan("pinhole", "Pinhole", "free", 2_000, 2, 1, {}, 10, 0),
+    SeedPlan("lens", "Lens", "paid", 20_000, None, 1, rupees(299, 807, 1434, 2508), 20, 100),
+    SeedPlan("prime", "Prime", "paid", 50_000, None, 1, rupees(549, 1482, 2634, 4608), 30, 300),
+    SeedPlan("zoom", "Zoom", "paid", 150_000, None, 2, rupees(1199, 3237, 5754, 10068), 40, 500),
+    SeedPlan("wide", "Wide", "paid", 300_000, None, 3, rupees(1999, 5397, 9594, 16788), 50, 1000),
+    SeedPlan("panorama", "Panorama", "paid", 600_000, None, 5, rupees(3499, 9447, 16794, 29388), 60, 2000),
     SeedPlan("darkroom", "Darkroom", "custom", None, None, None, {}, 90),
     SeedPlan("founders", "Founders", "legacy", None, None, None, {}, 99),
 )
@@ -96,6 +97,7 @@ def ensure_seeded(db: Session) -> None:
                     frame_limit=p.frames,
                     live_event_limit=p.events,
                     seat_limit=p.seats,
+                    message_allowance=p.messages,
                     prices=p.prices,
                     sort=p.sort,
                 )

@@ -1,6 +1,8 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useNavigate, useOutletContext, useParams } from 'react-router'
+import { messagingApi } from '../../api/messaging'
+import type { SendChannel } from '../../api/messaging'
 import { grants, proofings } from '../../api/photographer'
 import type { EventItem, ProofClient, ProofClientCreated } from '../../api/types'
 import { Alert, Badge, Button, Card, ConfirmDialog, Dialog, EmptyState, ErrorState, PageSpinner, TextAreaField, TextField, useToast } from '../../components/ui'
@@ -28,6 +30,7 @@ export default function ProofingDetail() {
   const [adding, setAdding] = useState(false)
   const [shown, setShown] = useState<Shown | null>(null)
   const [reopening, setReopening] = useState<ProofClient | null>(null)
+  const [contactFor, setContactFor] = useState<ProofClient | null>(null)
   const [removing, setRemoving] = useState<ProofClient | null>(null)
   const [replacing, setReplacing] = useState<ProofClient | null>(null)
   const [deleting, setDeleting] = useState(false)
@@ -144,7 +147,7 @@ export default function ProofingDetail() {
                         {c.link !== 'active' && <Badge tone="bad">{c.link === 'ended' ? 'Link ended' : c.link === 'expired' ? 'Link expired' : 'No link'}</Badge>}
                         {c.lock_reason === 'deadline_passed' && <Badge tone="warn">Deadline passed</Badge>}
                       </div>
-                      {c.email && <p className="mt-0.5 text-sm text-muted">{c.email}</p>}
+                      {(c.email || c.phone) && <p className="mt-0.5 text-sm text-muted">{[c.email, c.phone].filter(Boolean).join(' · ')}</p>}
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <Link
@@ -162,6 +165,14 @@ export default function ProofingDetail() {
                       {manage && c.state !== 'open' && (
                         <Button size="sm" variant="secondary" onClick={() => setReopening(c)} aria-label={`Reopen ${c.name}’s selection`}>
                           Reopen
+                        </Button>
+                      )}
+                      {manage && c.state === 'open' && c.link === 'active' && (c.email || c.phone) && (
+                        <SendToClient proofingId={proofingId} client={c} />
+                      )}
+                      {manage && (
+                        <Button size="sm" variant="ghost" onClick={() => setContactFor(c)} aria-label={`Edit ${c.name}’s contact details`}>
+                          Contact
                         </Button>
                       )}
                       {manage && links && c.grant_id && (
@@ -198,6 +209,9 @@ export default function ProofingDetail() {
       {approve.error && <Alert>{approve.error.message}</Alert>}
 
       <ProofingDialog event={event} open={editing} editing={p} onClose={() => setEditing(false)} onSaved={() => setEditing(false)} />
+      <Dialog open={!!contactFor} onClose={() => setContactFor(null)} title={`${contactFor?.name ?? ''}: contact details`} size="md">
+        {contactFor && <ContactForm proofingId={proofingId} client={contactFor} onClose={() => setContactFor(null)} />}
+      </Dialog>
       <AddClientDialog
         open={adding}
         proofingId={p.id}
@@ -249,6 +263,70 @@ export default function ProofingDetail() {
   )
 }
 
+/** 22.3: send the client their own link, or a reminder once they have it. */
+function SendToClient({ proofingId, client }: { proofingId: string; client: ProofClient }) {
+  const toast = useToast()
+  const qc = useQueryClient()
+  const send = useMutation({
+    mutationFn: (channel: SendChannel) => messagingApi.sendProofing(proofingId, client.id, channel, client.display_state === 'not_opened' ? 'invite' : 'reminder'),
+    onSuccess: (r) => {
+      toast.show(r.message, r.result === 'queued' ? 'success' : 'error')
+      void qc.invalidateQueries({ queryKey: ['proofing'] })
+    },
+    onError: (e) => toast.show(e.message, 'error'),
+  })
+  const word = client.display_state === 'not_opened' ? 'invite' : 'reminder'
+  const channels: [SendChannel, string][] = [
+    ...(client.email ? ([['email', 'E-mail']] as [SendChannel, string][]) : []),
+    ...(client.phone ? ([['sms', 'SMS'], ['whatsapp', 'WhatsApp']] as [SendChannel, string][]) : []),
+  ]
+  return (
+    <>
+      {channels.map(([channel, label]) => (
+        <Button key={channel} size="sm" variant="ghost" disabled={send.isPending} onClick={() => send.mutate(channel)} aria-label={`Send ${client.name} the ${word} by ${label}`}>
+          {label} {word}
+        </Button>
+      ))}
+    </>
+  )
+}
+
+function ContactForm({ proofingId, client, onClose }: { proofingId: string; client: ProofClient; onClose: () => void }) {
+  const qc = useQueryClient()
+  const toast = useToast()
+  const [email, setEmail] = useState(client.email ?? '')
+  const [phone, setPhone] = useState(client.phone ?? '')
+  const save = useMutation({
+    mutationFn: () => proofings.setClientContact(proofingId, client.id, { email: email.trim() || null, phone: phone.trim() || null }),
+    onSuccess: () => {
+      toast.show('Contact details saved.', 'success')
+      void qc.invalidateQueries({ queryKey: ['proofing'] })
+      onClose()
+    },
+  })
+  return (
+    <form
+      className="space-y-4"
+      onSubmit={(e) => {
+        e.preventDefault()
+        save.mutate()
+      }}
+    >
+      <TextField label="E-mail" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+      <TextField label="Mobile number" type="tel" maxLength={24} value={phone} onChange={(e) => setPhone(e.target.value)} />
+      {save.error && <Alert>{save.error.message}</Alert>}
+      <div className="flex justify-end gap-2">
+        <Button variant="ghost" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button type="submit" loading={save.isPending}>
+          Save
+        </Button>
+      </div>
+    </form>
+  )
+}
+
 function AddClientDialog({ open, proofingId, onClose, onCreated }: { open: boolean; proofingId: string; onClose: () => void; onCreated: (c: ProofClientCreated, password: boolean) => void }) {
   return (
     <Dialog open={open} onClose={onClose} title="Add a client" size="md">
@@ -260,10 +338,11 @@ function AddClientDialog({ open, proofingId, onClose, onCreated }: { open: boole
 function AddClientForm({ proofingId, onClose, onCreated }: { proofingId: string; onClose: () => void; onCreated: (c: ProofClientCreated, password: boolean) => void }) {
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
+  const [phone, setPhone] = useState('')
   const [kind, setKind] = useState<'invite' | 'password'>('invite')
   const [password, setPassword] = useState('')
   const create = useMutation({
-    mutationFn: () => proofings.addClient(proofingId, { name: name.trim(), email: email.trim() || null, kind, password: kind === 'password' ? password : undefined }),
+    mutationFn: () => proofings.addClient(proofingId, { name: name.trim(), email: email.trim() || null, phone: phone.trim() || null, kind, password: kind === 'password' ? password : undefined }),
     onSuccess: (c) => onCreated(c, kind === 'password'),
   })
   const pwBad = kind === 'password' && password.length < 8
@@ -276,7 +355,8 @@ function AddClientForm({ proofingId, onClose, onCreated }: { proofingId: string;
       className="space-y-4"
     >
       <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder="Asha Mehta" required autoFocus />
-      <TextField label="E-mail (optional)" type="email" value={email} onChange={(e) => setEmail(e.target.value)} hint="Only for your own records. Nothing is ever sent to it from here." />
+      <TextField label="E-mail (optional)" type="email" value={email} onChange={(e) => setEmail(e.target.value)} hint="Used only if you send the link from here, or turn on reminders." />
+      <TextField label="Mobile number (optional)" type="tel" maxLength={24} value={phone} onChange={(e) => setPhone(e.target.value)} />
       <fieldset className="space-y-2">
         <legend className="mb-1.5 text-sm font-medium">Who can open their link</legend>
         <label className="flex items-start gap-3 rounded-lg border border-line p-3 has-[:checked]:border-brand-600 has-[:checked]:bg-brand-50">

@@ -268,3 +268,11 @@ Privacy: no card data, no face data and no photo content in any billing table; t
 * `user_session.reauth_at`; `guest_match.face_id` (which face matched, for "remove my face").
 * `privacy_request` (`org_id`, `event_id`, `kind`, `email`, `message`, `faces`, `state`, `confirmed_at`, `resolved_at`, `resolved_by`, `resolution`).
 * New deletion-register kinds: `account_deleted`, `workspace_deleted`, `guest_unsubscribed`; `reconcile` applies them to a restored backup.
+
+## Phase 22.3 - messaging (migration `0026`, additive)
+
+* `outbound_message`: `channel` (default `email`), `to_phone`, `purpose`, `params`, `push_subscription_id`, `guest_subscription_id`, `provider_message_id`, `delivery`, `delivery_at`; `to_email` is now nullable and a row must have some destination.
+* New `message_suppression` (channel, address), `message_usage` (workspace, month, channel, count), `push_subscription` (a signed-in person's browsers).
+* `guest_subscription`: `email` now nullable, plus `push_endpoint`, `push_p256dh`, `push_auth`.
+* `app_user.phone`, `phone_verified_at`; `plan.message_allowance` (seeded: pinhole 0, lens 100, prime 300, zoom 500, wide 1000, panorama 2000; others no limit); `proof_client.phone`, `reminded_at`; `proofing.auto_remind`, `deadline_notice_at`.
+* Downgrade deletes queued non-e-mail messages and browser-only guest alert sign-ups.

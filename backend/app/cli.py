@@ -313,6 +313,28 @@ def _read_new_password(from_stdin: bool) -> str:
     return first if getpass.getpass("Type it again: ") == first else ""
 
 
+def _cmd_messaging(args: argparse.Namespace) -> int:
+    """22.3: make a web-push key, or take an address off the do-not-send list."""
+    from app.messaging import push, suppression
+
+    if args.action == "vapid":
+        print("Put this line in .env.local and keep it secret; changing it ends every push subscription:")
+        print(f"AFM_VAPID_PRIVATE_KEY={push.new_private_key()}")
+        return 0
+    if not args.channel or not args.address:
+        print("unsuppress needs --channel and --address", file=sys.stderr)
+        return 2
+    from app.db import SessionLocal
+    from app.messaging import addresses
+
+    address = args.address if args.channel == "email" else addresses.normalize_phone(args.address)
+    with SessionLocal() as db:
+        removed = suppression.remove(db, args.channel, address or "")
+        db.commit()
+    print(f"removed {removed}")
+    return 0
+
+
 def _cmd_admin(args: argparse.Namespace) -> int:
     """Phase 22: who is a platform administrator. This is the ONLY way to grant or revoke the flag; it
     is never reachable through the API or the portal. An administrator sees counts and business facts
@@ -509,6 +531,12 @@ def main(argv: list[str] | None = None) -> int:
     ad_.add_argument("--name")
     ad_.add_argument("--password-stdin", action="store_true", help="read the password from standard input")
     ad_.set_defaults(fn=_cmd_admin)
+
+    ms = sub.add_parser("messaging", help="push key and the do-not-send list")
+    ms.add_argument("action", choices=["vapid", "unsuppress"])
+    ms.add_argument("--channel", choices=["email", "sms", "whatsapp"])
+    ms.add_argument("--address")
+    ms.set_defaults(fn=_cmd_messaging)
 
     q = sub.add_parser("queue", help="processing queue statistics")
     q.add_argument("action", choices=["stats"])

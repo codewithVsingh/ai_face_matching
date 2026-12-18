@@ -144,6 +144,9 @@ class User(Base):
     pending_email: Mapped[str | None] = mapped_column(sa.Text)
     previous_email: Mapped[str | None] = mapped_column(sa.Text)
     previous_email_until: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    # 22.3: a mobile number the person proved by a code; only then may SMS or WhatsApp go to it
+    phone: Mapped[str | None] = mapped_column(sa.Text)
+    phone_verified_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     # 22.2: account deletion, undoable until `deletion_due_at`; afterwards the row is anonymised
     # (`deleted_at`) so records that must be kept still point somewhere.
     deletion_requested_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
@@ -1101,6 +1104,7 @@ class RegisterApplied(Base):
 
 # ---- Phase 14: outgoing e-mail, guest removal requests, event-local alerts -------------------------
 MESSAGE_STATES = ("queued", "sending", "sent", "failed")
+MESSAGE_CHANNELS = ("email", "sms", "whatsapp", "push")
 REMOVAL_STATES = ("open", "hidden", "trashed", "dismissed")
 SUBSCRIPTION_STATES = ("pending", "active")
 PRIVACY_KINDS = ("remove_face", "delete_data", "copy", "other")
@@ -1124,7 +1128,21 @@ class OutboundMessage(Base):
         sa.ForeignKey("event.id", ondelete="CASCADE")
     )
     kind: Mapped[str] = mapped_column(sa.Text)  # e.g. "team.invitation", "guest.alert"
-    to_email: Mapped[str] = mapped_column(sa.Text)
+    # 22.3: e-mail uses to_email; SMS and WhatsApp use to_phone; push uses one of the two links below
+    channel: Mapped[str] = mapped_column(sa.Text, server_default="email")
+    to_email: Mapped[str | None] = mapped_column(sa.Text)
+    to_phone: Mapped[str | None] = mapped_column(sa.Text)
+    purpose: Mapped[str | None] = mapped_column(sa.Text)  # which approved WhatsApp template
+    params: Mapped[dict | None] = mapped_column(JSONB)  # that template's values; wiped with the body
+    push_subscription_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("push_subscription.id", ondelete="CASCADE")
+    )
+    guest_subscription_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("guest_subscription.id", ondelete="CASCADE")
+    )
+    provider_message_id: Mapped[str | None] = mapped_column(sa.Text)
+    delivery: Mapped[str | None] = mapped_column(sa.Text)  # what the provider reported back
+    delivery_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     subject: Mapped[str] = mapped_column(sa.Text)
     # plain text; the HTML part is derived from it when the message is sent
     body: Mapped[str | None] = mapped_column(sa.Text)
@@ -1140,6 +1158,14 @@ class OutboundMessage(Base):
     finished_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     __table_args__ = (
         CheckConstraint(_in("state", MESSAGE_STATES), name="state_valid"),
+        CheckConstraint(_in("channel", MESSAGE_CHANNELS), name="channel_valid"),
+        CheckConstraint(
+            "(channel = 'email' AND to_email IS NOT NULL) OR "
+            "(channel IN ('sms', 'whatsapp') AND to_phone IS NOT NULL) OR "
+            "(channel = 'push' AND (push_subscription_id IS NOT NULL OR guest_subscription_id IS NOT NULL))",
+            name="has_destination",
+        ),
+        Index("ix_outbound_message_provider_message_id", "provider_message_id"),
         Index("ix_outbound_message_state_next_attempt_at", "state", "next_attempt_at"),
         Index("ix_outbound_message_org_id_kind_created_at", "org_id", "kind", "created_at"),
         Index(
@@ -1148,6 +1174,52 @@ class OutboundMessage(Base):
             unique=True,
             postgresql_where=text("dedupe_key IS NOT NULL AND state IN ('queued', 'sending')"),
         ),
+    )
+
+
+class MessageSuppression(Base):
+    """22.3: an address or number that must not be written to again (it bounced, complained or said
+    stop). Only a keyed hash and a masked hint are kept."""
+
+    __tablename__ = "message_suppression"
+    id: Mapped[uuid.UUID] = pk()
+    channel: Mapped[str] = mapped_column(sa.Text)
+    address_hash: Mapped[str] = mapped_column(sa.Text)
+    hint: Mapped[str] = mapped_column(sa.Text)
+    reason: Mapped[str] = mapped_column(sa.Text)
+    created_at: Mapped[datetime] = created()
+    __table_args__ = (
+        CheckConstraint(_in("channel", MESSAGE_CHANNELS), name="channel_valid"),
+        UniqueConstraint("channel", "address_hash", name="uq_message_suppression_channel_address_hash"),
+    )
+
+
+class MessageUsage(Base):
+    """22.3: charged messages (SMS, WhatsApp) a workspace queued in one calendar month."""
+
+    __tablename__ = "message_usage"
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("organization.id", ondelete="CASCADE"), primary_key=True
+    )
+    month: Mapped[date] = mapped_column(sa.Date, primary_key=True)
+    channel: Mapped[str] = mapped_column(sa.Text, primary_key=True)
+    count: Mapped[int] = mapped_column(sa.Integer, server_default=text("0"))
+
+
+class PushSubscription(Base):
+    """22.3: one browser of a signed-in person that asked for push notifications."""
+
+    __tablename__ = "push_subscription"
+    id: Mapped[uuid.UUID] = pk()
+    user_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("app_user.id", ondelete="CASCADE"))
+    endpoint: Mapped[str] = mapped_column(sa.Text)
+    p256dh: Mapped[str] = mapped_column(sa.Text)
+    auth: Mapped[str] = mapped_column(sa.Text)
+    label: Mapped[str | None] = mapped_column(sa.Text)
+    created_at: Mapped[datetime] = created()
+    __table_args__ = (
+        UniqueConstraint("endpoint", name="uq_push_subscription_endpoint"),
+        Index("ix_push_subscription_user_id", "user_id"),
     )
 
 
@@ -1210,7 +1282,11 @@ class GuestSubscription(Base):
     grant_id: Mapped[uuid.UUID] = mapped_column(
         sa.ForeignKey("access_grant.id", ondelete="CASCADE")
     )
-    email: Mapped[str] = mapped_column(sa.Text)
+    # 22.3: an alert goes to an e-mail address (confirmed by mail) or to one browser (push)
+    email: Mapped[str | None] = mapped_column(sa.Text)
+    push_endpoint: Mapped[str | None] = mapped_column(sa.Text)
+    push_p256dh: Mapped[str | None] = mapped_column(sa.Text)
+    push_auth: Mapped[str | None] = mapped_column(sa.Text)
     state: Mapped[str] = mapped_column(sa.Text, server_default="pending")
     created_at: Mapped[datetime] = created()
     confirmed_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
@@ -1224,6 +1300,11 @@ class GuestSubscription(Base):
             ["event_id", "org_id"], ["event.id", "event.org_id"], ondelete="CASCADE"
         ),
         CheckConstraint(_in("state", SUBSCRIPTION_STATES), name="state_valid"),
+        CheckConstraint("email IS NOT NULL OR push_endpoint IS NOT NULL", name="has_destination"),
+        Index(
+            "uq_guest_subscription_event_id_push_endpoint", "event_id", "push_endpoint", unique=True,
+            postgresql_where=text("push_endpoint IS NOT NULL"),
+        ),
         Index(
             "uq_guest_subscription_event_id_email", "event_id", sa.func.lower(email), unique=True
         ),
@@ -1385,6 +1466,9 @@ class Proofing(Base):
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         sa.ForeignKey("app_user.id", ondelete="SET NULL")
     )
+    # 22.3: remind clients by message as the deadline nears, only if the studio asked for it
+    auto_remind: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("false"))
+    deadline_notice_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     created_at: Mapped[datetime] = created()
     __table_args__ = (
         ForeignKeyConstraint(
@@ -1420,7 +1504,9 @@ class ProofClient(Base):
     event_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
     proofing_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
     name: Mapped[str] = mapped_column(sa.Text)
-    email: Mapped[str | None] = mapped_column(sa.Text)  # the studio's note; nothing is ever sent to it
+    email: Mapped[str | None] = mapped_column(sa.Text)  # used only when the studio sends the link
+    phone: Mapped[str | None] = mapped_column(sa.Text)  # 22.3: the same, for SMS and WhatsApp
+    reminded_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     grant_id: Mapped[uuid.UUID | None] = mapped_column(
         sa.ForeignKey("access_grant.id", ondelete="SET NULL")
     )
@@ -2470,6 +2556,8 @@ class Plan(Base):
     frame_limit: Mapped[int | None] = mapped_column(sa.Integer)
     live_event_limit: Mapped[int | None] = mapped_column(sa.Integer)
     seat_limit: Mapped[int | None] = mapped_column(sa.Integer)
+    # 22.3: SMS + WhatsApp messages a workspace may send each month (NULL = no limit)
+    message_allowance: Mapped[int | None] = mapped_column(sa.Integer)
     prices: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
     sort: Mapped[int] = mapped_column(sa.Integer, server_default=text("0"))
     active: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("true"))

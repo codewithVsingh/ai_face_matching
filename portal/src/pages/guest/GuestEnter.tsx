@@ -25,6 +25,7 @@ export default function GuestEnter({ mode = 'link' }: { mode?: 'link' | 'return'
   const [password, setPassword] = useState('')
   const [wrong, setWrong] = useState(false)
   const [contact, setContact] = useState('')
+  const [byPhone, setByPhone] = useState(false)
   const [challenge, setChallenge] = useState<GuestOtpChallenge | null>(null)
   const [otpCode, setOtpCode] = useState('')
   const [wrongOtp, setWrongOtp] = useState(false)
@@ -58,6 +59,7 @@ export default function GuestEnter({ mode = 'link' }: { mode?: 'link' | 'return'
         setView('password')
         setWrong(true)
       } else if (e instanceof ApiError && e.status === 401 && e.code === 'otp_required') {
+        setByPhone((e.detail as { by_phone?: boolean } | null)?.by_phone === true)
         setView('otp')
       } else if (e instanceof ApiError && e.status === 401 && e.code === 'wrong_otp') {
         setView('otp')
@@ -116,7 +118,7 @@ export default function GuestEnter({ mode = 'link' }: { mode?: 'link' | 'return'
         <Card className="mt-6">
           <h1 className="font-display text-2xl font-semibold">Verify to view this gallery</h1>
           <p className="mt-1 text-[15px] text-muted">
-            Enter your e-mail address to get a one-time code. Test mode: nothing is e-mailed yet, so the code appears here.
+            Enter your e-mail address{byPhone ? ' or mobile number' : ''} to get a one-time code.
           </p>
           <form
             className="mt-5 space-y-4"
@@ -138,11 +140,11 @@ export default function GuestEnter({ mode = 'link' }: { mode?: 'link' | 'return'
             }}
           >
             <TextField
-              label="E-mail address"
-              type="email"
+              label={byPhone ? 'E-mail or mobile number' : 'E-mail address'}
+              type={byPhone ? 'text' : 'email'}
               autoComplete="email"
               value={contact}
-              placeholder="name@example.com"
+              placeholder={byPhone ? 'name@example.com or 98765 43210' : 'name@example.com'}
               onChange={(e) => {
                 setContact(e.target.value)
                 if (challenge) setChallenge(null)
@@ -160,6 +162,11 @@ export default function GuestEnter({ mode = 'link' }: { mode?: 'link' | 'return'
             )}
             {challenge && (
               <>
+                {challenge.channel !== 'screen' && !challenge.test_otp && (
+                  <p className="text-sm text-muted">
+                    We sent a code to {challenge.contact} by {challenge.channel === 'email' ? 'e-mail' : challenge.channel === 'sms' ? 'SMS' : 'WhatsApp'}.
+                  </p>
+                )}
                 {challenge.test_otp && (
                   <div className="flex items-center justify-between gap-3 rounded-xl border border-brand-200 bg-brand-50 px-3.5 py-2.5 text-sm text-brand-900">
                     <div>

@@ -37,6 +37,10 @@ PUBLIC_STAFF = {
     ("POST", "/api/auth/email/cancel"),
     ("POST", "/api/auth/email/undo"),
     ("POST", "/api/privacy/confirm"),
+    # 22.3: the "stop these messages" button (signed token) and Brevo's reports (bearer secret; 404
+    # while no secret is set)
+    ("POST", "/api/messaging/stop"),
+    ("POST", "/api/messaging/webhook/brevo"),
     # Phase 17: an invitation page is public on purpose. The derived link token in the path is the
     # credential (unknown, forged, replaced and switched-off links all answer the same 404), a reply is
     # changed only with its own edit token, and the e-mail links each carry a signed token.

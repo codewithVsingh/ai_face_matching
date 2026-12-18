@@ -1,6 +1,7 @@
 """Phase 19: quotations, contracts and invoices, the packages and templates behind them, and the money
-recorded against them (payments, refunds, expenses). Everything is the studio's own act: nothing is
-e-mailed (the host copies the client's link), and no payment is ever taken online."""
+recorded against them (payments, refunds, expenses). Everything is the studio's own act: a document
+is shared by copying the client's link or, when asked, sent to the client (22.3). No payment is ever
+taken online."""
 
 from __future__ import annotations
 
@@ -12,6 +13,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, or_, select
 
+from app import mailer, mailtext, outbox
 from app.crm import docs as crmdocs
 from app.crm import money
 from app.crm.common import (
@@ -36,8 +38,10 @@ from app.models import (
     CrmTemplate,
     Expense,
     Job,
+    Organization,
     Payment,
 )
+from app.ratelimit import enforce
 
 router = APIRouter(prefix="/api/workspaces/{org_id}/crm", tags=["crm"])
 
@@ -607,6 +611,64 @@ def mark_sent(org_id: uuid.UUID, doc_id: uuid.UUID, user: CurrentUser, db: DbSes
     out = _doc_out(db, [d], m)[0]
     db.commit()
     return out
+
+
+class DocSendIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    channel: Literal["email", "sms", "whatsapp"]
+
+
+class DocSendOut(BaseModel):
+    result: str
+    message: str
+
+
+@router.post("/docs/{doc_id}/send", response_model=DocSendOut)
+def send_doc(
+    org_id: uuid.UUID, doc_id: uuid.UUID, body: DocSendIn, user: CurrentUser, db: DbSession
+) -> DocSendOut:
+    """Send the client the private link to this document (22.3). Marks it as sent when queued."""
+    m = gate(db, user, org_id, "crm.view")
+    d = load_doc(db, org_id, doc_id, lock=True)
+    if not holds(m, WRITE[d.kind]):
+        raise _forbidden()
+    if d.state != "issued":
+        raise conflict("Issue the document first")
+    enforce(db, "message.send", f"user:{user.id}")
+    contact = db.get(Contact, d.contact_id)
+    address = (contact.email if body.channel == "email" else contact.phone) if contact else None
+    if not address:
+        raise conflict(
+            "This client has no e-mail address." if body.channel == "email" else "This client has no phone number."
+        )
+    studio = db.scalar(select(Organization.name).where(Organization.id == org_id)) or "Your photographer"
+    label = {"quote": "Quotation", "contract": "Contract", "invoice": "Invoice"}[d.kind]
+    link = mailer.absolute_url(f"/d/{crmdocs.link_token(d)}")
+    common = {"kind": "crm.document", "org_id": org_id, "min_gap_seconds": 600}
+    if body.channel == "email":
+        subject, text = mailtext.client_document(contact.name, studio, label, link)
+        result = outbox.enqueue(db, to_email=address, subject=subject, body=text, **common)
+    else:
+        result = outbox.enqueue(
+            db, channel=body.channel, to_phone=address, body=mailtext.client_document_short(studio, label, link),
+            purpose="document", params={"name": contact.name, "studio": studio, "document": label, "link": link},
+            **common,
+        )
+    if result == "queued":
+        d.sent_at = d.sent_at or datetime.now(UTC)
+        log(db, user, org_id, "crm.doc_sent", "crm_doc", d.id)
+    db.commit()
+    return DocSendOut(result=result, message=SEND_RESULTS.get(result, "The message was not sent."))
+
+
+SEND_RESULTS = {
+    "queued": "Sent for delivery.",
+    "not_configured": "That way of sending is not set up on this server. Copy the link and send it yourself.",
+    "invalid_address": "That address or number is not valid.",
+    "too_soon": "The same document was sent a few minutes ago.",
+    "suppressed": "This address asked us to stop, or could not be reached before.",
+    "over_allowance": "This month's SMS and WhatsApp messages on your plan are used up.",
+}
 
 
 @router.post("/docs/{doc_id}/to-invoice", response_model=DocOut, status_code=status.HTTP_201_CREATED)

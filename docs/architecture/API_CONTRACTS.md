@@ -542,3 +542,21 @@ Full billing contract: `docs/architecture/BILLING_CONTRACT.md`. Summary of what 
 **Privacy requests:** guest `GET|POST /api/guest/privacy` (`kind`: `remove_face | delete_data | copy | other`); public `POST /api/privacy/confirm` `{token}`; studio `GET /api/events/{id}/privacy-requests?state=open|resolved` and `POST /api/events/{id}/privacy-requests/{rid}/resolve` `{action: done|declined, note?, remove_faces?}`.
 
 **Platform administration:** every non-`GET` under `/api/admin` needs a password typed in the last 15 minutes (`403 reauth_required`). Outside `dev`/`test`, the administrator also needs one-time codes (`403 totp_setup_required`). Changing an account's type or status now mails the person. `python -m app.cli admin totp-reset --email ...` recovers a lost phone.
+
+## Phase 22.3 - messaging (migration `0026`)
+
+Channels: `email`, `sms`, `whatsapp`, `push`. A channel that is not set up is refused or reported as unavailable; nothing is queued for it.
+
+**The person** (`/api/account`): `GET /messaging` (channel availability, `push_key`, browser count, confirmed phone, choices); `POST /phone` `{phone}` -> `{phone, challenge_token, channel, test_code}` (`test_code` only in dev/test when no channel can carry it); `POST /phone/confirm` `{phone, code, challenge_token}`; `DELETE /phone`; `PATCH /channels` `{sms?, whatsapp?}` (`409` without a confirmed number); `POST /push` `{endpoint, p256dh, auth}`; `POST /push/stop` `{endpoint}`.
+
+**Workspace** (`/api/workspaces/{org}`, needs `workspace.manage`): `GET /messages?problems=true&offset&limit` -> `{total, items[{id, channel, kind, to, state, delivery, failure_code, created_at}], used{sms, whatsapp}, allowance, channels}`. `to` is masked; message texts are never returned.
+
+**Sending by hand:** `POST /api/proofings/{id}/clients/{cid}/send` `{channel, kind: invite|reminder}` and `POST /api/workspaces/{org}/crm/docs/{id}/send` `{channel}`, both `-> {result, message}`, where `result` is `queued` or a refusal (`suppressed`, `over_allowance`, `too_soon`, ...). `409` when the client has no address for the channel. Proofings take `auto_remind`; clients take `email` and `phone` (`PATCH .../clients/{cid}`).
+
+**Guests:** `POST /api/guest/otp/request` takes an e-mail address or a mobile number and answers with `channel` (`email | sms | whatsapp | screen`); `test_otp` is present only for `screen`. The code is single use with five tries; 3 per address and 10 per network per hour. `POST /api/guest/alerts/push` `{endpoint, p256dh, auth}` and `.../push/stop` `{endpoint}`; the guest session carries `push_key`.
+
+**Public:** `POST /api/messaging/stop` `{token}` (`204`, the token from a client's message); `POST /api/messaging/webhook/brevo` (`404` until `AFM_BREVO_WEBHOOK_TOKEN` is set, `401` for a wrong `Authorization: Bearer`). Hard bounces, blocks, spam reports and unsubscribes add the address to the suppression list.
+
+**Platform:** plans carry `message_allowance` (SMS + WhatsApp a calendar month; `null` = no limit). `python -m app.cli messaging vapid` prints a new push key; `messaging unsuppress --channel --address` lifts a suppression.
+
+`401 otp_required` carries `by_phone`: whether a mobile number can be used on this server.

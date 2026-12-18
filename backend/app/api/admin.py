@@ -1020,6 +1020,7 @@ def plans(admin: PlatformAdmin, db: DbSession) -> list[dict]:
     return [
         {"key": p.key, "name": p.name, "kind": p.kind, "frame_limit": p.frame_limit,
          "event_limit": p.live_event_limit, "seat_limit": p.seat_limit, "prices": p.prices or {},
+         "message_allowance": p.message_allowance,
          "active": p.active, "sort": p.sort}
         for p in catalog.list_plans(db, include_inactive=True)
     ]
@@ -1031,6 +1032,7 @@ class PlanEdit(BaseModel):
     frame_limit: int | None = Field(default=None, ge=0)
     event_limit: int | None = Field(default=None, ge=0)
     seat_limit: int | None = Field(default=None, ge=1)
+    message_allowance: int | None = Field(default=None, ge=0, le=1_000_000)  # SMS + WhatsApp a month
     prices: dict[str, int] = {}
     active: bool = True
     reason: Reason
@@ -1058,6 +1060,8 @@ def edit_plan(key: str, body: PlanEdit, admin: PlatformAdmin, db: DbSession) -> 
             {"code": "price_needed", "message": "A plan that is for sale needs at least one price."},
         )
     p.name, p.frame_limit, p.live_event_limit, p.seat_limit = body.name, body.frame_limit, body.event_limit, body.seat_limit
+    if "message_allowance" in body.model_fields_set:
+        p.message_allowance = body.message_allowance
     p.prices, p.active, p.updated_at, p.updated_by = body.prices, body.active, datetime.now(UTC), admin.id
     audit(db, "admin.plan_edited", actor=admin.id, object_type="plan", object_id=key, reason=body.reason)
     db.commit()

@@ -2,7 +2,8 @@
 workspace, so a person who belongs to two studios sees each studio's notifications only while that
 studio is active. A notification can also be copied to the person's e-mail (per category, their own
 choice) - only when an SMTP server is configured; otherwise nothing is queued and nothing pretends to
-be sent. There is no WhatsApp, digest or push delivery."""
+be sent. Since 22.3 it can also go to the person's browsers (web push), and plan and payment notices
+to their confirmed mobile number by SMS or WhatsApp, if they asked for that."""
 
 from __future__ import annotations
 
@@ -13,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import mailer, mailtext, outbox
-from app.models import Membership, Notification, User
+from app.models import Membership, Notification, PushSubscription, User
 
 ADMIN_ROLES = ("owner", "admin")
 CATEGORIES = {
@@ -91,7 +92,29 @@ def notify(
                 # a receipt is a record of money, each names its own invoice: never merged or dropped
                 min_gap_seconds=None if category == "billing" else EMAIL_MIN_GAP_SECONDS,
             )
+        _to_browsers_and_phone(db, org_id, user, category, title, body, link)
     return n
+
+
+def _to_browsers_and_phone(
+    db: Session, org_id: uuid.UUID, user: User, category: str, title: str, body: str | None, link: str | None
+) -> None:
+    for sub_id in db.scalars(select(PushSubscription.id).where(PushSubscription.user_id == user.id)):
+        outbox.enqueue_push(
+            db, kind=f"notify.{category}", title=title, body=body or "", url=link or "/app",
+            push_subscription_id=sub_id, org_id=org_id,
+        )
+    if category != "billing" or not user.phone or user.phone_verified_at is None:
+        return
+    chosen = (user.preferences or {}).get("channels", {})
+    url = mailer.absolute_url(link or "/app")
+    for channel in ("sms", "whatsapp"):
+        if chosen.get(channel):
+            outbox.enqueue(
+                db, kind=f"billing.{channel}", channel=channel, to_phone=user.phone,
+                body=f"{title[:100]} {url}", purpose="billing", params={"title": title[:100], "link": url},
+                org_id=org_id, metered=False,  # our own reminder to our customer, not the studio's message
+            )
 
 
 def admins_of(db: Session, org_id: uuid.UUID) -> list[uuid.UUID]:

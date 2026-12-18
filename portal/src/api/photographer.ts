@@ -491,8 +491,10 @@ export const proofings = {
   create: (eventId: string, b: ProofingInput) => api<Proofing>(`/api/events/${eventId}/proofings`, { method: 'POST', json: b }),
   patch: (id: string, b: ProofingPatch) => api<Proofing>(`/api/proofings/${id}`, { method: 'PATCH', json: b }),
   remove: (id: string) => api(`/api/proofings/${id}`, { method: 'DELETE' }),
-  addClient: (id: string, b: { name: string; email?: string | null; kind?: 'invite' | 'password'; password?: string }) =>
+  addClient: (id: string, b: { name: string; email?: string | null; phone?: string | null; kind?: 'invite' | 'password'; password?: string }) =>
     api<ProofClientCreated>(`/api/proofings/${id}/clients`, { method: 'POST', json: b }),
+  setClientContact: (id: string, clientId: string, b: { email: string | null; phone: string | null }) =>
+    api<ProofClient>(`/api/proofings/${id}/clients/${clientId}`, { method: 'PATCH', json: b }),
   removeClient: (id: string, clientId: string) => api(`/api/proofings/${id}/clients/${clientId}`, { method: 'DELETE' }),
   approve: (id: string, clientId: string) => api<ProofClient>(`/api/proofings/${id}/clients/${clientId}/approve`, { method: 'POST' }),
   reopen: (id: string, clientId: string, note?: string) =>

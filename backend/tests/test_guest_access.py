@@ -504,7 +504,8 @@ def test_require_otp_requests_dev_test_otp_and_rejects_wrong_code(client, owner,
     )
     assert req.status_code == 200, req.text
     chal = req.json()
-    assert (chal["channel"], chal["contact"]) == ("email", "asha@example.com") and len(chal["test_otp"]) == 6
+    # no mail server in this test, so the code is shown on screen instead of being sent
+    assert (chal["channel"], chal["contact"]) == ("screen", "asha@example.com") and len(chal["test_otp"]) == 6
 
     bad = g.post(
         "/api/guest/enter",

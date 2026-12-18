@@ -24,6 +24,7 @@ from app.models import (
     Notification,
     Organization,
     OutboundMessage,
+    PushSubscription,
     User,
     UserSession,
     WorkspaceInvitation,
@@ -268,10 +269,13 @@ def anonymise(db: Session, user: User) -> None:
     db.execute(delete(EventAssignment).where(EventAssignment.user_id == user.id))
     db.execute(delete(Membership).where(Membership.user_id == user.id))  # linked computers cascade
     db.execute(delete(Notification).where(Notification.user_id == user.id))
+    db.execute(delete(PushSubscription).where(PushSubscription.user_id == user.id))
+    user.phone = user.phone_verified_at = None
     db.execute(delete(UserSession).where(UserSession.user_id == user.id))
     db.execute(
         delete(OutboundMessage).where(
-            OutboundMessage.to_email.in_(addresses), OutboundMessage.state != "sending"
+            or_(OutboundMessage.to_email.in_(addresses), OutboundMessage.to_phone == (user.phone or "-")),
+            OutboundMessage.state != "sending",
         )
     )
     db.execute(

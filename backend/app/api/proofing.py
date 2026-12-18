@@ -25,12 +25,13 @@ from sqlalchemy import and_, func, not_, select, update
 
 from app import proofing as rules
 from app import proofing_export as exporter
-from app import tombstones
+from app import proofing_messages, tombstones
 from app.api.assets import Storage
 from app.api.grants import _revoke, build_grant
 from app.audit import audit
 from app.config import get_settings
 from app.deps import CurrentUser, DbSession, load_event
+from app.messaging import addresses
 from app.models import (
     AccessGrant,
     Album,
@@ -41,6 +42,7 @@ from app.models import (
     Proofing,
     ProofSelection,
 )
+from app.ratelimit import enforce
 
 router = APIRouter(prefix="/api", tags=["proofing"])
 
@@ -70,6 +72,7 @@ class ProofingIn(BaseModel):
     can_download: bool = False
     download_quality: Literal["web", "original"] = "web"
     link_expires_at: datetime | None = None
+    auto_remind: bool = False  # 22.3: message clients 48 hours before the deadline
 
     _tz = field_validator("deadline_at", "link_expires_at")(_aware)
 
@@ -94,6 +97,7 @@ class ProofingPatch(BaseModel):
     can_download: bool | None = None
     download_quality: Literal["web", "original"] | None = None
     link_expires_at: datetime | None = None
+    auto_remind: bool | None = None
 
     _tz = field_validator("deadline_at", "link_expires_at")(_aware)
 
@@ -101,9 +105,27 @@ class ProofingPatch(BaseModel):
 class ClientIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: ClientName
-    email: EmailStr | None = None  # the studio's note only: nothing is ever sent to it
+    email: EmailStr | None = None  # used only when the studio sends the link (or asked for reminders)
+    phone: str | None = Field(default=None, max_length=24)
     kind: Literal["invite", "password"] = "invite"
     password: str | None = Field(default=None, max_length=128)
+
+
+class ContactIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    email: EmailStr | None = None
+    phone: str | None = Field(default=None, max_length=24)
+
+
+class SendIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    channel: Literal["email", "sms", "whatsapp"]
+    kind: Literal["invite", "reminder"] = "invite"
+
+
+class SendOut(BaseModel):
+    result: str  # queued | not_configured | invalid_address | too_soon | suppressed | over_allowance | …
+    message: str
 
 
 class ReopenIn(BaseModel):
@@ -124,6 +146,8 @@ class ClientOut(BaseModel):
     proofing_id: uuid.UUID
     name: str
     email: str | None
+    phone: str | None
+    reminded_at: datetime | None
     state: str  # open | submitted | approved
     display_state: str  # not_opened | in_progress | reopened | submitted | approved
     round: int
@@ -165,6 +189,7 @@ class ProofingOut(BaseModel):
     can_download: bool
     download_quality: str
     link_expires_at: datetime | None
+    auto_remind: bool
     created_at: datetime
     total_photos: int  # the photos the clients can choose from
     clients: list[ClientOut]
@@ -221,6 +246,8 @@ def _client_outs(db, p: Proofing, clients: list[ProofClient]) -> list[ClientOut]
                 proofing_id=c.proofing_id,
                 name=c.name,
                 email=c.email,
+                phone=c.phone,
+                reminded_at=c.reminded_at,
                 state=c.state,
                 display_state=rules.display_state(c, marks),
                 round=c.round,
@@ -281,6 +308,7 @@ def _out(db, p: Proofing) -> ProofingOut:
         can_download=p.can_download,
         download_quality=p.download_quality,
         link_expires_at=p.link_expires_at,
+        auto_remind=p.auto_remind,
         created_at=p.created_at,
         total_photos=rules.total_photos(db, p),
         clients=clients,
@@ -355,6 +383,7 @@ def create_proofing(
         can_download=body.can_download,
         download_quality=body.download_quality,
         link_expires_at=body.link_expires_at,
+        auto_remind=body.auto_remind,
         created_by=user.id,
     )
     db.add(p)
@@ -378,7 +407,7 @@ def update_proofing(
     data = body.model_dump(exclude_unset=True)
     if data.get("title", "x") is None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "A proofing needs a title")
-    for flag in ("can_download", "download_quality"):
+    for flag in ("can_download", "download_quality", "auto_remind"):
         if flag in data and data[flag] is None:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"{flag} cannot be empty")
     now = datetime.now(UTC)
@@ -474,6 +503,7 @@ def add_client(
         proofing_id=p.id,
         name=body.name,
         email=str(body.email).lower() if body.email else None,
+        phone=_phone(body.phone),
         grant_id=grant.id,
     )
     db.add(c)
@@ -487,6 +517,61 @@ def add_client(
         path=path,
         url=get_settings().public_url.rstrip("/") + path,
     )
+
+
+def _phone(raw: str | None) -> str | None:
+    if not (raw or "").strip():
+        return None
+    phone = addresses.normalize_phone(raw)
+    if phone is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "That mobile number is not valid")
+    return phone
+
+
+@router.patch("/proofings/{proofing_id}/clients/{client_id}", response_model=ClientOut)
+def edit_client_contact(
+    proofing_id: uuid.UUID, client_id: uuid.UUID, body: ContactIn, user: CurrentUser, db: DbSession
+) -> ClientOut:
+    p, _ = _load(db, user, proofing_id, "proofing.manage")
+    c = _load_client(db, p, client_id)
+    data = body.model_dump(exclude_unset=True)
+    if "email" in data:
+        c.email = str(data["email"]).lower() if data["email"] else None
+    if "phone" in data:
+        c.phone = _phone(data["phone"])
+    _audit(db, p, user, "proofing.client_contact", client_id=str(c.id))
+    db.commit()
+    return _client_outs(db, p, [c])[0]
+
+
+RESULTS = {
+    "queued": "Sent for delivery.",
+    "not_configured": "That way of sending is not set up on this server. Copy the link and send it yourself.",
+    "invalid_address": "That address or number is not valid.",
+    "too_soon": "The same message was sent a few minutes ago.",
+    "suppressed": "This address asked us to stop, or could not be reached before.",
+    "over_allowance": "This month's SMS and WhatsApp messages on your plan are used up.",
+}
+
+
+@router.post("/proofings/{proofing_id}/clients/{client_id}/send", response_model=SendOut)
+def send_to_client(
+    proofing_id: uuid.UUID, client_id: uuid.UUID, body: SendIn, user: CurrentUser, db: DbSession
+) -> SendOut:
+    """The studio asks us to send this client their own link (P16-1)."""
+    p, event = _load(db, user, proofing_id, "proofing.manage")
+    if event.state != "active":
+        raise HTTPException(status.HTTP_409_CONFLICT, "Event is archived")
+    c = _load_client(db, p, client_id)
+    enforce(db, "message.send", f"user:{user.id}")
+    try:
+        result = proofing_messages.send(db, p, c, body.channel, reminder=body.kind == "reminder")
+    except proofing_messages.CannotSend as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, {"code": exc.code, "message": exc.message}) from None
+    if result == "queued":
+        _audit(db, p, user, "proofing.client_message", client_id=str(c.id), channel=body.channel)
+    db.commit()
+    return SendOut(result=result, message=RESULTS.get(result, "The message was not sent."))
 
 
 @router.delete("/proofings/{proofing_id}/clients/{client_id}", status_code=status.HTTP_204_NO_CONTENT)

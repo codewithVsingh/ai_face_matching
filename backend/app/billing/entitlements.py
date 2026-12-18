@@ -67,6 +67,7 @@ class Entitlements:
     extra_frames: int
     extra_seats: int
     degraded: bool  # expired/canceled: the free plan's limits apply
+    message_allowance: int | None = None  # SMS + WhatsApp a month (22.3)
 
 
 def _now() -> datetime:
@@ -107,6 +108,7 @@ def effective(db: Session, org: Organization) -> Entitlements:
         suspended=suspended, frame_limit=frames, event_limit=events, seat_limit=seats,
         extra_frames=extra_frames, extra_seats=extra_seats,
         degraded=degraded,
+        message_allowance=ov.get("messages", plan.message_allowance),
     )
 
 

@@ -34,3 +34,27 @@ self.addEventListener('fetch', (event) => {
     }),
   )
 })
+
+/* Web push (22.3): show what the server sent, and open the linked page on a tap. The message holds a
+ * short title, a line of text and a link to this site; nothing else is read or stored. */
+self.addEventListener('push', (event) => {
+  let data = {}
+  try {
+    data = event.data ? event.data.json() : {}
+  } catch {
+    return
+  }
+  event.waitUntil(
+    self.registration.showNotification(String(data.title || 'EventLens').slice(0, 100), {
+      body: String(data.body || '').slice(0, 300),
+      icon: '/icons/guest-192.png',
+      data: { url: String(data.url || '/') },
+    }),
+  )
+})
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close()
+  const target = new URL(event.notification.data?.url || '/', self.location.origin)
+  if (target.origin !== self.location.origin) return
+  event.waitUntil(self.clients.openWindow(target.href))
+})

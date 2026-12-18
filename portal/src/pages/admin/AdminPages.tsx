@@ -819,15 +819,15 @@ export function AdminPlans() {
   const toast = useToast()
   const q = useQuery({ queryKey: ['admin', 'plans'], queryFn: adminApi.plans })
   const [edit, setEdit] = useState<AdminPlan | null>(null)
-  const [f, setF] = useState({ name: '', frames: '', events: '', seats: '', active: true, prices: {} as Record<string, string> })
+  const [f, setF] = useState({ name: '', frames: '', events: '', seats: '', messages: '', active: true, prices: {} as Record<string, string> })
   const open = (p: AdminPlan) => {
     setEdit(p)
-    setF({ name: p.name, frames: p.frame_limit?.toString() ?? '', events: p.event_limit?.toString() ?? '', seats: p.seat_limit?.toString() ?? '', active: p.active, prices: Object.fromEntries(CYCLES.map((c) => [c, p.prices[c] != null ? String(p.prices[c]! / 100) : ''])) })
+    setF({ name: p.name, frames: p.frame_limit?.toString() ?? '', events: p.event_limit?.toString() ?? '', seats: p.seat_limit?.toString() ?? '', messages: p.message_allowance?.toString() ?? '', active: p.active, prices: Object.fromEntries(CYCLES.map((c) => [c, p.prices[c] != null ? String(p.prices[c]! / 100) : ''])) })
   }
   const save = useMutation({
     mutationFn: (reason: string) =>
       adminApi.editPlan(edit!.key, {
-        name: f.name, frame_limit: f.frames ? Number(f.frames) : null, event_limit: f.events ? Number(f.events) : null, seat_limit: f.seats ? Number(f.seats) : null, active: f.active,
+        name: f.name, frame_limit: f.frames ? Number(f.frames) : null, event_limit: f.events ? Number(f.events) : null, seat_limit: f.seats ? Number(f.seats) : null, message_allowance: f.messages ? Number(f.messages) : null, active: f.active,
         prices: Object.fromEntries(CYCLES.filter((c) => f.prices[c]).map((c) => [c, Math.round(Number(f.prices[c]) * 100)])), reason,
       }),
     onSuccess: () => {
@@ -887,6 +887,7 @@ export function AdminPlans() {
           <TextField label="Events" type="number" value={f.events} onChange={(e) => setF({ ...f, events: e.target.value })} />
           <TextField label="Seats" type="number" value={f.seats} onChange={(e) => setF({ ...f, seats: e.target.value })} />
         </div>
+        <TextField label="SMS and WhatsApp a month" type="number" min={0} value={f.messages} onChange={(e) => setF({ ...f, messages: e.target.value })} hint="Charged to the platform’s own account. Empty = no limit, 0 = none." />
         {edit?.kind === 'paid' && (
           <div className="grid grid-cols-2 gap-2">
             {CYCLES.map((c) => <TextField key={c} label={`${CYCLE_LABEL[c]} (₹)`} type="number" min={0} value={f.prices[c] ?? ''} onChange={(e) => setF({ ...f, prices: { ...f.prices, [c]: e.target.value } })} />)}

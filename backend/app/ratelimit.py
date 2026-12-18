@@ -112,6 +112,10 @@ DEFAULT_LIMITS: dict[str, tuple[int, int]] = {
     "auth.reset": (20, 3600),  # using a reset link, per client IP (stops guessing)
     "auth.verify": (30, 3600),  # using a verification link, per client IP
     "auth.verify_send": (5, 3600),  # sending the verification mail again, per user
+    "message.code": (3, 3600),  # codes to one address or number
+    "message.code_ip": (10, 3600),  # codes asked for from one network
+    "message.send": (60, 3600),  # messages a studio member sends by hand
+    "messaging.webhook": (6000, 3600),
     "account.security": (30, 3600),  # changing the account or confirming the password, per user
     "auth.email_link": (30, 3600),  # address-change links, per client IP
     "privacy.request": (5, 3600),  # a guest asking about their data, per client IP
@@ -235,6 +239,17 @@ def limit_for(name: str) -> tuple[int, int]:
         m, _, w = override.partition("/")
         maximum, window = int(m), int(w or window)
     return maximum, window
+
+
+def hit(db: Session, name: str, key: str, window: int) -> float:
+    """Count one use of `key` and say how many there were in the window. Unlike `enforce` this always
+    counts: it backs rules that are part of the design (a code works once), not abuse limits."""
+    bucket = _digest(f"once:{name}", key)
+    now = time.time()
+    with _own_session(db) as s:
+        _add(s, bucket, window, now)
+        s.commit()
+        return _estimate(s, bucket, window, now)
 
 
 def enforce(db: Session, name: str, key: str) -> None:

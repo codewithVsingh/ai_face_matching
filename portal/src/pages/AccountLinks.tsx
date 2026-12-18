@@ -4,6 +4,7 @@ import type { FormEvent } from 'react'
 import { Link } from 'react-router'
 import { accountApi, privacyApi } from '../api/account'
 import { accountMailApi } from '../api/billing'
+import { messagingApi } from '../api/messaging'
 import { ApiError } from '../api/http'
 import { Alert, Button, PageSpinner, TextField } from '../components/ui'
 import { Shell } from './Auth'
@@ -155,6 +156,32 @@ export function EmailChangeLink({ action }: { action: keyof typeof EMAIL_LINKS }
         </div>
       )}
     </Shell>
+  )
+}
+
+/** 22.3: a studio's client asks not to be messaged again. */
+export function StopMessages() {
+  const [token] = useState(fragmentToken)
+  const run = useMutation({ mutationFn: () => messagingApi.stop(token) })
+  return (
+    <main className="mx-auto max-w-md px-4 py-16">
+      <h1 className="font-display text-2xl font-semibold">Stop these messages</h1>
+      <div className="mt-4 space-y-4">
+        {!token ? (
+          <Alert>This link is incomplete. Open the link from the message again.</Alert>
+        ) : run.isSuccess ? (
+          <Alert tone="good">Done. You will not get messages like this again. Your photo link keeps working.</Alert>
+        ) : (
+          <>
+            <p className="text-muted">Press the button to stop messages from the studio that sent you this.</p>
+            {run.error && <Alert>{run.error.message}</Alert>}
+            <Button size="lg" loading={run.isPending} onClick={() => run.mutate()}>
+              Stop the messages
+            </Button>
+          </>
+        )}
+      </div>
+    </main>
   )
 }
 

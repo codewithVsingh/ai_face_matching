@@ -135,6 +135,22 @@ class Settings(BaseSettings):
     smtp_timeout_seconds: int = Field(default=20, ge=3, le=120)
     mail_from_address: str = ""
     mail_from_name: str = "EventLens"
+    # 22.3 messaging. `none` = not set up (said on screen); `fake` works only in dev/test.
+    mail_provider: str = Field(default="smtp", pattern="^(smtp|brevo)$")
+    sms_provider: str = Field(default="none", pattern="^(none|brevo|fake)$")
+    whatsapp_provider: str = Field(default="none", pattern="^(none|brevo|fake)$")
+    brevo_api_key: str = ""
+    brevo_api_url: str = "https://api.brevo.com"
+    brevo_webhook_token: str = ""  # Brevo sends it as `Authorization: Bearer ...`
+    sms_sender: str = Field(default="", max_length=15)
+    whatsapp_sender: str = ""
+    whatsapp_templates: dict[str, int] = Field(default_factory=dict)  # purpose -> approved template id
+    vapid_private_key: str = ""  # `python -m app.cli messaging vapid`; needed outside dev for push
+    vapid_subject: str = "mailto:support@example.com"
+    messaging_default_country: str = Field(default="91", pattern="^[1-9][0-9]{0,2}$")
+    messaging_utc_offset_minutes: int = Field(default=330, ge=-720, le=840)  # for quiet hours (IST)
+    quiet_hours_start: int = Field(default=21, ge=0, le=23)  # no reminders by SMS/WhatsApp from here
+    quiet_hours_end: int = Field(default=9, ge=0, le=23)  # ...until here; equal values switch it off
     mail_invitations_per_org_per_day: int = Field(default=20, ge=1)
     guest_alert_max_per_event: int = Field(default=500, ge=1)
 

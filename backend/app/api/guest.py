@@ -61,6 +61,7 @@ from app.guest_deps import (
     visible_asset_filter,
 )
 from app.mediastrip import StripError, strip_metadata
+from app.messaging import push
 from app.models import (
     AccessGrant,
     ConsentRecord,
@@ -71,6 +72,7 @@ from app.models import (
     GuestMatch,
     GuestSession,
     MediaAsset,
+    Organization,
     ProcessingJob,
     ProofClient,
     Proofing,
@@ -114,7 +116,7 @@ class OtpRequestIn(BaseModel):
 
 
 class OtpRequestOut(BaseModel):
-    channel: Literal["email"] = "email"
+    channel: Literal["email", "sms", "whatsapp", "screen"] = "email"
     contact: str
     challenge_token: str
     expires_in_seconds: int
@@ -173,6 +175,7 @@ class GuestSessionOut(BaseModel):
     design: guest_view.GuestDesignOut
     # Phase 14: "tell me when more photos are added" needs an SMTP server; a preview can not send
     alerts_available: bool = False
+    push_key: str | None = None  # 22.3: the public key a browser needs to ask for alerts
     removal_available: bool = True
     proofing: ProofingBrief | None = None
 
@@ -294,6 +297,7 @@ def _session_out(db, ctx: GuestContext) -> GuestSessionOut:
         collections_count=len(sets),
         design=design,
         alerts_available=mailer.configured() and not grant.preview,
+        push_key=None if grant.preview else push.public_key(),
         removal_available=not grant.preview,
         proofing=ProofingBrief(id=mine[0], title=mine[1], state=mine[2]) if mine else None,
         album_id=ctx.grant.album_id,
@@ -416,14 +420,20 @@ def request_otp(body: OtpRequestIn, request: Request, db: DbSession) -> OtpReque
             {"code": "otp_unavailable", "message": guest_otp.UNAVAILABLE},
         )
     try:
-        email, code, challenge = guest_otp.issue_challenge(grant.id, body.contact)
+        contact, code, challenge = guest_otp.issue_challenge(grant.id, body.contact)
+        enforce(db, "message.code", f"addr:{contact}")
+        enforce(db, "message.code_ip", ip_key)
+        studio = db.scalar(select(Organization.name).where(Organization.id == event.org_id)) or "the gallery"
+        channel = guest_otp.deliver(db, contact, code, who=studio, org_id=event.org_id, event_id=event.id)
     except ValueError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from None
+    db.commit()
     return OtpRequestOut(
-        contact=email,
+        channel=channel or "screen",
+        contact=contact,
         challenge_token=challenge,
         expires_in_seconds=guest_otp.OTP_TTL_SECONDS,
-        test_otp=code,
+        test_otp=code if channel is None else None,
     )
 
 
@@ -545,9 +555,13 @@ def admit(
                 {
                     "code": "otp_required",
                     "message": "Enter your e-mail address to open this gallery.",
+                    # ask for a mobile number only where a code can reach one
+                    "by_phone": guest_otp.phone_channel() is not None or guest_otp.shows_on_screen(),
                 },
             )
-        code_checked = guest_otp.verify_challenge(grant.id, contact, otp_code, challenge_token)
+        code_checked = guest_otp.use(
+            db, challenge_token, lambda: guest_otp.verify_challenge(grant.id, contact, otp_code, challenge_token)
+        )
         if not code_checked:
             guest_entry_limiter.record_failure(db, ip_key)
             audit(
