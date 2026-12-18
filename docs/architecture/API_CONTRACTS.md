@@ -524,3 +524,21 @@ Full billing contract: `docs/architecture/BILLING_CONTRACT.md`. Summary of what 
   * `GET /api/admin/invoices` supports `org_id`, `q`, `state` (`open|paid|credited|void`), `channel`, `kind`, returning `summary` KPIs alongside `{total, items}`.
   * Customer-facing `GET /api/workspaces/{org}/billing/invoices/{id}` exposes `payment_channel`, `payment_ref`, and safe `payment_details` while stripping admin-only keys (`notes`, `payer_contact`, `account_last4`, `branch`).
 * **Pagination**: `GET /api/admin/webhooks` (with `q`, `provider`, `state`) and `GET /api/workspaces/{org}/billing/invoices` accept `paginated=true&offset=&limit=` returning `{total, items}` while preserving list responses when `paginated` is omitted.
+
+## Phase 22.2 - accounts and privacy (migration `0025`)
+
+**The person's account** (`/api/auth`):
+
+* `POST /login` accepts `code`; with one-time codes on, a missing or wrong code is `401` with `code` `totp_required` or `totp_invalid` (only after the password matched).
+* `GET /security` (pending address, deletion date, one-time-code state).
+* `POST /email` `{email, current_password}` (`202`; `503 mail_not_configured` without a mail server), `DELETE /email/pending`, and `POST /email/{confirm,cancel,undo}` `{token}` (no sign-in; the token comes from the mail). Confirming signs every session out; undo (14 days) also retires the password.
+* `POST /delete-account` `{current_password}` (`409 owns_workspaces` with the list, `409 last_admin`), `POST /delete-account/cancel`. Carried out after 14 days by the worker: memberships, sessions and linked computers are removed and the row is anonymised.
+* `POST /totp/{setup,enable,disable}`; enabling returns ten one-use recovery codes once.
+* `POST /reauth` `{password, code?}`.
+* `GET /me` adds `deletion_due_at`, `totp_enabled` and, per membership, `deletion_due_at`.
+
+**Workspace** (`/api/workspaces/{org}`, owners only): `POST /delete` `{current_password, confirm_name}`, `POST /delete/cancel`, `POST /transfer-ownership` `{current_password, user_id}`; `GET|PUT /retention` (`archive_events_days`, `delete_rsvp_days`, `delete_enquiry_days`, `erase_contact_days`; `null` = keep). While a deletion is waiting, guest links, invitation, enquiry, document and portfolio pages are closed, and new uploads and events are refused (`workspace_closing`).
+
+**Privacy requests:** guest `GET|POST /api/guest/privacy` (`kind`: `remove_face | delete_data | copy | other`); public `POST /api/privacy/confirm` `{token}`; studio `GET /api/events/{id}/privacy-requests?state=open|resolved` and `POST /api/events/{id}/privacy-requests/{rid}/resolve` `{action: done|declined, note?, remove_faces?}`.
+
+**Platform administration:** every non-`GET` under `/api/admin` needs a password typed in the last 15 minutes (`403 reauth_required`). Outside `dev`/`test`, the administrator also needs one-time codes (`403 totp_setup_required`). Changing an account's type or status now mails the person. `python -m app.cli admin totp-reset --email ...` recovers a lost phone.

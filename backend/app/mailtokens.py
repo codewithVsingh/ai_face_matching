@@ -39,6 +39,10 @@ PURPOSES = (
     "doc",
     "verify",
     "reset",
+    "email_change",
+    "email_cancel",
+    "email_undo",
+    "privacy",
 )
 
 

@@ -5,6 +5,7 @@ import { removalRequests } from '../../api/photographer'
 import type { EventItem, RemovalAction, RemovalRequestGroup } from '../../api/types'
 import { Alert, Badge, Button, EmptyState, PageSpinner, useToast } from '../../components/ui'
 import { formatDateTime } from '../../lib/format'
+import { PrivacyInbox } from '../../features/account/PrivacyInbox'
 import { driveKeys } from './queries'
 
 const STATE_WORDS: Record<RemovalRequestGroup['state'], string> = {
@@ -109,6 +110,7 @@ export default function EventRequests() {
           </li>
         ))}
       </ul>
+      <PrivacyInbox eventId={event.id} view={view} />
     </div>
   )
 }

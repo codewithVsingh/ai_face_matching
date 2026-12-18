@@ -99,7 +99,7 @@ export const auth = {
     invite_token?: string
   }) =>
     api<Me>('/api/auth/register', { method: 'POST', json: b }),
-  login: (b: { email: string; password: string }) => api<Me>('/api/auth/login', { method: 'POST', json: b }),
+  login: (b: { email: string; password: string; code?: string }) => api<Me>('/api/auth/login', { method: 'POST', json: b }),
   logout: () => api('/api/auth/logout', { method: 'POST' }),
   updateProfile: (display_name: string) =>
     api<Me>('/api/auth/me', { method: 'PATCH', json: { display_name } }),

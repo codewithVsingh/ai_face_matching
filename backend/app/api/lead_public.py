@@ -12,6 +12,7 @@ from fastapi import APIRouter, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from app import leads, mailtokens
+from app import register as deletion_register
 from app.deps import DbSession
 from app.ratelimit import client_ip, enforce
 
@@ -44,6 +45,10 @@ def _withdraw(request: Request, db, token: str) -> None:
     enforce(db, "guest.mail_link", f"ip:{client_ip(request)}")
     lead_id = mailtokens.verify("lead_unsub", token)
     if lead_id is not None:
+        deletion_register.note(
+            db, "guest_unsubscribed", f"lead_{lead_id}", data={"what": "lead", "id": str(lead_id)},
+            best_effort=True,
+        )
         leads.withdraw(db, lead_id)
     db.commit()
 

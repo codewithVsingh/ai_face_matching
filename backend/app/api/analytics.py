@@ -20,6 +20,7 @@ from sqlalchemy import select
 
 from app import analytics, mailtokens
 from app.audit import audit
+from app.closed import workspace_closed
 from app.deps import CurrentUser, DbSession, load_event, load_membership
 from app.models import Event, EventReportLink
 from app.proofing_export import neutralise
@@ -233,7 +234,9 @@ def _resolve(db, token: str) -> tuple[EventReportLink, Event] | None:
     if mailtokens.verify("report", token, str(link.link_version)) != link.event_id:
         return None
     event = db.scalar(select(Event).where(Event.id == link.event_id, Event.state == "active"))
-    return (link, event) if event is not None else None
+    if event is None or workspace_closed(db, event.org_id):
+        return None
+    return link, event
 
 
 @public_router.get("/{token}", response_model=analytics.Report)

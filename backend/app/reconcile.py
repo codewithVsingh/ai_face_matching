@@ -19,7 +19,7 @@ from datetime import UTC, datetime
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
-from app import register, tombstones
+from app import account, alerts, invitations, leads, register, tombstones, workspace_lifecycle
 from app.models import (
     AccessGrant,
     ConsentRecord,
@@ -30,7 +30,10 @@ from app.models import (
     GuestMatch,
     GuestSession,
     MediaAsset,
+    Organization,
     RegisterApplied,
+    RsvpResponse,
+    User,
     UserSession,
 )
 from app.register import Record
@@ -162,6 +165,25 @@ def _apply(db: Session, storage, rec: Record) -> None:
         if rec.data.get("keep"):  # the session that made the change was never revoked by it
             conds.append(UserSession.id != uuid.UUID(rec.data["keep"]))
         db.execute(update(UserSession).where(*conds).values(revoked_at=now))
+    elif rec.kind == "account_deleted":
+        person = db.get(User, uuid.UUID(rec.subject))
+        if person is not None and person.deleted_at is None:
+            account.anonymise(db, person)
+    elif rec.kind == "workspace_deleted":
+        org = db.get(Organization, uuid.UUID(rec.subject))
+        if org is not None:  # its events have their own `event_deleted` records
+            for event in db.scalars(select(Event).where(Event.org_id == org.id)).all():
+                db.delete(event)
+            db.flush()
+            workspace_lifecycle.strip(db, org)
+    elif rec.kind == "guest_unsubscribed":
+        which, target = rec.data["what"], uuid.UUID(rec.data["id"])
+        if which == "alert":
+            alerts.unsubscribe(db, target)
+        elif which == "lead":
+            leads.withdraw(db, target)
+        elif (reply := db.get(RsvpResponse, target)) is not None:
+            invitations.drop_email(db, reply)
     else:  # a MAC-valid record of a kind this build does not know: refuse to guess
         raise register.RegisterError(f"unknown record kind {rec.kind!r}")
 

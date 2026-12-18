@@ -60,6 +60,9 @@ KINDS = (
     "guest_session_ended",
     "user_sessions_revoked",
     "user_session_revoked",
+    "account_deleted",
+    "workspace_deleted",
+    "guest_unsubscribed",
 )
 _NAME_RE = re.compile(r"^([a-z_]+)__([A-Za-z0-9._-]{1,200})\.json$")
 _SAFE_RE = re.compile(r"[^A-Za-z0-9._-]")

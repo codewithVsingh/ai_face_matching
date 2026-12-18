@@ -50,7 +50,24 @@ type Options = {
   signal?: AbortSignal
 }
 
+/** Set by a screen that can ask for the password again (the admin console). Resolves true once typed. */
+let reauthHandler: (() => Promise<boolean>) | null = null
+export function setReauthHandler(handler: (() => Promise<boolean>) | null) {
+  reauthHandler = handler
+}
+
 export async function api<T = void>(path: string, opts: Options = {}): Promise<T> {
+  try {
+    return await request<T>(path, opts)
+  } catch (e) {
+    if (e instanceof ApiError && e.code === 'reauth_required' && reauthHandler && (await reauthHandler())) {
+      return request<T>(path, opts)
+    }
+    throw e
+  }
+}
+
+async function request<T = void>(path: string, opts: Options = {}): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json', ...opts.headers }
   if (activeWorkspaceId && path.startsWith('/api/') && !path.startsWith('/api/guest') && !path.startsWith('/api/invite')) headers['X-Workspace-Id'] = activeWorkspaceId
   let body = opts.body

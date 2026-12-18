@@ -11,6 +11,8 @@ export type Membership = {
   onboarding_status?: 'pending' | 'completed' | 'skipped'
   logo_url?: string | null
   capabilities?: string[]
+  /** 22.2: an owner asked for this workspace to be deleted */
+  deletion_due_at?: string | null
 }
 export type Me = {
   id: string
@@ -24,6 +26,9 @@ export type Me = {
   email_verified?: boolean
   /** Phase 22: set only from the server command line; opens the platform administration console */
   is_platform_admin?: boolean
+  /** 22.2: set while the account is waiting to be deleted (it can still be kept) */
+  deletion_due_at?: string | null
+  totp_enabled?: boolean
 }
 
 export type Workspace = {

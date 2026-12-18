@@ -45,6 +45,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from app import mailer, mailtext, mailtokens, outbox
+from app.closed import workspace_closed
 from app.config import get_settings
 from app.gallery_design import HeadingFont, Mode
 from app.models import (
@@ -309,6 +310,8 @@ def resolve(db: Session, token: str) -> tuple[Invitation, Event] | None:
         return None
     event = db.get(Event, inv.event_id)
     if event is None or event.state != "active" or not inv.live or not inv.published:
+        return None
+    if workspace_closed(db, event.org_id):
         return None
     return inv, event
 

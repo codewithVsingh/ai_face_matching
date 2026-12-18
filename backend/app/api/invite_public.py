@@ -17,6 +17,7 @@ from sqlalchemy import select
 
 from app import invitations as rules
 from app import mailer, mailtokens, notifications, removals
+from app import register as deletion_register
 from app.api.assets import file_response
 from app.api.guest import Storage
 from app.audit import audit
@@ -269,6 +270,10 @@ def _unsubscribe(request: Request, db, token: str) -> None:
     rid = mailtokens.verify("rsvp_unsub", token)
     resp = db.get(RsvpResponse, rid) if rid else None
     if resp is not None:
+        deletion_register.note(
+            db, "guest_unsubscribed", f"rsvp_{resp.id}", data={"what": "rsvp", "id": str(resp.id)},
+            best_effort=True,
+        )
         rules.drop_email(db, resp)
     db.commit()
 

@@ -95,6 +95,10 @@ def test_unsafe_runtime_configuration_is_refused_outside_development(monkeypatch
     with pytest.raises(RuntimeError, match="AFM_REGISTER_KEY"):
         web_security.validate_runtime_config()
     monkeypatch.setattr(s, "register_key", "y" * 40)
+    monkeypatch.setattr(s, "encryption_key", "")
+    with pytest.raises(RuntimeError, match="AFM_ENCRYPTION_KEY"):
+        web_security.validate_runtime_config()
+    monkeypatch.setattr(s, "encryption_key", "z" * 40)
     web_security.validate_runtime_config()  # all set: starts
 
 

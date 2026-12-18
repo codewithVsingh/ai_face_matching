@@ -206,6 +206,12 @@ _UPGRADE = "Choose a plan under Subscription to add more."
 
 
 def require_not_suspended(org: Organization) -> None:
+    if org.deletion_due_at is not None or org.deleted_at is not None:
+        raise PlanLimit(
+            "workspace_closing",
+            "This workspace is due to be deleted, so nothing can be added. An owner can stop the "
+            "deletion under Settings.",
+        )
     if org.suspended_at is not None:
         raise PlanLimit(
             "workspace_suspended",

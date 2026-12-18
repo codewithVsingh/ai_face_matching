@@ -9,9 +9,9 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 
-from app import devices, permissions, team
-from app import register as deletion_register
+from app import account, permissions, team
 from app.api.account_mail import send_verification
+from app.api.account_security import check_code
 from app.audit import audit
 from app.billing import service as billing_service
 from app.config import get_settings
@@ -40,6 +40,7 @@ class RegisterIn(BaseModel):
 class LoginIn(BaseModel):
     email: EmailStr
     password: str = Field(max_length=128)
+    code: str | None = Field(default=None, max_length=20)  # one-time code, when the account uses them
 
 
 class MembershipOut(BaseModel):
@@ -50,6 +51,7 @@ class MembershipOut(BaseModel):
     onboarding_status: str = "completed"
     logo_url: str | None = None
     capabilities: list[str] = []
+    deletion_due_at: datetime | None = None
 
 
 class MeOut(BaseModel):
@@ -62,6 +64,8 @@ class MeOut(BaseModel):
     timezone: str | None = None
     email_verified: bool = False
     is_platform_admin: bool = False
+    deletion_due_at: datetime | None = None
+    totp_enabled: bool = False
 
 
 def _start_session(
@@ -73,6 +77,7 @@ def _start_session(
         UserSession(
             user_id=user_id,
             token_hash=token_hash(token),
+            reauth_at=datetime.now(UTC),  # the password was just typed
             expires_at=datetime.now(UTC) + timedelta(days=settings.session_ttl_days),
             label=label_from_user_agent(request.headers.get("user-agent")) if request else None,
         )
@@ -114,6 +119,8 @@ def _me(db, user: User) -> MeOut:
         timezone=(user.preferences or {}).get("timezone"),
         email_verified=user.email_verified_at is not None,
         is_platform_admin=user.is_platform_admin,
+        deletion_due_at=user.deletion_due_at,
+        totp_enabled=user.totp_enabled_at is not None,
         memberships=[
             MembershipOut(
                 org_id=o.id,
@@ -125,6 +132,7 @@ def _me(db, user: User) -> MeOut:
                 if o.logo_sha256
                 else None,
                 capabilities=permissions.capabilities_of(m.role, m.permissions),
+                deletion_due_at=o.deletion_due_at,
             )
             for o, m in rows
         ],
@@ -152,6 +160,8 @@ def register(body: RegisterIn, request: Request, response: Response, db: DbSessi
                 status.HTTP_403_FORBIDDEN,
                 "This invitation was sent to a different e-mail address.",
             )
+    if account.address_taken(db, email):
+        raise HTTPException(status.HTTP_409_CONFLICT, "An account with this e-mail already exists")
     user = User(
         id=uuid.uuid4(),
         email=email,
@@ -216,6 +226,21 @@ def login(body: LoginIn, request: Request, response: Response, db: DbSession) ->
         audit(db, "user.login", actor=user.id if user else None, decision="deny")
         db.commit()
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid e-mail or password")
+    if user.totp_enabled_at is not None:
+        if not body.code:  # the password was right: ask for the code (not counted as a failure)
+            raise HTTPException(
+                status.HTTP_401_UNAUTHORIZED,
+                {"code": "totp_required", "message": "Enter the code from your authenticator app."},
+            )
+        if not check_code(user, body.code):
+            for k in keys:
+                login_limiter.record_failure(db, k)
+            audit(db, "user.login", actor=user.id, decision="deny")
+            db.commit()
+            raise HTTPException(
+                status.HTTP_401_UNAUTHORIZED,
+                {"code": "totp_invalid", "message": "That code is not right."},
+            )
     login_limiter.clear(db, f"email:{email}")
     if needs_rehash(user.password_hash):
         user.password_hash = hash_password(body.password)
@@ -281,31 +306,7 @@ def change_password(
     if body.new_password == body.current_password:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Choose a different password")
     user.password_hash = hash_password(body.new_password)
-    # Preserve this authenticated visit; invalidate every other photographer session. (D8: also
-    # noted outside the database so a restored older backup cannot revive the old sessions.)
-    current_hash = token_hash(request.cookies.get(SESSION_COOKIE, ""))
-    keep = db.scalar(select(UserSession.id).where(UserSession.token_hash == current_hash))
-    deletion_register.note(
-        db,
-        "user_sessions_revoked",
-        f"{user.id}__{int(datetime.now(UTC).timestamp() * 1000)}",
-        data={
-            "user": str(user.id),
-            "before": datetime.now(UTC).isoformat(),
-            "keep": str(keep) if keep else None,
-        },
-        best_effort=True,
-    )
-    db.execute(
-        update(UserSession)
-        .where(
-            UserSession.user_id == user.id,
-            UserSession.token_hash != current_hash,
-            UserSession.revoked_at.is_(None),
-        )
-        .values(revoked_at=datetime.now(UTC))
-    )
-    devices.revoke_all_for_user(db, user.id)  # linked desktop computers sign in again too
+    account.end_sessions(db, user.id, keep=request.state.session_id)
     audit(db, "user.password_changed", actor=user.id, object_type="user", object_id=user.id)
     db.commit()
     login_limiter.clear(db, key)

@@ -112,6 +112,9 @@ DEFAULT_LIMITS: dict[str, tuple[int, int]] = {
     "auth.reset": (20, 3600),  # using a reset link, per client IP (stops guessing)
     "auth.verify": (30, 3600),  # using a verification link, per client IP
     "auth.verify_send": (5, 3600),  # sending the verification mail again, per user
+    "account.security": (30, 3600),  # changing the account or confirming the password, per user
+    "auth.email_link": (30, 3600),  # address-change links, per client IP
+    "privacy.request": (5, 3600),  # a guest asking about their data, per client IP
     "review.act": (120, 60),  # approving or rejecting uploads, per user
     # Phase 20: the desktop uploader. A pairing code is typed by a person; a linked computer is busy
     "device.create": (20, 3600),  # new pairing codes, per user

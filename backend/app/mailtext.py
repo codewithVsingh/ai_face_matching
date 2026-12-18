@@ -63,6 +63,92 @@ def storage_alert(provider: str, percent: float, url: str):
     )
 
 
+def email_change_confirm(name: str, url: str, hours: int):
+    return (
+        "Confirm your new e-mail address",
+        f"Hello {name},\n\nOpen this link to use this address for your EventLens account (it works once "
+        f"and expires in {hours} hours):\n{url}\n\nYou will be signed out everywhere and sign in with "
+        "this address. If you did not ask for this, ignore this e-mail." + SIGNATURE,
+    )
+
+
+def email_change_notice(name: str, new_masked: str, cancel_url: str):
+    return (
+        "Your EventLens e-mail address is about to change",
+        f"Hello {name},\n\nSomeone signed in to your account asked to change its address to "
+        f"{new_masked}.\n\nIf that was you, there is nothing to do here. If it was NOT you, open this "
+        f"link to stop it and sign out everywhere, then change your password:\n{cancel_url}" + SIGNATURE,
+    )
+
+
+def email_changed(name: str, new_masked: str, undo_url: str, days: int):
+    return (
+        "Your EventLens e-mail address was changed",
+        f"Hello {name},\n\nYour account now uses {new_masked}.\n\nIf you did not do this, open this link "
+        f"within {days} days to get your old address back. It also switches off the current password, "
+        f"so you set a new one with 'Forgot password':\n{undo_url}" + SIGNATURE,
+    )
+
+
+def account_deletion(name: str, day: str, login_url: str):
+    return (
+        "Your EventLens account will be deleted",
+        f"Hello {name},\n\nYour account is due to be deleted on {day}. To keep it, sign in before then "
+        f"and choose 'Keep my account':\n{login_url}\n\nIf you did not ask for this, sign in and change "
+        "your password." + SIGNATURE,
+    )
+
+
+def account_deletion_held(name: str):
+    return (
+        "Your EventLens account was not deleted",
+        f"Hello {name},\n\nYour account was due to be deleted, but you are now the only owner of a "
+        "workspace. Hand it to someone else or delete the workspace first, then ask again." + SIGNATURE,
+    )
+
+
+def workspace_deletion(workspace: str, actor: str, day: str, url: str):
+    return (
+        f"{workspace} will be deleted on {day}",
+        f"{actor} asked for the workspace {workspace} to be deleted on {day}. Its photo links are "
+        "closed to guests from now on. After that day all photos, events and client records are "
+        f"removed for good.\n\nAny owner can stop it before then:\n{url}" + SIGNATURE,
+    )
+
+
+def workspace_deleted(workspace: str):
+    return (
+        f"{workspace} was deleted",
+        f"The workspace {workspace} and its photos, events and client records have been deleted. "
+        "Invoices we issued to it are kept, as the law requires." + SIGNATURE,
+    )
+
+
+def account_changed_by_admin(name: str, what: str):
+    return (
+        "Your EventLens account was changed",
+        f"Hello {name},\n\nThe platform's support team {what}. If you have questions, reply to this "
+        "e-mail." + SIGNATURE,
+    )
+
+
+def privacy_confirm(event: str, studio: str, confirm_url: str):
+    return (
+        f"Confirm your request to {studio}",
+        f"Someone asked {studio} about their data in the photos of {event}, using this address.\n\n"
+        f"Open this link to send the request to the studio:\n{confirm_url}\n\nIf this was not you, "
+        "ignore this e-mail and nothing is sent." + SIGNATURE,
+    )
+
+
+def privacy_answer(event: str, studio: str, done: bool, note: str | None):
+    outcome = "has carried out your request" if done else "has not carried out your request"
+    body = f"{studio} {outcome} about the photos of {event}."
+    if note:
+        body += f"\n\nTheir note:\n{note}"
+    return f"{studio} answered your request", body + SIGNATURE
+
+
 def test_message(workspace: str):
     return (
         "Test e-mail from EventLens",

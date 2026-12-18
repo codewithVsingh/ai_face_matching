@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     storage_root: Path = REPO_ROOT / "storage"
     models_dir: Path = REPO_ROOT / "models"
     secret_key: str = "dev-only-change-me"
+    # Encrypts the secrets kept in the database (one-time-code secrets, studios' payment keys). Never
+    # change it once used. In dev and tests it may stay empty (derived from secret_key).
+    encryption_key: str = ""
 
     # accounts / sessions
     allow_registration: bool = True

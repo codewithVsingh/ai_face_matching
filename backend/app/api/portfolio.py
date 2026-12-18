@@ -359,6 +359,8 @@ def sitemap(request: Request, db: DbSession) -> Response:
             Portfolio.live.is_(True),
             Portfolio.indexable.is_(True),
             Organization.suspended_at.is_(None),
+            Organization.deletion_due_at.is_(None),
+            Organization.deleted_at.is_(None),
         )
         .order_by(Portfolio.slug)
     ).all()

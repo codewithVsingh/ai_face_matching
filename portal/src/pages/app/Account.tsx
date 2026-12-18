@@ -17,6 +17,8 @@ import {
   useToast,
 } from '../../components/ui'
 import { EmailStatus } from '../../features/account/EmailConfirmation'
+import { DeleteAccountCard, EmailChangeCard, TotpCard } from '../../features/account/SecurityCards'
+import { WorkspaceSafety } from '../../features/account/WorkspaceSafety'
 import { initials } from '../../lib/account'
 import { formatDateTime } from '../../lib/format'
 import { useMe } from '../../lib/session'
@@ -88,7 +90,7 @@ export function Profile() {
             type="email"
             value={me.data?.email ?? ''}
             readOnly
-            hint="Your sign-in address. Email changes aren’t available in this version."
+            hint="Your sign-in address. You can change it below."
           />
           <EmailStatus />
           {save.error && <Alert>{save.error.message}</Alert>}
@@ -97,6 +99,7 @@ export function Profile() {
           </Button>
         </form>
       </Card>
+      <EmailChangeCard />
       <aside className="settings-note">
         <Icon name="settings" />
         <h2>
@@ -240,6 +243,8 @@ export function Security() {
         </aside>
       </div>
       <Sessions />
+      <TotpCard />
+      <DeleteAccountCard />
     </div>
   )
 }
@@ -442,9 +447,11 @@ export function NotificationSettings() {
 }
 
 export function WorkspacesTab() {
+  const me = useMe()
   const { memberships, active, switchTo } = useActiveWorkspace()
   const [creating, setCreating] = useState(false)
   return (
+    <>
     <Card>
       <SectionHeading icon="folder" title="Your workspaces">
         Each workspace has its own events, team, storage and brand.
@@ -476,6 +483,8 @@ export function WorkspacesTab() {
       </p>
       <CreateWorkspaceDialog open={creating} onClose={() => setCreating(false)} />
     </Card>
+    <WorkspaceSafety myId={me.data?.id ?? ''} />
+    </>
   )
 }
 
@@ -505,8 +514,9 @@ export function PrivacySettings() {
           </li>
         </ul>
         <p className="mt-4 text-sm text-muted">
-          Requests from guests to remove their data are handled through the event owner today. A dedicated request
-          workflow is planned.
+          Guests can ask about their data from inside a gallery. Each request is confirmed by e-mail and appears on the
+          event’s Requests page. How long records are kept is set under{' '}
+          <Link to="/app/settings/workspaces" className="text-brand-700 underline">Workspaces</Link>.
         </p>
       </Card>
     </div>

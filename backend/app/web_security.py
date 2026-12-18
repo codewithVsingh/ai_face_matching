@@ -247,6 +247,8 @@ def validate_runtime_config() -> None:
     problems = []
     if s.secret_key in ("", "dev-only-change-me") or len(s.secret_key) < 32:
         problems.append("AFM_SECRET_KEY must be set to a random value of at least 32 characters")
+    if len(s.encryption_key) < 32:
+        problems.append("AFM_ENCRYPTION_KEY must be set to a random value of at least 32 characters")
     if s.register_enabled and len(s.register_key) < 32:
         problems.append("AFM_REGISTER_KEY must be set (32+ characters) when the register is on")
     if s.public_url.startswith("http://") and "localhost" not in s.public_url:

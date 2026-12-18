@@ -88,6 +88,7 @@ class WorkspaceOut(BaseModel):
     missing: list[str]
     member_count: int
     created_at: datetime
+    deletion_due_at: datetime | None = None
 
 
 class WorkspaceCreate(BaseModel):
@@ -272,6 +273,7 @@ def workspace_out(
         missing=missing,
         member_count=team.member_count(db, org.id),
         created_at=org.created_at,
+        deletion_due_at=org.deletion_due_at,
     )
 
 

@@ -25,7 +25,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from sqlalchemy import and_, delete, func, or_, select, update
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.dialects.postgresql import aggregate_order_by, array_agg, insert
 
 from app import collections as collection_sets
 from app import consent as consent_notice
@@ -42,6 +42,7 @@ from app import (
 )
 from app.api.assets import bytes_response, file_response
 from app.audit import audit
+from app.closed import workspace_closed
 from app.config import get_settings
 from app.deps import DbSession
 from app.faces import service as face_service
@@ -405,6 +406,7 @@ def request_otp(body: OtpRequestIn, request: Request, db: DbSession) -> OtpReque
         or (grant.expires_at is not None and grant.expires_at <= now)
         or event is None
         or event.state != "active"
+        or workspace_closed(db, event.org_id)
     ):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "This link is not valid any more")
     ensure_not_paused(event, grant)
@@ -486,6 +488,8 @@ def admit(
         reason = "expired"
     elif event.state != "active":
         reason = "event_not_active"
+    elif workspace_closed(db, grant.org_id):
+        reason = "workspace_closed"
     if reason is not None:
         guest_entry_limiter.record_failure(db, ip_key)
         if grant is not None:  # the photographer's audit trail learns why; the guest does not
@@ -1033,9 +1037,11 @@ def _search(
         if settings.match_threshold is not None
         else DEFAULT_MATCH_THRESHOLD
     )
-    dist = func.min(FaceEmbedding.embedding.cosine_distance(query))
+    distance = FaceEmbedding.embedding.cosine_distance(query)
+    dist = func.min(distance)
+    best_face = array_agg(aggregate_order_by(FaceEmbedding.id, distance.asc()))[1]
     ranked = db.execute(
-        select(FaceEmbedding.asset_id, dist)
+        select(FaceEmbedding.asset_id, dist, best_face)
         .join(
             MediaAsset,
             (MediaAsset.id == FaceEmbedding.asset_id)
@@ -1054,7 +1060,8 @@ def _search(
     del query
 
     # 5. authorisation re-check on every result, then remember only the ordered ids
-    order = {asset_id: i for i, (asset_id, _) in enumerate(ranked)}
+    order = {asset_id: i for i, (asset_id, _, _) in enumerate(ranked)}
+    faces = {asset_id: face_id for asset_id, _, face_id in ranked}
     allowed = (
         db.scalars(
             select(MediaAsset).where(MediaAsset.id.in_(list(order)), *visible_asset_filter(ctx))
@@ -1067,7 +1074,8 @@ def _search(
     for rank, a in enumerate(assets):
         db.add(
             GuestMatch(
-                guest_session_id=ctx.session.id, asset_id=a.id, event_id=a.event_id, rank=rank
+                guest_session_id=ctx.session.id, asset_id=a.id, event_id=a.event_id, rank=rank,
+                face_id=faces[a.id],
             )
         )
     audit(

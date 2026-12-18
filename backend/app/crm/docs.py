@@ -22,6 +22,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import mailtokens
+from app.closed import workspace_closed
 from app.crm import money
 from app.crm.common import conflict, invalid, settings_of
 from app.models import Contact, CrmDoc, Job, Organization, Payment
@@ -215,7 +216,7 @@ def doc_for_token(db: Session, token: str) -> CrmDoc | None:
         return None
     if mailtokens.verify("doc", token, str(doc.link_version)) != doc.id:
         return None
-    return doc
+    return None if workspace_closed(db, doc.org_id) else doc
 
 
 def enquiry_token(org_id: uuid.UUID, version: int) -> str:

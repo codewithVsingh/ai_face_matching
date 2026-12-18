@@ -6,7 +6,8 @@ import { GuestLayout } from './components/layout/GuestLayout'
 import { ToastProvider } from './components/ui'
 import { queryClient, RequireAuth, RequireGuest } from './lib/session'
 import { Login, Register } from './pages/Auth'
-import { ForgotPassword, ResetPassword, VerifyEmail } from './pages/AccountLinks'
+import { EmailChangeLink, ForgotPassword, PrivacyConfirm, ResetPassword, VerifyEmail } from './pages/AccountLinks'
+import { AdminSecurity } from './pages/admin/AdminSecurity'
 import AdminInvoiceDetail from './pages/admin/AdminInvoiceDetail'
 import AdminLayout from './pages/admin/AdminLayout'
 import { AdminOperations } from './pages/admin/AdminOperations'
@@ -112,6 +113,9 @@ export function AppRoutes() {
         <Route path="forgot-password" element={<ForgotPassword />} />
         <Route path="reset-password" element={<ResetPassword />} />
         <Route path="verify-email" element={<VerifyEmail />} />
+        <Route path="confirm-email" element={<EmailChangeLink action="confirm" />} />
+        <Route path="cancel-email-change" element={<EmailChangeLink action="cancel" />} />
+        <Route path="undo-email-change" element={<EmailChangeLink action="undo" />} />
         <Route path="invite/:token" element={<InviteAccept />} />
         <Route path="*" element={<NotFound />} />
       </Route>
@@ -144,6 +148,7 @@ export function AppRoutes() {
         <Route path="invoices" element={<AdminInvoices />} />
         <Route path="invoices/:invoiceId" element={<AdminInvoiceDetail />} />
         <Route path="settings" element={<AdminSettings />} />
+        <Route path="security" element={<AdminSecurity />} />
         <Route path="webhooks" element={<AdminWebhooks />} />
       </Route>
 
@@ -249,6 +254,7 @@ export function AppRoutes() {
       <Route path="g/alerts/confirm" element={<GuestAlertConfirm />} />
       <Route path="g/alerts/unsubscribe" element={<GuestAlertUnsubscribe />} />
       <Route path="guest/ended" element={<GuestEnded />} />
+      <Route path="privacy-request" element={<PrivacyConfirm />} />
       <Route
         path="guest"
         element={

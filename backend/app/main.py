@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.api import (
     account,
     account_mail,
+    account_security,
     account_settings,
     activity,
     admin,
@@ -48,12 +49,14 @@ from app.api import (
     proofing,
     removal_requests,
     uploads,
+    workspace_safety,
     workspaces,
 )
 from app.api import analytics as analytics_api
 from app.api import device as device_api
 from app.api import leads as leads_api
 from app.api import portfolio as portfolio_api
+from app.api import privacy as privacy_api
 from app.api import sponsors as sponsors_api
 from app.config import get_settings
 from app.db import get_db
@@ -110,6 +113,11 @@ async def _rate_limited(_request: Request, exc: RateLimited) -> JSONResponse:
 
 app.include_router(auth.router)
 app.include_router(account.router)
+app.include_router(account_security.router)
+app.include_router(workspace_safety.router)
+app.include_router(privacy_api.guest_router)
+app.include_router(privacy_api.public_router)
+app.include_router(privacy_api.router)
 app.include_router(events.router)
 app.include_router(event_team.router)
 app.include_router(dashboard.router)

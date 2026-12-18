@@ -34,6 +34,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.closed import workspace_closed
 from app.gallery_design import BodyFont, HeadingFont, Mode, Theme
 from app.invitations import MAPS_HOSTS, clean_line
 from app.models import MediaAsset, Organization, Portfolio
@@ -401,6 +402,6 @@ def live_by_slug(db: Session, slug: str) -> tuple[Portfolio, Organization, dict,
         return None
     content = parse(row.published.get("content"))
     org = db.get(Organization, row.org_id)
-    if content is None or org is None or org.suspended_at is not None:
+    if content is None or org is None or org.suspended_at is not None or workspace_closed(db, row.org_id):
         return None  # a suspended workspace's page is offline (Phase 22); nothing is deleted
     return row, org, row.published.get("studio") or {}, content

@@ -19,7 +19,7 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | D8-P7 | Backup retention period to state publicly; where the deletion register lives in production (separate/object-lock volume) and who holds its key | High | 23 |
 | P7-1 | **ClamAV installed locally 2026-12-15** (docker `afm_clamav`, 127.0.0.1:3310, signatures 28212) and `AFM_MALWARE_SCAN_MODE=required` set in `.env.local`; detection verified with the EICAR test string. Still to do for production: run it as a managed service with signature updates and monitoring, and record the DB version when certifying | Med | 23 |
 | P6-B01/B02/B27 | **Partially closed (B2 live-tested 2026-12-17)**: Backblaze B2 (`photolens`, `us-west-004`) passed 11/11 certification checks (`PHASE_06_CLOUD_PROVIDER_VALIDATION.md`, `cert-b2.json`) and is active locally as `b2`. **This bucket is for testing only; production gets its own separate B2 plan (owner, 2026-12-18).** IDrive e2 still needs live certification and production primary/backup/retention decisions remain for Phase 23 | High | 23 |
-| P6-B26/R1 | Retention policy (nothing expires by itself today) | Med | with D3 |
+| P6-B26/R1 | Retention: studios can now choose periods (22.2); no default period is set | Med | with D3 |
 | P8-1 | Support e-mail address (`AFM_SUPPORT_EMAIL`): **Phase 14 uses it as the Reply-To of every system e-mail (verified locally)**; the owner still has to set it for the real installation. Until set, Help & Support says honestly that no contact is configured | Low | owner |
 | P14-1 | **Choose the SMTP provider and sending domain, set `AFM_SMTP_*` + `AFM_MAIL_FROM_ADDRESS`, publish SPF/DKIM/DMARC.** Until then e-mail is honestly shown as "not set up" and nothing is sent. Phase 14 was verified against a local test mail server only (never a real provider, never a real address). **Since Phase 17 this also decides whether invitation confirmations and reminders reach anyone** | High for commercial | owner, before 23 |
 | D13 | **Try the Lightroom file-name list in your own Lightroom (Phase 16, new).** The proofing export can write the chosen photos as one line (`IMG_0001, IMG_0002, ...`, no extension by default) for Lightroom Classic's Library Filter > Text > File Name > **Contains**. It follows what Adobe Community posts describe; **no Lightroom is installed here, so it has not been tried**. Please paste a real list into your Lightroom and tell me whether it selects the right photos (and with or without the extension) | Med | owner |
@@ -41,8 +41,7 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | P8-5 | **Partly done in Phase 14**: notifications have an optional e-mail copy per category (in-app + e-mail only). No WhatsApp, SMS, digest or push (decided: not built) | Low | - |
 | P8-6 | **Closed in Phase 22** (billing engine with a simulated gateway only; see P22-1 to P22-15 for what is left: no live payment, ladder not gated, add-ons limited) | closed | - |
 | P8-7 | **Closed in Phase 19**: Galleries (Phase 15) and the Studio CRM (Phase 19) are real modules; no disabled "Soon" item remains in the sidebar | closed | - |
-| P8-8 | Workspace deletion, ownership transfer UI and workspace rename history are not built (the last owner cannot leave; create is limited to 10 owned workspaces) | Low | 09 |
-| P8-9 | Account-level e-mail change and account deletion are not available | Med | 09 / privacy workflow |
+| P8-8 | Workspace rename history is not kept (deletion and ownership transfer were built in 22.2; create is limited to 10 owned workspaces) | Low | 22.7 |
 | P8-10 | Studio logo is stored in the database (<= 512 px). Fine for a profile image; move to object storage if logos are reused in galleries or invitations | Low | 11 |
 | P8-11 | Notifications poll every 60 s (Phase 14: paused while the tab is hidden, refreshed on focus); no push/websocket; sessions list has no location/IP (on purpose) | Low | - |
 | P8-12 | Portal bundle is one 563 kB chunk (no code splitting); lint shows only "fast refresh" style warnings | Low | 23 |
@@ -54,7 +53,7 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | P7-6 | Per-IP ceiling is per process; behind a proxy `AFM_TRUST_FORWARDED_FOR` must be right | Med | 23 |
 | P7-7 | Register limits: forgeable with directory + key; a record deleted before the DB applied it is undetectable; archive state is not registered | Med | 23 |
 | P7-8 | No load/abuse-at-scale test; no independent penetration test | High | 23 |
-| P7-9 | Guest privacy-request workflow, children policy, e-mail consent text | High | 11 / D3 |
+| P7-9 | Children policy and e-mail consent text (the guest privacy-request workflow was built in 22.2) | High | D3 (lawyer) |
 | P6-B03 | **Closed in Phase 20, as scoped (see C-11 and D17).** The server still accepts only JPEG, PNG and WebP and still refuses HEIC/RAW (the message now points to the desktop app). The desktop app prepares them on the photographer's computer: RAW uploads its embedded preview JPEG; HEIC is converted only if a decoder is already installed (`pillow-heif` is still not adopted, GPLv2 wheel, so nothing is bundled). What remains is the licence choice in D17(b) and full-size RAW decode (P20-4) | Med | D17 |
 | P6-B04 | Dropping a *directory* onto the page keeps its hierarchy only where the browser exposes `webkitGetAsEntry`; the picker ("Upload folder") is the supported path and is built. Trash is rich now (Phase 10) | Low | 23 |
 | P6-B16 | Quota policy beyond originals (derivatives, trash) | Low | 22 |
@@ -120,7 +119,6 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 |---|---|---|---|
 | P14-2 | **Closed in Phase 22**: e-mail confirmation and password reset (signed, expiring, single-use links; same answer for every address; reset signs out everywhere). Billing mail goes only to confirmed addresses. Delivery still needs an SMTP provider (D10) | closed | - |
 | P14-3 | No bounce or complaint handling: a refused recipient marks the message failed (code only) and nothing more; no suppression list for repeated hard bounces | Med | 23 |
-| P14-4 | **A database restored from an older backup could bring back an alert address that was unsubscribed or deleted** (the deletion register has no `guest_unsubscribed` kind; it would be a small addition to `reconcile`). Subscriptions only live while the event does | Med | 23 (with D8) |
 | P14-5 | The return link in an alert e-mail is as sensitive as the gallery link itself (anyone who gets the e-mail can open the gallery); a password-protected link still asks for the password. The guest page says so | Low | - |
 | P14-6 | Rotating `AFM_SECRET_KEY` invalidates every confirm, unsubscribe and return link already mailed (tokens are derived, not stored) | Low | 23 |
 | P14-7 | WhatsApp Business API, SMS and push are not built (WhatsApp stays click-to-chat). "Tell me when photos of ME appear" needs retained face templates and was rejected | Low | - |
@@ -272,7 +270,7 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | P22-9 | Photos indexed before Phase 22 have no quality-gate fingerprint and are **not** treated as stale (nothing to compare); they get one the next time they are scanned. The re-scan sweep runs every 10 minutes | Low | - |
 | P22-10 | **Up to 10 free Pinhole workspaces per studio account** (the Phase 8 creation limit) is a way to multiply free limits; no abuse control beyond that | Med | D19 |
 | P22-11 | **Abandoned uploads hold Frames until they expire** (upload sessions in flight count); a failed browser upload frees its place when the session expires, not at once | Low | - |
-| P22-12 | The platform administrator console has no re-authentication prompt or second approver (reason + audit + owner-visible Activity only); admins are granted from the server command line only | Med | 23 |
+| P22-12 | The administrator console has no second approver (re-authentication and one-time codes were added in 22.2); admins are granted from the server command line only | Low | 23 |
 | P22-13 | Billing and account mail is delivered only when an SMTP provider is configured (**D10**); until then the portal says so and the in-app bell is the only notice. One reminder per period, no dunning series | Med | D10 |
 | P22-14 | An administrator override replaces the whole limit (add-ons are not added on top); the console labels it "Set limits". The monthly revenue figure in the admin overview is an estimate from catalogue prices, not accounting | Low | - |
 | P22-15 | The approval queue covers collaborator and organizer uploads only (photographers and admins publish directly); rejecting needs no confirmation (it goes to Trash and can be restored, into the queue). Pending photos still count as Frames | Low | - |
@@ -281,7 +279,6 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 
 | # | Limit | Sev | Phase |
 |---|---|---|---|
-| P22A-2 | Disabling an account or changing its type is audited with a reason but the person is not told and it does not appear in any workspace's Activity (**D20**) | Med | D20 |
 | P22A-4 | **The B2 test bucket holds the only copy of the development photos**: local copies were removed after the move, and database dumps taken before it point at files that no longer exist | Med | 23 |
 | P22A-5 | **Production storage is not set up**: a separate B2 plan, bucket, restricted key, CORS origin and certification run are needed | High | 23 |
 | P22A-7 | Offline payments are recorded by hand; the platform does not check them against a bank or UPI statement | Med | by design; D19 |
@@ -292,6 +289,22 @@ Added in 22.1:
 |---|---|---|---|
 | P221-1 | A storage cap still refuses nothing; platform administrators are warned (console, and e-mail when a mail server is set up) | Low | by design |
 | P221-2 | Several admin tables scroll sideways inside their card on a phone | Low | 22.7 |
+
+## C-15. Closed in 22.2
+
+- **P8-9** change the account e-mail and delete the account; **P8-8** (most of it) delete a workspace and hand it to someone else.
+- **P7-9** (the workflow) guest privacy requests, including "remove my face" with a confirmed address.
+- **P14-4** unsubscriptions survive a restore.
+- **P22-12** (most of it) and **P22A-2 / D20(a)**: password again for risky administrator actions, one-time codes, and the person is told when an administrator changes their account.
+
+## B17. New in 22.2 (known limits)
+
+| Id | Item | Sev | Phase |
+|---|---|---|---|
+| P222-1 | "Remove my face" covers only photos matched by the guest's own selfie search in that visit (at most 200); other photos still need the People tab | Med | with D2 |
+| P222-2 | The confirmation mails (address change, privacy request) need a mail server; without one the address cannot be changed and guests are shown the studio's contact instead | Med | keys step |
+| P222-3 | An administrator without one-time codes is refused by the whole console outside development: the first one must be set up under My sign-in | Low | 23 (go-live list) |
+| P222-4 | A workspace deletion does not cancel a gateway subscription (none exists yet) | Med | 22.4 |
 
 ## C-14. Closed in 22.1
 

@@ -372,6 +372,13 @@ def _cmd_admin(args: argparse.Namespace) -> int:
         if user is None:
             print("error: no account with that e-mail address", file=sys.stderr)
             return 1
+        if args.action == "totp-reset":  # the phone and every recovery code were lost
+            user.totp_secret_enc = user.totp_enabled_at = user.totp_last_step = None
+            user.recovery_codes = []
+            audit(db, "admin.totp_reset", actor=None, object_type="user", object_id=user.id, via="command_line")
+            db.commit()
+            _json({"email": user.email, "one_time_codes": False})
+            return 0
         want = args.action == "grant"
         if user.is_platform_admin != want:
             user.is_platform_admin = want
@@ -497,7 +504,7 @@ def main(argv: list[str] | None = None) -> int:
     rg_.set_defaults(fn=_cmd_register)
 
     ad_ = sub.add_parser("admin", help="platform administrators (command line only)")
-    ad_.add_argument("action", choices=["grant", "revoke", "list", "create"])
+    ad_.add_argument("action", choices=["grant", "revoke", "list", "create", "totp-reset"])
     ad_.add_argument("--email")
     ad_.add_argument("--name")
     ad_.add_argument("--password-stdin", action="store_true", help="read the password from standard input")

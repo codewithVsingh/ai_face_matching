@@ -17,6 +17,7 @@ from sqlalchemy import select
 
 from app import mailtokens, notifications
 from app.audit import audit
+from app.closed import workspace_closed
 from app.crm import docs as crmdocs
 from app.crm import intake
 from app.crm.common import line, opt_block, opt_line, settings_of
@@ -43,7 +44,7 @@ def _org_for_enquiry(db, token: str) -> tuple[Organization, object]:
     if org_id is None:
         raise _nf()
     org = db.get(Organization, org_id)
-    if org is None:
+    if org is None or workspace_closed(db, org_id):
         raise _nf()
     s = settings_of(db, org_id)
     if mailtokens.verify("enquiry", token, str(s.enquiry_link_version)) != org.id or not s.enquiry_enabled:

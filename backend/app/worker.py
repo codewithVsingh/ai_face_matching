@@ -21,6 +21,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, sessionmaker
 
 from app import (
+    account,
     alerts,
     devices,
     exports,
@@ -29,13 +30,16 @@ from app import (
     jobs,
     leads,
     outbox,
+    privacy,
     profiling,
     removals,
     rescan,
+    retention,
     scanning,
     storage_capacity,
     tombstones,
     uploads,
+    workspace_lifecycle,
 )
 from app.audit import audit
 from app.billing import lifecycle as billing_lifecycle
@@ -617,6 +621,21 @@ def main(argv: list[str] | None = None) -> int:
             _guarded(
                 "automatic re-scan after a settings change",
                 lambda: _with_db(lambda db, _s: rescan.sweep(db), storage),
+            )
+            _guarded(
+                "account deletions", lambda: _with_db(lambda db, _s: account.sweep(db), storage)
+            )
+            _guarded(
+                "workspace deletions",
+                lambda: _with_db(lambda db, s: workspace_lifecycle.sweep(db, s), storage),
+            )
+            _guarded(
+                "studio retention choices",
+                lambda: _with_db(lambda db, _s: retention.studio_sweep(db), storage),
+            )
+            _guarded(
+                "privacy request tidy-up",
+                lambda: _with_db(lambda db, _s: privacy.sweep(db), storage),
             )
             _guarded(
                 "storage nearly full",

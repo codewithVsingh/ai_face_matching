@@ -17,7 +17,17 @@ from pydantic import (
 )
 from sqlalchemy import and_, delete, func, or_, select, update
 
-from app import alerts, delivery, exports, jobs, permissions, tombstones, usage, watermark
+from app import (
+    alerts,
+    delivery,
+    exports,
+    jobs,
+    permissions,
+    tombstones,
+    usage,
+    watermark,
+    workspace_lifecycle,
+)
 from app.audit import audit
 from app.billing import entitlements
 from app.deps import (
@@ -38,20 +48,17 @@ from app.models import (
     AuditEvent,
     Event,
     EventAssignment,
-    ExportJob,
     FaceEmbedding,
     GuestMatch,
     MediaAsset,
     Membership,
     ProcessingJob,
-    StorageObject,
     UploadSession,
     User,
     WorkerHeartbeat,
 )
 from app.storage import get_storage
-from app.storage.base import StorageAdapter, StorageError, export_key
-from app.storage.registry import resolve
+from app.storage.base import StorageAdapter
 from app.team import event_assign as team_assign
 
 WORKER_ALIVE_SECONDS = 45  # the worker writes a heartbeat every 10 s
@@ -780,61 +787,6 @@ def delete_event(
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "The name you typed does not match this event."
         )
-    keys = [
-        tombstones.entry(b, k)
-        for b, k in db.execute(
-            select(StorageObject.backend, StorageObject.key)
-            .join(MediaAsset, MediaAsset.id == StorageObject.asset_id)
-            .where(MediaAsset.event_id == event.id)
-        )
-    ]
-    # download ZIPs: the key follows from the export id, so even one still being built is covered
-    # (one being built has no recorded provider yet: cover the provider new files go to as well)
-    for e in db.scalars(
-        select(ExportJob).where(ExportJob.event_id == event.id, ExportJob.state != "expired")
-    ):
-        zip_key = export_key(e.org_id, e.event_id, e.id)
-        keys.append(tombstones.entry(e.storage_backend, zip_key))
-        if e.storage_backend is None:
-            keys.append(tombstones.entry(storage.name, zip_key))
-    # uploads still in flight: their staging objects (and any half-sent multipart upload) go too
-    in_flight = db.execute(
-        select(
-            UploadSession.provider,
-            UploadSession.bucket,
-            UploadSession.staging_key,
-            UploadSession.upload_id,
-        ).where(UploadSession.event_id == event.id, UploadSession.state.in_(UPLOAD_ACTIVE_STATES))
-    ).all()
-    keys += [tombstones.entry(provider, key) for provider, _bucket, key, _uid in in_flight]
-    asset_count = _asset_count(db, event.id, include_trashed=True)
-    tombstone = tombstones.record(
-        db,
-        org_id=event.org_id,
-        event_id=event.id,
-        kind="event",
-        subject_id=event.id,
-        keys=keys,
-        asset_count=asset_count,
-        actor=user.id,
-    )
-    tombstone_id = tombstone.id
-    audit(
-        db,
-        "event.delete",
-        org_id=event.org_id,
-        event_id=event.id,
-        actor=user.id,
-        object_type="event",
-        object_id=event.id,
-        assets=asset_count,
-    )
-    db.delete(event)  # cascades to albums, assets, links, guest sessions, matches, exports, jobs
+    purged = workspace_lifecycle.purge_event(db, storage, event, user.id)
     db.commit()
-    for provider, bucket, key, upload_id in in_flight:
-        if upload_id:  # a half-sent multipart upload is invisible to delete(): abort it explicitly
-            try:
-                resolve(storage, provider, bucket).abort_multipart(key, upload_id)
-            except StorageError:
-                log.warning("could not abort an upload of a deleted event; the sweep will")
-    tombstones.run_and_commit(db, storage, [tombstone_id])
+    workspace_lifecycle.finish_purge(db, storage, [purged])

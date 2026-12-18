@@ -106,6 +106,15 @@ class Organization(Base):
     # the public portfolio goes offline). Nothing is deleted or hidden from the owner.
     suspended_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     suspended_reason: Mapped[str | None] = mapped_column(sa.Text)
+    # 22.2: an owner asked for the workspace to be deleted. Until `deletion_due_at` it can be undone;
+    # then everything is removed and the row stays as an empty shell (`deleted_at`), because the
+    # invoices issued to it must be kept.
+    deletion_requested_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    deletion_due_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    deletion_requested_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("app_user.id", ondelete="SET NULL")
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     created_at: Mapped[datetime] = created()
     __table_args__ = (
         CheckConstraint("length(trim(name)) > 0", name="name_not_blank"),
@@ -130,6 +139,21 @@ class User(Base):
     # platform-admin flag is set only from the server command line, never through the API.
     email_verified_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     is_platform_admin: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("false"))
+    # 22.2: a change of address waits for the link sent to the new one; the old one can undo it for
+    # a while (and nobody else may register it meanwhile).
+    pending_email: Mapped[str | None] = mapped_column(sa.Text)
+    previous_email: Mapped[str | None] = mapped_column(sa.Text)
+    previous_email_until: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    # 22.2: account deletion, undoable until `deletion_due_at`; afterwards the row is anonymised
+    # (`deleted_at`) so records that must be kept still point somewhere.
+    deletion_requested_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    deletion_due_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    deleted_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    # 22.2: one-time codes. The secret is encrypted (app.secretbox); recovery codes are hashes.
+    totp_secret_enc: Mapped[str | None] = mapped_column(sa.Text)
+    totp_enabled_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    totp_last_step: Mapped[int | None] = mapped_column(sa.BigInteger)
+    recovery_codes: Mapped[list] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
     created_at: Mapped[datetime] = created()
     __table_args__ = (
         UniqueConstraint("email"),
@@ -215,6 +239,8 @@ class UserSession(Base):
     expires_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     label: Mapped[str | None] = mapped_column(sa.Text)  # coarse "Chrome on Windows"; no IP address
+    # 22.2: when the password was last typed in this session (risky actions need it to be recent)
+    reauth_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     created_at: Mapped[datetime] = created()
     __table_args__ = (UniqueConstraint("token_hash"), Index("ix_user_session_user_id", "user_id"))
 
@@ -735,6 +761,9 @@ class GuestMatch(Base):
     asset_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid, primary_key=True)
     event_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
     rank: Mapped[int] = mapped_column(sa.Integer)
+    # 22.2: which detected face on the photo matched, so a "remove my face" request can name it. No
+    # score; the face row may be gone by the time it is used.
+    face_id: Mapped[int | None] = mapped_column(sa.BigInteger)
     created_at: Mapped[datetime] = created()
     __table_args__ = (
         ForeignKeyConstraint(
@@ -1074,6 +1103,9 @@ class RegisterApplied(Base):
 MESSAGE_STATES = ("queued", "sending", "sent", "failed")
 REMOVAL_STATES = ("open", "hidden", "trashed", "dismissed")
 SUBSCRIPTION_STATES = ("pending", "active")
+PRIVACY_KINDS = ("remove_face", "delete_data", "copy", "other")
+PRIVACY_STATES = ("unconfirmed", "open", "done", "declined")
+MAX_PRIVACY_MESSAGE_CHARS = 1000
 MAX_REMOVAL_REASON_CHARS = 300
 
 
@@ -1197,6 +1229,42 @@ class GuestSubscription(Base):
         ),
         Index("ix_guest_subscription_grant_id", "grant_id"),
         Index("ix_guest_subscription_state_created_at", "state", "created_at"),
+    )
+
+
+class PrivacyRequest(Base):
+    """A guest asking the studio about their own data (22.2), confirmed by a link sent to their
+    address. The studio decides and answers. `faces` lists the faces their selfie search matched when
+    they asked (photo and face ids only) so the studio can remove that face data in one step. The
+    address is deleted a while after the answer."""
+
+    __tablename__ = "privacy_request"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    event_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    kind: Mapped[str] = mapped_column(sa.Text)
+    email: Mapped[str | None] = mapped_column(sa.Text)
+    message: Mapped[str | None] = mapped_column(sa.Text)
+    faces: Mapped[list] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    state: Mapped[str] = mapped_column(sa.Text, server_default="unconfirmed")
+    created_at: Mapped[datetime] = created()
+    confirmed_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    resolved_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    resolved_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("app_user.id", ondelete="SET NULL")
+    )
+    resolution: Mapped[str | None] = mapped_column(sa.Text)
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["event_id", "org_id"], ["event.id", "event.org_id"], ondelete="CASCADE"
+        ),
+        CheckConstraint(_in("kind", PRIVACY_KINDS), name="kind_valid"),
+        CheckConstraint(_in("state", PRIVACY_STATES), name="state_valid"),
+        CheckConstraint(
+            f"message IS NULL OR length(message) <= {MAX_PRIVACY_MESSAGE_CHARS}",
+            name="message_length",
+        ),
+        Index("ix_privacy_request_org_id_state", "org_id", "state"),
     )
 
 

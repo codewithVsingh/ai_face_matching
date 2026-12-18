@@ -32,6 +32,11 @@ PUBLIC_STAFF = {
     ("POST", "/api/auth/verify-email"),
     ("POST", "/api/auth/forgot-password"),
     ("POST", "/api/auth/reset-password"),
+    # 22.2: the buttons behind the address-change and privacy-request mails (signed, expiring token)
+    ("POST", "/api/auth/email/confirm"),
+    ("POST", "/api/auth/email/cancel"),
+    ("POST", "/api/auth/email/undo"),
+    ("POST", "/api/privacy/confirm"),
     # Phase 17: an invitation page is public on purpose. The derived link token in the path is the
     # credential (unknown, forged, replaced and switched-off links all answer the same 404), a reply is
     # changed only with its own edit token, and the e-mail links each carry a signed token.

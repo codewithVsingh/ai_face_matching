@@ -13,11 +13,20 @@ import uuid
 from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import func, or_, select
 
-from app import mailer, notifications, permissions, storage_capacity, storageops, usage
+from app import (
+    account,
+    mailer,
+    mailtext,
+    notifications,
+    permissions,
+    storage_capacity,
+    storageops,
+    usage,
+)
 from app.audit import audit
 from app.billing import catalog, entitlements, gateway, invoices, service
 from app.config import get_settings
@@ -56,7 +65,40 @@ from app.ratelimit import enforce
 from app.storage import get_storage
 from app.storage.providers import PROFILES
 
-router = APIRouter(prefix="/api/admin", tags=["admin"])
+REAUTH_WINDOW = timedelta(minutes=15)
+
+
+def admin_guard(request: Request, admin: PlatformAdmin) -> None:
+    """22.2: outside development an administrator needs one-time codes; anything that changes something
+    also needs the password typed in the last 15 minutes. (Everyone else already got a 404.)"""
+    if get_settings().env not in ("dev", "test") and admin.totp_enabled_at is None:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            {"code": "totp_setup_required",
+             "message": "Turn on one-time codes (My sign-in) to use the admin console."},
+        )
+    if request.method in ("GET", "HEAD", "OPTIONS"):
+        return
+    typed = request.state.reauth_at
+    if typed is None or datetime.now(UTC) - typed > REAUTH_WINDOW:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            {"code": "reauth_required", "message": "Type your password again to continue."},
+        )
+
+
+def _tell_person(db, person: User, what: str) -> None:
+    """D20: whoever an administrator changes is told, by e-mail and in the app."""
+    account.mail_account(db, person, "account.admin_change", mailtext.account_changed_by_admin(person.display_name, what))
+    org_id = account.first_org(db, person.id)
+    if org_id is not None:
+        notifications.notify(
+            db, org_id, [person.id], "account.admin_change", "Platform support changed your account",
+            body=f"They {what}.", link="/app/settings/security",
+        )
+
+
+router = APIRouter(prefix="/api/admin", tags=["admin"], dependencies=[Depends(admin_guard)])
 
 Reason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=300)]
 
@@ -94,7 +136,7 @@ def _tell_owners(db, org_id: uuid.UUID, title: str, body: str | None = None) -> 
 @router.get("/overview")
 def overview(admin: PlatformAdmin, db: DbSession) -> dict:
     _read(db, admin)
-    total = db.scalar(select(func.count()).select_from(Organization)) or 0
+    total = db.scalar(select(func.count()).select_from(Organization).where(Organization.deleted_at.is_(None))) or 0
     suspended = db.scalar(select(func.count()).where(Organization.suspended_at.is_not(None))) or 0
     by_plan: dict[str, int] = {}
     for key, n in db.execute(select(Subscription.plan_key, func.count()).group_by(Subscription.plan_key)):
@@ -118,7 +160,7 @@ def overview(admin: PlatformAdmin, db: DbSession) -> dict:
             BillingInvoice.provider.is_distinct_from("fake"),  # practice payments are not money
         )
     )
-    users_total = db.scalar(select(func.count()).select_from(User)) or 0
+    users_total = db.scalar(select(func.count()).select_from(User).where(User.deleted_at.is_(None))) or 0
     users_active = db.scalar(select(func.count()).where(User.is_active.is_(True))) or 0
     users_verified = db.scalar(select(func.count()).where(User.email_verified_at.is_not(None))) or 0
     by_acct: dict[str, int] = {}
@@ -227,7 +269,7 @@ def workspaces(
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> dict:
     _read(db, admin)
-    query = select(Organization)
+    query = select(Organization).where(Organization.deleted_at.is_(None))
     if q:
         like = f"%{q.strip()}%"
         owner_match = (
@@ -1136,7 +1178,7 @@ def webhooks(
 # users & access directory
 # =========================================================================================
 def _user_summary(db) -> dict:
-    total = db.scalar(select(func.count()).select_from(User)) or 0
+    total = db.scalar(select(func.count()).select_from(User).where(User.deleted_at.is_(None))) or 0
     active = db.scalar(select(func.count()).where(User.is_active.is_(True))) or 0
     verified = db.scalar(select(func.count()).where(User.email_verified_at.is_not(None))) or 0
     admins = db.scalar(select(func.count()).where(User.is_platform_admin.is_(True))) or 0
@@ -1176,7 +1218,7 @@ def users(
     _read(db, admin)
     if role and role not in ROLES:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown role filter")
-    query = select(User)
+    query = select(User).where(User.deleted_at.is_(None))
     if q:
         like = f"%{q.strip()}%"
         query = query.where(User.email.ilike(like) | User.display_name.ilike(like))
@@ -1343,6 +1385,8 @@ def set_user_account_type(
         db, "admin.user_account_type_changed", actor=admin.id, object_type="user", object_id=u.id,
         reason=body.reason, previous=prev, account_type=body.account_type,
     )
+    if prev != body.account_type:
+        _tell_person(db, u, f"changed your account type to {body.account_type}")
     db.commit()
     return {
         "id": str(u.id),
@@ -1368,14 +1412,14 @@ def set_user_status(
             status.HTTP_409_CONFLICT,
             {"code": "self_deactivate", "message": "You cannot deactivate your own administrator account."},
         )
+    if u.deleted_at is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, {"code": "account_deleted", "message": "This account was deleted."})
+    changed = u.is_active != body.is_active
     u.is_active = body.is_active
-    now = datetime.now(UTC)
     if not body.is_active:
-        db.execute(
-            update(UserSession)
-            .where(UserSession.user_id == u.id, UserSession.revoked_at.is_(None))
-            .values(revoked_at=now)
-        )
+        account.end_sessions(db, u.id)
+    if changed:
+        _tell_person(db, u, "switched your account back on" if body.is_active else "switched your account off")
     audit(
         db, "admin.user_reactivated" if body.is_active else "admin.user_deactivated",
         actor=admin.id, object_type="user", object_id=u.id, reason=body.reason,

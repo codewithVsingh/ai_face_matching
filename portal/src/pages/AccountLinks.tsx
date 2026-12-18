@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link } from 'react-router'
+import { accountApi, privacyApi } from '../api/account'
 import { accountMailApi } from '../api/billing'
 import { ApiError } from '../api/http'
 import { Alert, Button, PageSpinner, TextField } from '../components/ui'
@@ -118,5 +119,70 @@ export function VerifyEmail() {
       {check.isSuccess && <Alert tone="good">Thank you. Your e-mail address is confirmed.</Alert>}
       {check.error && <Alert>{check.error.message} You can ask for a new link under Settings, once you are signed in.</Alert>}
     </Shell>
+  )
+}
+
+const EMAIL_LINKS = {
+  confirm: { title: 'Use this address', subtitle: 'Confirm your new sign-in address.', button: 'Change my address', done: 'Your address was changed. Sign in with the new one.' },
+  cancel: { title: 'Stop the change', subtitle: 'Keep your current address.', button: 'Stop the change', done: 'The change was stopped and every session signed out. Change your password now.' },
+  undo: { title: 'Get your address back', subtitle: 'Undo a change you did not make.', button: 'Restore my old address', done: 'Your old address is back. Use “Forgot your password?” to choose a new password.' },
+} as const
+
+/** 22.2: the links in the e-mails about an address change. A button, never automatic: mail scanners open links. */
+export function EmailChangeLink({ action }: { action: keyof typeof EMAIL_LINKS }) {
+  const [token] = useState(fragmentToken)
+  const qc = useQueryClient()
+  const text = EMAIL_LINKS[action]
+  const run = useMutation({
+    mutationFn: () => accountApi.emailLink(action, token),
+    onSuccess: () => {
+      qc.clear()
+      window.history.replaceState(null, '', window.location.pathname)
+    },
+  })
+  return (
+    <Shell title={text.title} subtitle={text.subtitle} footer={<Link to="/login" className="font-medium text-brand-700 underline">Go to sign in</Link>}>
+      {!token ? (
+        <Alert>This link is incomplete. Open the link from the e-mail again.</Alert>
+      ) : run.isSuccess ? (
+        <Alert tone="good">{text.done}</Alert>
+      ) : (
+        <div className="space-y-4">
+          {run.error && <Alert>{run.error.message}</Alert>}
+          <Button size="lg" className="w-full" loading={run.isPending} onClick={() => run.mutate()}>
+            {text.button}
+          </Button>
+        </div>
+      )}
+    </Shell>
+  )
+}
+
+/** 22.2: a guest confirms that they asked a studio about their data. */
+export function PrivacyConfirm() {
+  const [token] = useState(fragmentToken)
+  const run = useMutation({
+    mutationFn: () => privacyApi.confirm(token),
+    onSuccess: () => window.history.replaceState(null, '', window.location.pathname),
+  })
+  return (
+    <main className="mx-auto max-w-md px-4 py-16">
+      <h1 className="font-display text-2xl font-semibold">Send your request</h1>
+      <div className="mt-4 space-y-4">
+        {!token ? (
+          <Alert>This link is incomplete. Open the link from the e-mail again.</Alert>
+        ) : run.data ? (
+          <Alert tone="good">{run.data.studio_name} has your request. They will answer by e-mail.</Alert>
+        ) : (
+          <>
+            <p className="text-muted">Press the button to send your request to the studio that took the photos.</p>
+            {run.error && <Alert>{run.error.message}</Alert>}
+            <Button size="lg" loading={run.isPending} onClick={() => run.mutate()}>
+              Send my request
+            </Button>
+          </>
+        )}
+      </div>
+    </main>
   )
 }

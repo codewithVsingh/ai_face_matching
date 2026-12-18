@@ -16,13 +16,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select, update
 
-from app import people
+from app import people, privacy
 from app.audit import audit
 from app.config import get_settings
 from app.deps import CurrentUser, DbSession, load_event
 from app.models import (
     FaceEmbedding,
-    FaceSuppression,
     GuestMatch,
     MediaAsset,
     StorageObject,
@@ -217,37 +216,7 @@ def remove_faces(event_id: uuid.UUID, body: FaceIds, user: CurrentUser, db: DbSe
     photos stay visible: this is about face data, not about hiding photos."""
     event = load_event(db, user, event_id, need="ai.rescan")
     faces = _lock_and_load(db, event.id, body.face_ids)
-    asset_ids = {f.asset_id for f in faces}
-    for f in faces:
-        db.add(
-            FaceSuppression(
-                org_id=event.org_id,
-                event_id=event.id,
-                asset_id=f.asset_id,
-                box_x=f.box_x,
-                box_y=f.box_y,
-                box_w=f.box_w,
-                box_h=f.box_h,
-                created_by=user.id,
-            )
-        )
-    db.execute(delete(FaceEmbedding).where(FaceEmbedding.id.in_([f.id for f in faces])))
-    if asset_ids:
-        left = (
-            select(func.count())
-            .select_from(FaceEmbedding)
-            .where(FaceEmbedding.asset_id == MediaAsset.id)
-            .scalar_subquery()
-        )
-        db.execute(
-            update(MediaAsset).where(MediaAsset.id.in_(asset_ids)).values(faces_indexed=left)
-        )
-        # what guests were matched to is derived from those vectors
-        db.execute(
-            delete(GuestMatch).where(
-                GuestMatch.event_id == event.id, GuestMatch.asset_id.in_(asset_ids)
-            )
-        )
+    asset_ids = privacy.remove_faces(db, event, faces, user.id)
     audit(
         db,
         "people.remove",

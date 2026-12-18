@@ -28,6 +28,7 @@ Every snippet, algorithm port or asset copied from another project is logged her
 |---|---|---|---|
 | 2026-12-15 | `boto3` 1.44.23 (Python package, `backend/pyproject.toml`) | https://github.com/boto/boto3 | Apache-2.0. Used as an ordinary dependency by `backend/app/storage/s3.py`. |
 | 2026-12-15 | Docker image `pgsty/silo:RELEASE.2026-09-03T13-18-01Z`, service `afm_s3` in `docker-compose.yml` (profile `s3`) | Community fork of MinIO (upstream MinIO's community repository is archived) | **AGPL-3.0.** Used only as a separate, disposable **local test container** reached over the S3 network protocol; none of its code is copied into or linked with this project, and it is not shipped. Treat results against it as "local S3-compatible substitute", **not** a MinIO or cloud-provider verification. Re-read the licence before anyone redistributes or hosts it. |
+| 2026-12-18 | `cryptography` 51.0.1 (Python package, `backend/pyproject.toml`) | https://github.com/pyca/cryptography | Apache-2.0 OR BSD-3-Clause. Ordinary dependency used by `backend/app/secretbox.py` (Fernet). Not copied. |
 | 2026-12-15 | Competitor screenshots (owner-supplied folder) | Owner | Read for upload/storage UX requirements only; no code, copy, images or branding were taken. Mapping: `docs/references/COMPETITOR_REFERENCE_MAPPING.md`. |
 | 2026-12-15 | Storage-provider documentation (IDrive e2, Backblaze B2) | Public vendor pages listed in `docs/runbooks/PHASE_06_CLOUD_PROVIDER_VALIDATION.md` | Facts only (capabilities), cited with the date read. Nothing copied. |
 

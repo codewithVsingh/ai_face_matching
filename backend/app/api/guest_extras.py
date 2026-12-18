@@ -17,6 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from app import alerts, mailer, mailtokens, removals
+from app import register as deletion_register
 from app.api.guest import GuestSessionOut, Storage, _photos_pending, admit
 from app.audit import audit
 from app.deps import DbSession
@@ -186,6 +187,10 @@ def _unsubscribe(request: Request, db, token: str) -> None:
     enforce(db, "guest.mail_link", f"ip:{client_ip(request)}")
     sub_id = mailtokens.verify("unsub", token)
     if sub_id is not None:
+        deletion_register.note(  # so an older backup cannot bring the address back
+            db, "guest_unsubscribed", f"alert_{sub_id}", data={"what": "alert", "id": str(sub_id)},
+            best_effort=True,
+        )
         alerts.unsubscribe(db, sub_id)
     db.commit()
 

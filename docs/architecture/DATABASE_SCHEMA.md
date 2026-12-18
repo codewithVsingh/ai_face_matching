@@ -260,3 +260,11 @@ Privacy: no card data, no face data and no photo content in any billing table; t
 
 * **Migration `0023` (`0023_admin_storage_caps.py`)**: adds `platform_setting.storage_caps` (`JSONB`, default `{}`) for advisory per-provider capacity caps (such as `{"b2": 10737418240}`), used by `/api/admin/overview` and `/api/admin/storage` to compute occupied vs allotted/free space and 75%/90% alerts. Backup before applying: `backups/afm_20261217_2001_rev0022_pre0023.dump`.
 * **Migration `0024` (`0024_offline_payment_details.py`)**: adds `payment_channel` (`Text`, check-constrained to `gateway | bank | upi | cash | cheque | card | other`), `payment_details` (`JSONB`, default `{}` storing non-secret Bank/UPI/Cheque/Card/Cash verification metadata), and `collected_by` (`UUID` FK to `app_user.id`) to `billing_invoice`, plus indexes `ix_billing_invoice_state_created_at` and `ix_billing_invoice_payment_channel`. Backup before applying: `backups/afm_20261217_2130_pre0024.dump`.
+
+## Phase 22.2 - accounts and privacy (migration `0025`, additive)
+
+* `app_user`: `pending_email`, `previous_email`, `previous_email_until`, `deletion_requested_at`, `deletion_due_at`, `deleted_at`, `totp_secret_enc` (encrypted with `AFM_ENCRYPTION_KEY`), `totp_enabled_at`, `totp_last_step`, `recovery_codes` (hashes).
+* `organization`: `deletion_requested_at`, `deletion_due_at`, `deletion_requested_by` (`app_user`, set null), `deleted_at`. A deleted workspace stays as a blank row, because invoices point at it; every other table with `org_id` is emptied except `audit_event`, `billing_invoice`, `billing_profile`, `deletion_tombstone` and `payment_event`.
+* `user_session.reauth_at`; `guest_match.face_id` (which face matched, for "remove my face").
+* `privacy_request` (`org_id`, `event_id`, `kind`, `email`, `message`, `faces`, `state`, `confirmed_at`, `resolved_at`, `resolved_by`, `resolution`).
+* New deletion-register kinds: `account_deleted`, `workspace_deleted`, `guest_unsubscribed`; `reconcile` applies them to a restored backup.

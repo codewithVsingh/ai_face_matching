@@ -42,8 +42,13 @@ export function Login() {
   const from = fromState ?? '/app'
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [code, setCode] = useState('')
+  const [needsCode, setNeedsCode] = useState(false)
   const login = useMutation({
-    mutationFn: () => auth.login({ email, password }),
+    mutationFn: () => auth.login({ email, password, ...(needsCode ? { code: code.trim() } : {}) }),
+    onError: (e) => {
+      if (e instanceof ApiError && e.code === 'totp_required') setNeedsCode(true)
+    },
     onSuccess: (data) => {
       qc.clear()
       forgetWorkspace()
@@ -98,7 +103,20 @@ export function Login() {
           onChange={(e) => setPassword(e.target.value)}
           required
         />
-        {login.error && (
+        {needsCode && (
+          <TextField
+            label="One-time code"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            autoFocus
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            required
+            maxLength={20}
+            hint="The six digits from your authenticator app, or one of your recovery codes."
+          />
+        )}
+        {login.error && !(login.error instanceof ApiError && login.error.code === 'totp_required') && (
           <Alert>
             {login.error instanceof ApiError && login.error.status === 429
               ? 'Too many attempts. Please wait a few minutes.'

@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { auth } from '../../api/photographer'
+import { ReauthDialog } from '../../features/account/ReauthDialog'
 import { Button, Icon, Logo } from '../../components/ui'
 import type { IconName } from '../../components/ui'
 import { initials } from '../../lib/account'
@@ -32,6 +33,7 @@ const NAV_SECTIONS: { caption: string; items: { to: string; label: string; icon:
       { to: '/admin/storage', label: 'Storage & caps', icon: 'folder' },
       { to: '/admin/operations', label: 'Operations', icon: 'storage' },
       { to: '/admin/settings', label: 'Platform settings', icon: 'settings' },
+      { to: '/admin/security', label: 'My sign-in', icon: 'lock' },
     ],
   },
 ]
@@ -141,6 +143,7 @@ export default function AdminLayout() {
         <main id="main" className="admin-main">
           <Outlet />
         </main>
+        <ReauthDialog />
       </div>
     </div>
   )

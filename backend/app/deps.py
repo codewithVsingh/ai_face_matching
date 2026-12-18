@@ -52,6 +52,7 @@ def current_user(request: Request, db: DbSession) -> User:
         raise unauth
     if register.session_revoked(user.id, sess.id, sess.created_at):
         raise unauth  # ended by a recorded password change, even if an old backup says otherwise
+    request.state.session_id, request.state.reauth_at = sess.id, sess.reauth_at
     return user
 
 

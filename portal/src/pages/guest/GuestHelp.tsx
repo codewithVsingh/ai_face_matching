@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { guest } from '../../api/guest'
 import { Button, ConfirmDialog, useToast } from '../../components/ui'
+import { PrivacyForm } from '../../features/guest/PrivacyForm'
 import { useInstallPrompt } from '../../features/guest/pwa'
 import { useGuestSession } from '../../lib/session'
 
@@ -111,6 +112,9 @@ export default function GuestHelp() {
             </>
           ) : null}
         </p>
+      </Topic>
+      <Topic id="your-data" title="Ask about your data">
+        <PrivacyForm />
       </Topic>
       {s.alerts_available && (
         <Topic id="alerts" title="E-mail alerts for new photos">
