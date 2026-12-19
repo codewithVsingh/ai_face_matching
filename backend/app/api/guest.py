@@ -35,9 +35,11 @@ from app import (
     guest_otp,
     guest_view,
     jobs,
+    leads,
     mailer,
     overlay,
     register,
+    tally,
     tombstones,
     watermark,
 )
@@ -187,6 +189,7 @@ class GuestSessionOut(BaseModel):
     removal_available: bool = True
     proofing: ProofingBrief | None = None
     platform_badge: bool = True  # 22.5: a plan can show the gallery without the EventLens name
+    lead_gate: bool = False  # Phase 27: the studio asks for name and e-mail before the gallery opens
 
 
 class GuestAssetOut(BaseModel):
@@ -282,6 +285,7 @@ def _session_out(db, ctx: GuestContext) -> GuestSessionOut:
     design, design_cover = guest_view.design_for(db, ctx, {c.id for c in sets})
     found = proofing_rules.client_for_grant(db, grant)
     mine = (found[0].id, found[0].title, found[1].state) if found else None
+    gated = leads.gate_pending(db, ctx.session, ctx.grant, ctx.event)
     return GuestSessionOut(
         event=GuestEventOut(
             id=ctx.event.id,
@@ -289,7 +293,7 @@ def _session_out(db, ctx: GuestContext) -> GuestSessionOut:
             event_date=ctx.event.event_date,
             location=ctx.event.location or None,
             description=ctx.event.description or None,
-            cover_url=guest_view.preview(guest_view.event_cover_id(db, ctx, design_cover)),
+            cover_url=None if gated else guest_view.preview(guest_view.event_cover_id(db, ctx, design_cover)),
         ),
         studio=guest_view.studio(db, ctx.event.org_id),
         access=GuestAccessOut(
@@ -311,6 +315,7 @@ def _session_out(db, ctx: GuestContext) -> GuestSessionOut:
         platform_badge="no_badge" not in entitlements.effective(db, db.get(Organization, ctx.event.org_id)).features,
         proofing=ProofingBrief(id=mine[0], title=mine[1], state=mine[2]) if mine else None,
         album_id=ctx.grant.album_id,
+        lead_gate=gated,
         can_download=gallery_access.can_download(ctx.grant, ctx.event),
         download_quality=ctx.grant.download_quality,
         download_pin_required=gallery_access.can_download(ctx.grant, ctx.event)
@@ -853,18 +858,18 @@ def get_file(
                 status.HTTP_503_SERVICE_UNAVAILABLE,
                 "This photo can't be prepared for download right now.",
             ) from None
-        _audit_download(db, ctx, "original")
+        _audit_download(db, ctx, "original", asset.id)
         return bytes_response(data, obj.content_type, extra)
     stamp = overlay.resolve(db, ctx.event)  # text and/or logo; never on originals
     if kind == "download":
-        _audit_download(db, ctx, "web")
+        _audit_download(db, ctx, "web", asset.id)
     if stamp is not None:
         data = watermark.watermarked(obj.sha256, lambda: store.read_bytes(obj.key), stamp)
         return bytes_response(data, "image/jpeg", extra)
     return file_response(storage, obj, extra)
 
 
-def _audit_download(db, ctx: GuestContext, quality: str) -> None:
+def _audit_download(db, ctx: GuestContext, quality: str, asset_id: uuid.UUID) -> None:
     """One audit row per single-photo download (Phase 18 counts them). It names the session only so
     the host's numbers can ask "did anyone download?" - the photo and the guest never appear in them."""
     audit(
@@ -878,6 +883,8 @@ def _audit_download(db, ctx: GuestContext, quality: str) -> None:
         quality=quality,
         **({"preview": True} if ctx.grant.preview else {}),
     )
+    if not ctx.grant.preview:  # Phase 27: an anonymous per-photo count
+        tally.bump(db, ctx.event.id, [asset_id], downloads=1)
     db.commit()
 
 
@@ -885,21 +892,26 @@ def _audit_download(db, ctx: GuestContext, quality: str) -> None:
 @router.put("/favorites/{asset_id}", status_code=status.HTTP_204_NO_CONTENT)
 def add_favorite(asset_id: uuid.UUID, ctx: Guest, db: DbSession) -> None:
     asset = load_visible_asset(db, ctx, asset_id)
-    db.execute(
+    added = db.execute(
         insert(Favorite)
         .values(guest_session_id=ctx.session.id, asset_id=asset.id, event_id=asset.event_id)
         .on_conflict_do_nothing()
-    )
+        .returning(Favorite.asset_id)
+    ).first()
+    if added is not None and not ctx.grant.preview:  # Phase 27: an anonymous count for the studio
+        tally.bump(db, asset.event_id, [asset.id], hearts=1)
     db.commit()
 
 
 @router.delete("/favorites/{asset_id}", status_code=status.HTTP_204_NO_CONTENT)
 def remove_favorite(asset_id: uuid.UUID, ctx: Guest, db: DbSession) -> None:
-    db.execute(
-        delete(Favorite).where(
-            Favorite.guest_session_id == ctx.session.id, Favorite.asset_id == asset_id
-        )
-    )
+    removed = db.execute(
+        delete(Favorite)
+        .where(Favorite.guest_session_id == ctx.session.id, Favorite.asset_id == asset_id)
+        .returning(Favorite.asset_id)
+    ).first()
+    if removed is not None and not ctx.grant.preview:
+        tally.bump(db, ctx.event.id, [asset_id], hearts=-1)
     db.commit()
 
 

@@ -494,7 +494,7 @@ def test_the_csv_is_safe_flags_unverified_addresses_and_is_never_stored(world, d
     assert "attachment" in r.headers["content-disposition"]
     body = r.content.decode("utf-8-sig")
     lines = body.splitlines()
-    assert lines[0] == "name,email,company,verified,given_at,wording_version"
+    assert lines[0] == "name,email,company,verified,may_contact,given_for,given_at,wording_version"  # Phase 27
     assert "'=cmd" in body and "'@SUM" in body and ",=cmd" not in body
     assert all(",no," in ln for ln in lines[1:])  # nothing confirmed by mail yet
     audit = db.execute(text("SELECT meta::text FROM audit_event WHERE action = 'leads.export'")).scalar()

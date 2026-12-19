@@ -18,7 +18,7 @@ export default function EventLeads() {
   return (
     <div className="space-y-5">
       <p className="max-w-2xl text-[15px] text-muted">
-        Offer guests a tick-box to hear from you. It is never needed to see or download photos, it is not connected to which photos someone found, and everything is deleted 90 days after the event.
+        Offer guests a tick-box to hear from you, or ask for their details before the gallery opens. Unless you switch the gate on, the card is never needed to see or download photos. Details are not connected to which photos someone found, and everything is deleted 90 days after the event.
       </p>
       {cfg.isPending && <PageSpinner />}
       {cfg.error && <Alert>{cfg.error.message}</Alert>}
@@ -43,8 +43,9 @@ function ConfigForm({ eventId, cfg }: { eventId: string; cfg: LeadConfig }) {
     share_with_sponsor_id: cfg.share_with_sponsor_id,
     ask_name: cfg.ask_name,
     ask_company: cfg.ask_company,
+    gate: cfg.gate,
   })
-  const dirty = JSON.stringify(f) !== JSON.stringify({ enabled: cfg.enabled, headline: cfg.headline, purpose: cfg.purpose, recipient_label: cfg.recipient_label, share_with_sponsor_id: cfg.share_with_sponsor_id, ask_name: cfg.ask_name, ask_company: cfg.ask_company })
+  const dirty = JSON.stringify(f) !== JSON.stringify({ enabled: cfg.enabled, headline: cfg.headline, purpose: cfg.purpose, recipient_label: cfg.recipient_label, share_with_sponsor_id: cfg.share_with_sponsor_id, ask_name: cfg.ask_name, ask_company: cfg.ask_company, gate: cfg.gate })
   const set = (p: Partial<LeadConfigInput>) => setF((x) => ({ ...x, ...p }))
   const save = useMutation({
     mutationFn: () => leadsApi.saveConfig(eventId, f),
@@ -89,6 +90,12 @@ function ConfigForm({ eventId, cfg }: { eventId: string; cfg: LeadConfig }) {
             <CheckField label="Ask for their name" checked={f.ask_name} onChange={(e) => set({ ask_name: e.target.checked })} />
             <CheckField label="Ask for their company" checked={f.ask_company} onChange={(e) => set({ ask_company: e.target.checked })} />
           </div>
+          <div className="rounded-lg border border-line p-3">
+            <CheckField label="Ask before the gallery opens" checked={f.gate && f.enabled} disabled={!f.enabled} onChange={(e) => set({ gate: e.target.checked })} />
+            <p className="mt-1 text-sm text-muted">
+              Guests give their e-mail address (and name, if asked) to open the gallery. Being contacted stays a separate, unticked box, so nobody is made to agree to marketing to see their photos. Your own previews and clients’ proofing links are never asked.
+            </p>
+          </div>
         </div>
         <div>
           <p className="mb-2 text-sm font-medium">Preview (what a guest sees)</p>
@@ -99,6 +106,12 @@ function ConfigForm({ eventId, cfg }: { eventId: string; cfg: LeadConfig }) {
               {f.ask_name && <p className="rounded border border-dashed border-line px-3 py-2">Name</p>}
               {f.ask_company && <p className="rounded border border-dashed border-line px-3 py-2">Company</p>}
             </div>
+            {f.gate && f.enabled && (
+              <label className="mt-3 flex items-start gap-2 text-sm">
+                <input type="checkbox" disabled className="mt-1" />
+                <span>{cfg.gate_notice} <em className="text-muted">(to open the gallery)</em></span>
+              </label>
+            )}
             <label className="mt-3 flex items-start gap-2 text-sm">
               <input type="checkbox" disabled className="mt-1" />
               <span>{dirty ? `I agree that ${named} may contact me at the e-mail address I give here${f.purpose.trim() ? ` about ${f.purpose.trim().replace(/[.]+$/, '')}` : ''}. (The full wording, with how long details are kept, shows once you save.)` : cfg.notice}</span>
@@ -197,6 +210,7 @@ function LeadList({ eventId, totals, mailConfigured, retention }: { eventId: str
                 <th scope="col" className="px-3 py-2 font-medium">E-mail</th>
                 <th scope="col" className="px-3 py-2 font-medium">Company</th>
                 <th scope="col" className="px-3 py-2 font-medium">Status</th>
+                <th scope="col" className="px-3 py-2 font-medium">May contact</th>
                 <th scope="col" className="px-3 py-2 font-medium">Given</th>
                 <th scope="col" className="py-2 pl-3"><span className="sr-only">Delete</span></th>
               </tr>
@@ -208,6 +222,7 @@ function LeadList({ eventId, totals, mailConfigured, retention }: { eventId: str
                   <td className="px-3 py-2">{l.email}</td>
                   <td className="px-3 py-2">{l.company ?? '-'}</td>
                   <td className="px-3 py-2"><Badge tone={STATE_TONE[l.state]}>{STATE_LABEL[l.state]}</Badge></td>
+                  <td className="px-3 py-2">{l.marketing_ok === false ? <span className="text-muted">No (gave details to open the gallery)</span> : 'Yes'}</td>
                   <td className="px-3 py-2 text-muted">{formatDateTime(l.created_at)}</td>
                   <td className="whitespace-nowrap py-2 pl-3 text-right">
                     {canCrm && l.state === 'confirmed' && (

@@ -6,6 +6,7 @@ import { Alert, Icon, PageSpinner, buttonClass } from '../../components/ui'
 import { StaffDetails } from '../../features/analytics/Details'
 import { Engagement } from '../../features/analytics/Engagement'
 import { useEventAnalytics } from '../../features/analytics/hooks'
+import { PhotoInterest } from '../../features/analytics/PhotoInterest'
 import { OperationsCard } from '../../features/analytics/Operations'
 import { RangeControls } from '../../features/analytics/RangeControls'
 import { ReportLinkCard } from '../../features/analytics/ReportLinkCard'
@@ -55,6 +56,7 @@ export default function EventAnalytics() {
           <StaffDetails a={q.data} />
         </>
       )}
+      {can(event, 'analytics.view') && <PhotoInterest eventId={event.id} />}
       {manage && (
         <>
           <OperationsCard eventId={event.id} canManage />

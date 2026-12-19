@@ -84,6 +84,7 @@ def test_event_home_shows_branding_and_event_information_but_nothing_private(
     assert s["access"] == {
         "kind": "link",
         "album_scoped": False,
+        "photo_scoped": False,  # Phase 26.1
         "preview": False,
         "collection_scoped": False,  # Phase 15
         "collection_title": None,

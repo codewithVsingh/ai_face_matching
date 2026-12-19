@@ -16,7 +16,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 
 from app import collections as collection_sets
-from app import exports, gallery_access, tombstones
+from app import exports, gallery_access, tally, tombstones
 from app.api.export_common import ExportOut, export_out, zip_response
 from app.audit import audit
 from app.config import get_settings
@@ -190,6 +190,8 @@ def download_export(export_id: uuid.UUID, ctx: Guest, db: DbSession, storage: St
         object_id=e.id,
         photos=e.file_count,
     )
+    if not ctx.grant.preview:  # Phase 27: every photo in the ZIP counts as downloaded once
+        tally.bump(db, ctx.event.id, [uuid.UUID(str(i)) for i in e.asset_ids], downloads=1)
     db.commit()
     return response
 

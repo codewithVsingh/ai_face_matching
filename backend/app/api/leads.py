@@ -55,6 +55,7 @@ class ConfigIn(BaseModel):
     share_with_sponsor_id: uuid.UUID | None = None
     ask_name: bool = True
     ask_company: bool = False
+    gate: bool = False  # Phase 27: ask for name and e-mail before the gallery opens
 
     @field_validator("headline")
     @classmethod
@@ -88,8 +89,10 @@ class ConfigOut(BaseModel):
     share_with_sponsor_id: uuid.UUID | None
     ask_name: bool
     ask_company: bool
+    gate: bool
     notice_version: int
     notice: str  # exactly what a guest will tick
+    gate_notice: str  # what a guest agrees to in order to open the gallery (gate on)
     recipient: str  # who the notice names
     mail_configured: bool
     sponsors: list[SponsorChoice]
@@ -111,8 +114,10 @@ def _out(db, event: Event, cfg: LeadCapture) -> ConfigOut:
         share_with_sponsor_id=cfg.share_with_sponsor_id,
         ask_name=cfg.ask_name,
         ask_company=cfg.ask_company,
+        gate=bool(cfg.gate),
         notice_version=cfg.notice_version,
         notice=leads.notice_text(db, event, cfg),
+        gate_notice=leads.gate_notice_text(db, event, cfg),
         recipient=leads.recipient_name(db, event, cfg),
         mail_configured=mailer.configured(),
         sponsors=[SponsorChoice(id=i, name=n) for i, n in sponsors],
@@ -147,6 +152,7 @@ def put_config(
     cfg.purpose, cfg.recipient_label = body.purpose, body.recipient_label
     cfg.share_with_sponsor_id = body.share_with_sponsor_id
     cfg.ask_name, cfg.ask_company = body.ask_name, body.ask_company
+    cfg.gate = bool(body.gate and body.enabled)  # a switched-off card cannot hold the gallery closed
     cfg.updated_by = user.id
     cfg.updated_at = datetime.now().astimezone()
     if leads.notice_fingerprint(cfg) != before:
@@ -163,6 +169,8 @@ class LeadRow(BaseModel):
     company: str | None
     state: State
     notice_version: int
+    source: str = "card"  # "gate" = given to open the gallery, "card" = the optional card
+    marketing_ok: bool = True  # the guest also agreed to be contacted
     created_at: datetime
     confirmed_at: datetime | None
 
@@ -210,6 +218,8 @@ def list_leads(
                 company=r.company,
                 state=r.state,
                 notice_version=r.notice_version,
+                source=r.source,
+                marketing_ok=r.marketing_ok,
                 created_at=r.created_at,
                 confirmed_at=r.confirmed_at,
             )
@@ -241,7 +251,7 @@ def export_leads(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> Respo
     )
     out = io.StringIO(newline="")
     w = csv.writer(out, lineterminator="\r\n")
-    w.writerow(["name", "email", "company", "verified", "given_at", "wording_version"])
+    w.writerow(["name", "email", "company", "verified", "may_contact", "given_for", "given_at", "wording_version"])
     for r in rows:
         w.writerow(
             [
@@ -249,6 +259,8 @@ def export_leads(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> Respo
                 neutralise(r.email),
                 neutralise(r.company),
                 "yes" if r.state == "confirmed" else "no",
+                "yes" if r.marketing_ok else "no",
+                "opening the gallery" if r.source == "gate" else "stay in touch card",
                 r.created_at.isoformat(timespec="minutes"),
                 r.notice_version,
             ]

@@ -492,4 +492,15 @@ Added in 22.1:
 | P26-7 | Folder cover from any view and the quick-share link per photo: **built in Phase 26.1** (report addendum); download switch and PIN event only tested, not clicked | Low | done |
 | P26-8 | Six new fonts add download weight only for galleries that choose them (loaded on demand); the portal bundle gained 7 font packages | Low | 23 |
 | P26-9 | A gallery published with a Phase 26 value falls back to the classic look if the code is rolled back (`parse()` returns the default); no data is lost | Low | - |
-| P26-10 | Programme still to build (proposed): 27 guest engagement and photographer insight, 28 studio presence | - | owner |
+| P26-10 | Programme still to build (proposed): 27 guest engagement and photographer insight (**built, see B25**), 28 studio presence | - | owner |
+
+## B25. New in Phase 27 (known limits; competitor-gap programme, part 3)
+
+| ID | Item | Sev | Phase |
+|---|---|---|---|
+| P27-1 | Browser walkthrough done (gate form, opening, heart, analytics card, both CSV files); not clicked: marketing box ticked with mail on, Most downloaded, phone width, gate together with a PIN gallery | Low | owner |
+| P27-2 | Guest uploads are NOT built (owner chose a later phase); video, flipbook, liveness, FTP, refer-and-earn, WhatsApp credits still undecided | - | owner |
+| P27-3 | Hearts are anonymous per-photo counts; they are not tied to an e-mail or person (by design, keeps the Phase 18 rule). Hearts before Phase 27 were not counted | - | - |
+| P27-4 | The gate does not remember a person across devices or a fresh visit; they are asked again | Low | later |
+| P27-5 | Draft wording of the gate form and the two boxes is mine (D24); photo counts outlive guest sessions (confirm in D24) | Med | owner |
+| P27-6 | Phase 28 (studio presence: dashboard widgets, chips on the Events list, etc.) is still proposed only | - | owner |

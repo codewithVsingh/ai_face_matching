@@ -778,6 +778,8 @@ class GuestSession(Base):
     otp_verified_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     # Phase 25: set when this guest typed the right download PIN (only matters if the event has one)
     downloads_unlocked_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    # Phase 27: this visit gave the details the gallery asked for (not linked to the lead row)
+    lead_gate_passed_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     created_at: Mapped[datetime] = created()
     __table_args__ = (
         ForeignKeyConstraint(
@@ -878,6 +880,25 @@ class Favorite(Base):
         ForeignKeyConstraint(
             ["asset_id", "event_id"], ["media_asset.id", "media_asset.event_id"], ondelete="CASCADE"
         ),
+    )
+
+
+class AssetTally(Base):
+    """Phase 27: how many guests hearted / downloaded one photo. Counts only: no guest, session,
+    address or time is stored, so it can never be joined to a person. Survives the guest sessions."""
+
+    __tablename__ = "asset_tally"
+    asset_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid, primary_key=True)
+    event_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    hearts: Mapped[int] = mapped_column(sa.Integer, server_default=text("0"))
+    downloads: Mapped[int] = mapped_column(sa.Integer, server_default=text("0"))
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["asset_id", "event_id"], ["media_asset.id", "media_asset.event_id"], ondelete="CASCADE"
+        ),
+        CheckConstraint("hearts >= 0 AND downloads >= 0", name="non_negative"),
+        Index("ix_asset_tally_event_hearts", "event_id", sa.text("hearts DESC")),
+        Index("ix_asset_tally_event_downloads", "event_id", sa.text("downloads DESC")),
     )
 
 
@@ -1850,6 +1871,7 @@ OVERLAY_LOGO_POSITIONS = (
 )
 OVERLAY_LOGO_SOURCES = ("none", "workspace", "sponsor")
 LEAD_STATES = ("pending", "confirmed", "unverified")
+LEAD_SOURCES_EVENT = ("card", "gate")
 MAX_SPONSORS_PER_EVENT = 6
 MAX_SPONSOR_NAME = 80
 MAX_LEADS_PER_EVENT = 5000
@@ -1980,6 +2002,8 @@ class LeadCapture(Base):
     share_with_sponsor_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid)
     ask_name: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("true"))
     ask_company: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("false"))
+    # Phase 27: ask for name and e-mail before the gallery opens (never for proofing links or previews)
+    gate: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("false"))
     notice_version: Mapped[int] = mapped_column(sa.Integer, server_default=text("1"))
     updated_at: Mapped[datetime] = created()
     updated_by: Mapped[uuid.UUID | None] = mapped_column(
@@ -2016,6 +2040,9 @@ class Lead(Base):
     state: Mapped[str] = mapped_column(sa.Text, server_default="pending")
     notice_version: Mapped[int] = mapped_column(sa.Integer)
     notice_text: Mapped[str] = mapped_column(sa.Text)
+    # Phase 27: `gate` = given to open the gallery; `marketing_ok` = the guest ALSO agreed to be contacted
+    source: Mapped[str] = mapped_column(sa.Text, server_default="card")
+    marketing_ok: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("true"))
     created_at: Mapped[datetime] = created()
     confirmed_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     __table_args__ = (
@@ -2023,6 +2050,7 @@ class Lead(Base):
             ["event_id", "org_id"], ["event.id", "event.org_id"], ondelete="CASCADE"
         ),
         CheckConstraint(_in("state", LEAD_STATES), name="state_valid"),
+        CheckConstraint(_in("source", LEAD_SOURCES_EVENT), name="source_valid"),
         CheckConstraint(
             f"name IS NULL OR length(trim(name)) BETWEEN 1 AND {MAX_LEAD_NAME}", name="name_length"
         ),

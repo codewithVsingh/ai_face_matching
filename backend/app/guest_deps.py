@@ -16,7 +16,7 @@ from typing import Annotated
 from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy import ColumnElement, select
 
-from app import collections, gallery_access, register
+from app import collections, gallery_access, leads, register
 from app.billing import keepsake
 from app.closed import workspace_closed
 from app.deps import DbSession
@@ -25,6 +25,8 @@ from app.security import token_hash
 
 GUEST_COOKIE = "afm_guest"
 GUEST_COOKIE_PATH = "/api/guest"  # the browser never sends it to photographer endpoints
+# what a visit may still call while the studio is asking for its details (Phase 27)
+GATE_OPEN_PATHS = frozenset({"/api/guest/session", "/api/guest/corporate", "/api/guest/lead", "/api/guest/exit"})
 
 
 @dataclass(frozen=True)
@@ -91,6 +93,11 @@ def current_guest(request: Request, db: DbSession) -> GuestContext:
     ensure_not_paused(row[2], row[1])
     keepsake.ensure_open(db, row[2], preview=row[1].preview)
     gallery_access.ensure_not_expired(row[2], preview=row[1].preview)
+    if request.url.path not in GATE_OPEN_PATHS and leads.gate_pending(db, row[0], row[1], row[2]):
+        raise HTTPException(  # Phase 27: the studio asks for name and e-mail before the gallery opens
+            status.HTTP_403_FORBIDDEN,
+            {"code": "lead_gate", "message": "Please give your details to open this gallery."},
+        )
     return GuestContext(session=row[0], grant=row[1], event=row[2])
 
 

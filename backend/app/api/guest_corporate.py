@@ -40,6 +40,8 @@ class LeadCard(BaseModel):
     ask_company: bool
     recipient: str
     shared_with: str | None
+    gate: bool = False  # Phase 27: the details are asked for before the gallery opens
+    gate_notice: str | None = None  # what the guest agrees to in order to open it (not a marketing consent)
     verification: Literal["email", "none"]  # "email" = the address is confirmed by a mail we send
     preview: bool  # a staff preview shows the card but cannot submit it
 
@@ -78,6 +80,8 @@ def get_corporate(ctx: Guest, db: DbSession) -> Corporate:
             ask_company=cfg.ask_company,
             recipient=leads.recipient_name(db, ctx.event, cfg),
             shared_with=leads.sponsor_name(db, ctx.event, cfg),
+            gate=bool(cfg.gate),
+            gate_notice=leads.gate_notice_text(db, ctx.event, cfg) if cfg.gate else None,
             verification="email" if mailer.configured() else "none",
             preview=bool(ctx.grant.preview),
         )
@@ -122,6 +126,7 @@ class LeadIn(BaseModel):
     name: str | None = Field(default=None, max_length=300)
     company: str | None = Field(default=None, max_length=300)
     consent: bool
+    marketing: bool = False  # gate on: the separate, unticked "you may also contact me" box
     notice_version: int = Field(ge=1)
 
     @field_validator("name", "company")
@@ -167,7 +172,16 @@ def send_lead(body: LeadIn, request: Request, ctx: Guest, db: DbSession) -> Lead
     now = datetime.now(UTC)
     verification = "email" if mailer.configured() else "none"
     db.execute(select(Event.id).where(Event.id == ctx.event.id).with_for_update())  # serialise the cap
-    notice = leads.notice_text(db, ctx.event, cfg)
+    marketing_notice = leads.notice_text(db, ctx.event, cfg)
+    gate_on = bool(cfg.gate)
+    # gate on: registering opens the gallery and being contacted is a separate choice; gate off: the
+    # box IS the consent to be contacted (as in Phase 18)
+    marketing_ok = bool(body.marketing) if gate_on else True
+    notice = (
+        leads.gate_notice_text(db, ctx.event, cfg) + (f" {marketing_notice}" if marketing_ok else "")
+        if gate_on
+        else marketing_notice
+    )
     existing = db.scalar(
         select(Lead).where(Lead.event_id == ctx.event.id, func.lower(Lead.email) == address)
     )
@@ -177,11 +191,16 @@ def send_lead(body: LeadIn, request: Request, ctx: Guest, db: DbSession) -> Lead
         lead = existing
         lead.name, lead.company = name or lead.name, company or lead.company
         lead.notice_version, lead.notice_text = cfg.notice_version, notice
+        lead.marketing_ok = marketing_ok
         created = False
-        if lead.state != "confirmed" and mailer.configured():
+        if marketing_ok and lead.state != "confirmed" and mailer.configured():
             lead.state, lead.created_at = "pending", now  # a fresh 48 hours to confirm
     else:
         if not leads.has_room(db, ctx.event.id):
+            if gate_on:  # a full list must never lock a guest out: the gallery opens, nothing more is kept
+                ctx.session.lead_gate_passed_at = ctx.session.lead_gate_passed_at or now
+                db.commit()
+                return LeadOut(verification="none")
             raise HTTPException(
                 status.HTTP_409_CONFLICT,
                 {"code": "closed", "message": "This card is not taking more details."},
@@ -192,17 +211,24 @@ def send_lead(body: LeadIn, request: Request, ctx: Guest, db: DbSession) -> Lead
             name=name,
             company=company,
             email=address,
-            state="pending" if mailer.configured() else "unverified",
+            state="pending" if (mailer.configured() and marketing_ok) else "unverified",
             notice_version=cfg.notice_version,
             notice_text=notice,
+            source="gate" if gate_on else "card",
+            marketing_ok=marketing_ok,
             created_at=now,
         )
         db.add(lead)
         created = True
+    if gate_on and ctx.session.lead_gate_passed_at is None:
+        ctx.session.lead_gate_passed_at = now  # this visit gave its details: the gallery opens
     try:
         db.flush()
     except IntegrityError:  # the same address arrived twice at once: the first one wins
         db.rollback()
+        if gate_on:  # the same address got in first: this visit may still open the gallery
+            ctx.session.lead_gate_passed_at = ctx.session.lead_gate_passed_at or now
+            db.commit()
         return LeadOut(verification=verification)
     if created:
         # counts only: no address, no name, and no session id - a lead cannot be traced to a visit
@@ -214,7 +240,7 @@ def send_lead(body: LeadIn, request: Request, ctx: Guest, db: DbSession) -> Lead
             object_type="event",
             object_id=ctx.event.id,
         )
-    if lead.state == "pending":
+    if lead.state == "pending" and marketing_ok:
         leads.ask_to_confirm(db, ctx.event, cfg, lead, now=now)
     db.commit()
     return LeadOut(verification=verification)

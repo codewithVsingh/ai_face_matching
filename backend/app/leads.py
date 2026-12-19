@@ -86,6 +86,32 @@ def notice_text(db: Session, event: Event, cfg: LeadCapture) -> str:
     )
 
 
+def gate_notice_text(db: Session, event: Event, cfg: LeadCapture) -> str:
+    """Phase 27, gate on: what the guest agrees to in order to OPEN the gallery. This is not a marketing
+    consent: being contacted is a separate, unticked box (`notice_text`) the guest may leave empty."""
+    who = recipient_name(db, event, cfg)
+    return (
+        f"I give my name and e-mail address to open this gallery. {who} keeps them for at most 90 days "
+        "after the event and I can withdraw them at any time. They are not linked to the photos I looked "
+        "at or searched for."
+    )
+
+
+def gate_pending(db: Session, session, grant, event: Event) -> bool:
+    """True while this visit must still give its details before the gallery opens. A staff preview and a
+    proofing client's own link are never asked."""
+    if session.lead_gate_passed_at is not None or grant.preview:
+        return False
+    cfg = db.get(LeadCapture, event.id)
+    if cfg is None or not (cfg.enabled and cfg.gate):
+        return False
+    from app.models import (
+        ProofClient,  # local: models import is heavy at module load for mail-only paths
+    )
+
+    return db.scalar(select(ProofClient.id).where(ProofClient.grant_id == grant.id).limit(1)) is None
+
+
 def notice_fingerprint(cfg: LeadCapture) -> tuple:
     """Everything the guest agrees to. If any of it changes, the version rises."""
     return (
@@ -94,6 +120,7 @@ def notice_fingerprint(cfg: LeadCapture) -> tuple:
         cfg.share_with_sponsor_id,
         bool(cfg.ask_name),
         bool(cfg.ask_company),
+        bool(cfg.gate),
     )
 
 

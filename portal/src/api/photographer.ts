@@ -6,6 +6,7 @@ import type {
   EventReport,
   LeadConfig,
   LeadConfigInput,
+  PhotoInterest,
   LeadPage,
   LeadState,
   Overlay,
@@ -602,6 +603,11 @@ const analyticsQs = (q: AnalyticsQuery) => {
   return s ? `?${s}` : ''
 }
 export type ReportSettings = { has_password: boolean; expires_at: string | null; schedule: 'weekly' | 'monthly' | null; recipients: string[]; last_sent_at: string | null; mail_available: boolean }
+
+export const photoInterestApi = {
+  list: (eventId: string, sort: 'hearts' | 'downloads' = 'hearts') => api<PhotoInterest>(`/api/events/${eventId}/photo-interest?sort=${sort}&limit=24`),
+  csvUrl: (eventId: string, sort: 'hearts' | 'downloads' = 'hearts') => `/api/events/${eventId}/photo-interest.csv?sort=${sort}`,
+}
 
 export const analyticsApi = {
   get: (eventId: string, q: AnalyticsQuery = {}) => api<EventAnalytics>(`/api/events/${eventId}/analytics${analyticsQs(q)}`),

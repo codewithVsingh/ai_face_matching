@@ -5,6 +5,7 @@ import { guest } from '../../api/guest'
 import { useGalleryFonts } from '../../features/gallery/fonts'
 import { galleryStyle, resolveBody, resolveHeading } from '../../features/gallery/themes'
 import { NewPhotosBanner } from '../../features/guest/NewPhotosBanner'
+import { LeadGate } from '../../features/guest/LeadGate'
 import { SponsorBand } from '../../features/guest/SponsorBand'
 import { registerGuestShell, useGuestManifest } from '../../features/guest/pwa'
 import { useGuestSession } from '../../lib/session'
@@ -95,6 +96,8 @@ export function GuestLayout() {
   // the families this gallery's design asks for are fetched from our own server, only when used
   useGalleryFonts(s?.design ? resolveHeading(s.design) : null, s?.design ? resolveBody(s.design) : null)
   if (!s) return null
+  // the studio asks for details before the gallery opens (Phase 27)
+  if (s.lead_gate) return <LeadGate session={s} onLeave={() => leave.mutate()} />
   const primary = nav.slice(0, 4)
   const rest = nav.slice(4)
   const studioName = s.studio.name

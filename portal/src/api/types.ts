@@ -555,6 +555,8 @@ export type GuestSession = {
   download_quality: DownloadQuality
   /** Phase 25: downloads are on but wait for the download PIN / the studio switched downloads off */
   download_pin_required?: boolean
+  /** Phase 27: the studio asks for name and e-mail before the gallery opens */
+  lead_gate?: boolean
   view_only?: boolean
   gallery_expires_at?: string | null
   expires_at: string
@@ -1244,16 +1246,20 @@ export type LeadConfig = {
   share_with_sponsor_id: string | null
   ask_name: boolean
   ask_company: boolean
+  /** Phase 27: ask for name and e-mail before the gallery opens */
+  gate: boolean
   notice_version: number
   notice: string
+  /** what a guest agrees to in order to open the gallery (gate on) */
+  gate_notice: string
   recipient: string
   mail_configured: boolean
   sponsors: { id: string; name: string }[]
   totals: Record<string, number>
   retention_days: number
 }
-export type LeadConfigInput = Pick<LeadConfig, 'enabled' | 'headline' | 'purpose' | 'recipient_label' | 'share_with_sponsor_id' | 'ask_name' | 'ask_company'>
-export type LeadRow = { id: string; name: string | null; email: string; company: string | null; state: LeadState; notice_version: number; created_at: string; confirmed_at: string | null }
+export type LeadConfigInput = Pick<LeadConfig, 'enabled' | 'headline' | 'purpose' | 'recipient_label' | 'share_with_sponsor_id' | 'ask_name' | 'ask_company' | 'gate'>
+export type LeadRow = { id: string; name: string | null; email: string; company: string | null; state: LeadState; notice_version: number; source?: 'card' | 'gate'; marketing_ok?: boolean; created_at: string; confirmed_at: string | null }
 export type LeadPage = { total: number; items: LeadRow[]; totals: Record<string, number> }
 
 /** The guest's side: sponsors to show and the host's consent card. */
@@ -1266,11 +1272,17 @@ export type GuestLeadCard = {
   ask_company: boolean
   recipient: string
   shared_with: string | null
+  gate?: boolean
+  gate_notice?: string | null
   verification: 'email' | 'none'
   preview: boolean
 }
 export type GuestCorporate = { sponsors: GuestSponsor[]; lead: GuestLeadCard | null }
-export type LeadInput = { email: string; name?: string | null; company?: string | null; consent: boolean; notice_version: number }
+export type LeadInput = { email: string; name?: string | null; company?: string | null; consent: boolean; marketing?: boolean; notice_version: number }
+
+/** Phase 27: how guests used each photo (counts only: nobody is named or followed) */
+export type PhotoInterestRow = { asset_id: string; original_filename: string; thumb_url: string; hearts: number; downloads: number; hidden: boolean }
+export type PhotoInterest = { total_photos: number; total_hearts: number; total_downloads: number; items: PhotoInterestRow[] }
 
 // ---- design templates and watermark presets (Phase 26) ----
 /** The reusable part of a gallery look: no cover photo, framing, headline, description or featured sets. */
