@@ -307,6 +307,9 @@ export const grants = {
   patch: (id: string, b: { can_download?: boolean; download_quality?: DownloadQuality; require_otp?: boolean }) =>
     api<Grant>(`/api/grants/${id}`, { method: 'PATCH', json: b }),
   reveal: (id: string) => api<GrantCreated>(`/api/grants/${id}/share`),
+  /** a link that opens ONE photo; the same photo and download choice returns the link already made */
+  quickShare: (eventId: string, assetId: string, b: { can_download?: boolean }) =>
+    api<GrantCreated>(`/api/events/${eventId}/assets/${assetId}/quick-share`, { method: 'POST', json: b }),
   requestActionOtp: (id: string, action: 'revoke' | 'replace') =>
     api<StaffActionOtp>(`/api/grants/${id}/action-otp`, { method: 'POST', json: { action } }),
   /** always confirmed: the server takes no unconfirmed revoke */

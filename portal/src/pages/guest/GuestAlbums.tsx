@@ -91,7 +91,8 @@ function AlbumView({ albumId }: { albumId: string }) {
   const crumbs: GuestFolder[] = []
   for (let f = current; f; f = f.parent_id ? byId.get(f.parent_id) : undefined) crumbs.unshift(f)
   const children = folders.filter((f) => (f.parent_id ?? null) === (current?.id ?? null))
-  const title = isAll ? 'All photos' : (album?.title ?? 'Album')
+  const onePhoto = !!useGuestSession().data?.access.photo_scoped // a quick-share link: no albums to go back to
+  const title = isAll ? (onePhoto ? 'Shared photo' : 'All photos') : (album?.title ?? 'Album')
 
   if (tree.isPending) return <PageSpinner label="Loading album" />
   if (!isAll && !album)
@@ -106,7 +107,7 @@ function AlbumView({ albumId }: { albumId: string }) {
 
   return (
     <div className="guest-page">
-      <BackLink to="/guest/albums">All albums</BackLink>
+      {!onePhoto && <BackLink to="/guest/albums">All albums</BackLink>}
       <nav aria-label="Breadcrumb" className="mt-2 flex flex-wrap items-center gap-1 text-sm text-muted">
         <button type="button" className="min-h-9 underline" onClick={() => go()} aria-current={current ? undefined : 'page'}>
           {title}

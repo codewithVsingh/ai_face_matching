@@ -292,6 +292,8 @@ class PulseOut(BaseModel):
 def pulse(ctx: Guest, db: DbSession) -> PulseOut:
     enforce(db, "guest.pulse", f"session:{ctx.session.id}")
     return PulseOut(
-        photos=alerts.visible_count(db, ctx.event.id, ctx.grant.album_id, ctx.grant.collection_id),
+        photos=alerts.visible_count(
+            db, ctx.event.id, ctx.grant.album_id, ctx.grant.collection_id, ctx.grant.asset_id
+        ),
         photos_pending=_photos_pending(db, ctx),
     )

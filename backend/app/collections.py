@@ -80,7 +80,10 @@ def is_private(collection_id: uuid.UUID) -> ColumnElement[bool]:
 
 
 def scope_clauses(
-    event_id: uuid.UUID, album_id: uuid.UUID | None, collection_id: uuid.UUID | None
+    event_id: uuid.UUID,
+    album_id: uuid.UUID | None,
+    collection_id: uuid.UUID | None,
+    asset_id: uuid.UUID | None = None,
 ) -> list[ColumnElement[bool]]:
     """WHERE clauses for the photos a link (event, optional album or collection) may ever show,
     whatever their processing state: not hidden, not trashed, inside the scope and the privacy rule."""
@@ -91,6 +94,8 @@ def scope_clauses(
     ]
     if album_id is not None:  # album-scoped link
         clauses.append(MediaAsset.album_id == album_id)
+    if asset_id is not None:  # a quick-share link: that one photo, and still never a private one
+        clauses.append(MediaAsset.id == asset_id)
     if collection_id is None:
         clauses.append(~in_private(event_id))
     else:  # collection-scoped link: its members, and never a private photo through a public link

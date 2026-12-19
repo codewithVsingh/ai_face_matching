@@ -475,7 +475,7 @@ Added in 22.1:
 | P25-3 | Existing guest sessions stay valid when a PIN is added or changed, and an unlocked download session stays unlocked until it ends; replace or revoke the link to cut access at once | Low | later |
 | P25-4 | Per-folder and per-photo PINs (SnapShare has them) are not built | Low | later |
 | P25-5 | View only cannot stop screenshots or opening a preview's own address; no promise is made to the studio or guest | Low | - |
-| P25-6 | A5 quick share link per photo (staff side) not built; B4-lite watermark step in the upload flow moves to Phase 26; A7 dashboard widgets stay in Phase 28 | Low | 26 / 28 |
+| P25-6 | A5 quick share link per photo: **built in Phase 26.1**; B4-lite watermark step built in Phase 26; A7 dashboard widgets stay in Phase 28 | Low | 28 |
 | P25-7 | PIN and closing-date chips are on the Galleries page only, not the Events list | Low | 28 |
 | P25-8 | Competitor-gap programme still to build (proposed, not approved in detail): 26 design templates + watermark presets, 27 guest engagement and photographer insight, 28 studio presence. Open owner questions are in the gap-analysis plan (contact gate, guest uploads, video, flipbook, liveness, FTP, refer-and-earn, WhatsApp credits) | - | owner |
 
@@ -489,7 +489,7 @@ Added in 22.1:
 | P26-4 | No drag-to-place watermark editor and no per-photo watermark; placement is a 3x3 grid plus a distance slider and a bottom strip | Low | later |
 | P26-5 | A text-only preset shows nothing on an event with no watermark text (the Photo Drive line says so); text watermarks still need the Prime plan | Low | - |
 | P26-6 | Templates carry the look only: not the cover photo and framing, headline, description or featured sets | - | - |
-| P26-7 | The "folder cover" and "quick share link per photo" ideas from the gap list are not built | Low | later |
+| P26-7 | Folder cover from any view and the quick-share link per photo: **built in Phase 26.1** (report addendum); download switch and PIN event only tested, not clicked | Low | done |
 | P26-8 | Six new fonts add download weight only for galleries that choose them (loaded on demand); the portal bundle gained 7 font packages | Low | 23 |
 | P26-9 | A gallery published with a Phase 26 value falls back to the classic look if the code is rolled back (`parse()` returns the default); no data is lost | Low | - |
 | P26-10 | Programme still to build (proposed): 27 guest engagement and photographer insight, 28 studio presence | - | owner |

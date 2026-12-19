@@ -29,7 +29,9 @@ export default function GuestAccess() {
           </div>
           <div>
             <dt className="font-semibold">What you can see</dt>
-            <dd className="text-muted">{s.access.collection_scoped
+            <dd className="text-muted">{s.access.photo_scoped
+                ? 'Only the one photo this link was made for.'
+                : s.access.collection_scoped
                 ? `Only the collection this link was made for${s.access.collection_title ? `: “${s.access.collection_title}”` : ''}.`
                 : s.access.album_scoped
                   ? 'Only the album this link was made for.'

@@ -10,6 +10,7 @@ import { can } from '../../lib/events'
 import { cn } from '../../lib/format'
 import { MoveDialog } from '../../pages/app/MoveDialog'
 import { driveKeys, useAssets, useCollections, useDriveSummary, useDriveTree } from '../../pages/app/queries'
+import { QuickShareDialog } from './QuickShareDialog'
 import { EventDownloadDialog } from '../exports/EventDownloadDialog'
 import { UploadProvider, useMaybeUploads, useUploads } from '../upload/UploadContext'
 import { ContextMenu } from './ContextMenu'
@@ -286,15 +287,21 @@ function DriveInner({ event }: { event: EventItem }) {
     collection.mutate(() => albumsApi.order(event.id, ids))
   }
   const clearCover = (c: Collection) => collection.mutate(() => (c.kind === 'album' ? albumsApi.setCover(c.album.id, null) : albumsApi.patchFolder(c.folder.id, { cover_asset_id: null })))
-  const canCover = canAlbums && !!(state.album || state.folder)
   const canEventCover = canEdit && can(event, 'event.edit')
-  const coverLabel = state.folder ? 'Set as folder cover' : 'Set as album cover'
-  const setCover = (a: Asset) => {
-    collection.mutate(async () => {
-      if (state.folder) await albumsApi.patchFolder(state.folder, { cover_asset_id: a.id })
-      else if (state.album) await albumsApi.setCover(state.album, a.id)
-    })
-    toast.show('Cover updated.', 'success')
+  const canShare = can(event, 'links.create') && event.state === 'active'
+  const [sharing, setSharing] = useState<Asset | null>(null)
+  const shareable = (a: Asset) => canShare && a.status === 'ready' && !a.hidden
+  // Phase 26.1: a photo can become the cover of the folder and the album it is IN, from any view
+  // (not only while browsing inside that folder or album). Inside one, its own id is the fallback.
+  const coverActions = (a: Asset): { label: string; onSelect: () => void }[] => {
+    if (!canAlbums || a.status !== 'ready') return []
+    const folderId = a.folder_id ?? state.folder
+    const albumId = a.album_id ?? state.album
+    const done = () => toast.show('Cover updated.', 'success')
+    return [
+      ...(folderId ? [{ label: 'Set as folder cover', onSelect: () => (collection.mutate(() => albumsApi.patchFolder(folderId, { cover_asset_id: a.id })), done()) }] : []),
+      ...(albumId ? [{ label: 'Set as album cover', onSelect: () => (collection.mutate(() => albumsApi.setCover(albumId, a.id)), done()) }] : []),
+    ]
   }
   const eventCover = useMutation({
     mutationFn: (a: Asset) => eventsApi.patch(event.id, { cover_asset_id: a.id }),
@@ -383,7 +390,8 @@ function DriveInner({ event }: { event: EventItem }) {
             { label: 'Collection…', onSelect: () => setPending({ kind: 'collect', ids }) },
           ]
         : []),
-      ...(canCover && a.status === 'ready' ? [{ label: coverLabel, onSelect: () => setCover(a) }] : []),
+      ...coverActions(a),
+      ...(shareable(a) ? [{ label: 'Share this photo…', onSelect: () => setSharing(a) }] : []),
       ...(canEventCover && a.status === 'ready' ? [{ label: 'Set as event cover', onSelect: () => eventCover.mutate(a) }] : []),
       { label: 'Select', onSelect: () => toggle(a.id, items.indexOf(a), false) },
       ...(canTrash ? [{ label: many ? `Move ${ids.length} photos to trash…` : 'Move to trash…', onSelect: () => setPending({ kind: 'trash', ids }), danger: true, separatorBefore: true }] : []),
@@ -738,13 +746,15 @@ function DriveInner({ event }: { event: EventItem }) {
           onMove: (a) => setPending({ kind: 'move', ids: [a.id] }),
           onTags: (a) => setPending({ kind: 'tags', ids: [a.id] }),
           onTrash: canTrash ? (a) => setPending({ kind: 'trash', ids: [a.id] }) : undefined,
-          onSetCover: canCover ? setCover : undefined,
+          coverActions,
+          onShare: (a) => setSharing(a),
+          canShare: shareable,
           onSetEventCover: canEventCover ? (a) => eventCover.mutate(a) : undefined,
-          coverLabel,
           originalHref,
         }}
       />
 
+      <QuickShareDialog key={sharing?.id ?? 'none'} event={event} asset={sharing} onClose={() => setSharing(null)} />
       <EventDownloadDialog open={downloading} eventId={event.id} albumId={state.album || here.albumId || ''} albumTitle={albumTitle} onClose={() => setDownloading(false)} />
       <MoveDialog
         open={pending?.kind === 'move'}

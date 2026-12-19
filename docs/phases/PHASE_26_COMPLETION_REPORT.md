@@ -38,9 +38,22 @@ Files: backend `gallery_design.py` (catalogue, `TEMPLATE_FIELDS`, `apply_templat
 * Text watermarks need the Prime plan (existing rule); to try them I put my synthetic walkthrough workspace (`walk26@example.com`) on the `prime` plan by hand in `afm`. It can be deleted.
 * Templates and presets are shared by the whole workspace; anyone who may manage design (templates) or sponsors and overlay (presets) can save, rename or delete them. Confirm in D23.
 * A preset that only draws text shows nothing on an event with no watermark text; the Photo Drive line says so.
-* **No drag-to-place editor, no per-photo watermark, no "folder cover", no staff quick-share link per photo** (all on the gap list, none promised).
+* **No drag-to-place editor and no per-photo watermark** (on the gap list, none promised). The folder cover and the quick-share link per photo were built afterwards, see Phase 26.1 below.
 * A watermark deters casual reuse; it cannot stop a screenshot. Originals and the photographer's own views are never stamped.
 * Rolling the code back would show a gallery that uses a Phase 26 value in the classic look (the existing fallback), without losing data.
 * Wording on the new cards and the six new theme names are my draft (D23).
+
+## Phase 26.1 (added 2026-12-19, owner request): folder cover and a quick-share link per photo
+
+**Folder and album cover from any view.** "Set as folder cover" and "Set as album cover" now appear on a photo's menu (and in the full-screen viewer) for the folder and album that photo is in, also from All photos, Search or a filter. Before, they worked only while browsing inside that folder or album. No server change: the existing cover calls already require the photo to be in that folder or album.
+
+**Quick-share link per photo.** Right-click a photo (or open it) and choose "Share this photo…": a dialog gives a link that opens only that photo, with Copy, WhatsApp, e-mail and a QR code, and a switch to let guests download it (needs the download permission).
+* `POST /api/events/{id}/assets/{asset_id}/quick-share` (permission `links.create`, `links.download_toggle` for a download link). Asking again for the same photo and download choice returns the same link, so repeated taps never pile up links; a revoked or expired one is replaced.
+* Stored as an ordinary link with a new `access_grant.asset_id` (migration **0033**, additive; one scope per link is enforced by the database: album, collection or photo, never two). Every place that decides what a link may show (photo lists, previews and downloads, counts for new-photo alerts, face-search scope) now passes the photo too.
+* The event's own access rules still apply to the link: PIN to open, PIN to download, closing date, view only. A photo in a private set, a hidden photo, a processing photo, a trashed photo or an archived event is refused. Deleting the photo ends its link.
+* Guests on such a link land straight on the photo; the menu shows only Photo, Downloads (if allowed), Private access and Help; no albums or event home. The staff Sharing tab lists it as "One photo" with the label "Photo: <file name>", so it can be revoked there.
+* Checks: 9 backend tests (`test_phase261_quick_share.py`), 7 portal tests (`phase261.test.tsx`); 227 adjacent backend tests (guest, access controls, collections, galleries, proofing, downloads) and 307 adjacent portal tests pass. Real browser: made the link from the Photo Drive, opened it as a guest, it showed only that photo. Migration backed up first (`D:\qa_learning\Event_Photo_Platform\backups\afm_20261219_1040_rev0032_pre0033.dump`) and applied to `afm`.
+* Not checked: the download switch and a PIN-protected event through the real browser (covered by tests only), the revoke path from the Sharing tab by hand, a phone width.
+* Limit: a quick link shows one photo; the "Photos" page of the guest still calls it "Shared photo". Per-photo PIN is not built (P25-4).
 
 STOP AFTER PHASE 26

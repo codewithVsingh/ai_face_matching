@@ -664,6 +664,10 @@ class AccessGrant(Base):
     # Phase 15: a link may be scoped to ONE collection instead of an album (never both). A preview
     # with preview_draft shows the unpublished gallery design instead of the published one.
     collection_id: Mapped[uuid.UUID | None] = mapped_column(sa.Uuid)
+    # Phase 26.1: a "quick share" link shows exactly ONE photo (never with an album or a collection)
+    asset_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("media_asset.id", ondelete="CASCADE")
+    )
     preview_draft: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("false"))
     require_otp: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("false"))
     __table_args__ = (
@@ -678,7 +682,12 @@ class AccessGrant(Base):
             ["collection.id", "collection.event_id"],
             ondelete="CASCADE",
         ),
-        CheckConstraint("album_id IS NULL OR collection_id IS NULL", name="one_scope"),
+        CheckConstraint(
+            "(CASE WHEN album_id IS NULL THEN 0 ELSE 1 END)"
+            " + (CASE WHEN collection_id IS NULL THEN 0 ELSE 1 END)"
+            " + (CASE WHEN asset_id IS NULL THEN 0 ELSE 1 END) <= 1",
+            name="one_scope",
+        ),
         UniqueConstraint("token_hash"),
         CheckConstraint(_in("kind", ("invite", "password")), name="kind_valid"),
         CheckConstraint(_in("download_quality", DOWNLOAD_QUALITIES), name="download_quality_valid"),

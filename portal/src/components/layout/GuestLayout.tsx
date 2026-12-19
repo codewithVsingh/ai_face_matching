@@ -23,6 +23,13 @@ export function guestNav(s: NonNullable<ReturnType<typeof useGuestSession>['data
     items.push({ to: '/guest/help', label: 'Help & privacy', icon: 'help' })
     return items
   }
+  // a quick-share link opens one photo: no home page, albums or collections to wander into
+  if (s.access.photo_scoped) {
+    const items: Item[] = [{ to: '/guest/albums/all', label: 'Photo', icon: 'photo' }]
+    if (s.can_download) items.push({ to: '/guest/downloads', label: 'Downloads', icon: 'download' })
+    items.push({ to: '/guest/access', label: 'Private access', icon: 'lock' }, { to: '/guest/help', label: 'Help & privacy', icon: 'help' })
+    return items
+  }
   const items: Item[] = [{ to: '/guest', label: 'Event home', icon: 'home', end: true }]
   if (s.face_search.available && !s.access.preview) items.push({ to: '/guest/find', label: 'My photos', icon: 'user' })
   items.push({ to: '/guest/albums', label: 'Albums', icon: 'folder' })
@@ -117,7 +124,8 @@ export function GuestLayout() {
             <strong>{s.access.design_draft ? 'Draft preview.' : 'Preview.'}</strong>{' '}
             {s.access.design_draft ? 'This is the unpublished design: guests do not see it until you publish' : 'This is how guests see the event'}
             {s.access.album_scoped ? ' through an album link' : ''}
-            {s.access.collection_scoped ? ' through a collection link' : ''}. Nothing you do here counts as guest activity.
+            {s.access.collection_scoped ? ' through a collection link' : ''}
+            {s.access.photo_scoped ? ' through a one-photo link' : ''}. Nothing you do here counts as guest activity.
           </span>
           <button type="button" className="underline" onClick={() => leave.mutate()}>
             Close preview

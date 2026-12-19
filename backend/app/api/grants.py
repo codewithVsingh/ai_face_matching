@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field, StringConstraints, field_validator
 from sqlalchemy import delete, func, select, update
 
 from app import alerts, analytics, exports, guest_otp, register, tombstones
+from app import collections as collection_sets
 from app.audit import audit
 from app.billing import entitlements
 from app.config import get_settings
@@ -32,6 +33,7 @@ from app.models import (
     ConsentRecord,
     GuestMatch,
     GuestSession,
+    MediaAsset,
     Organization,
     ProofClient,
     Proofing,
@@ -75,6 +77,7 @@ class GrantOut(BaseModel):
     label: str | None
     album_id: uuid.UUID | None
     collection_id: uuid.UUID | None = None
+    asset_id: uuid.UUID | None = None  # a quick-share link for ONE photo
     can_download: bool
     download_quality: str
     require_otp: bool = False
@@ -120,6 +123,7 @@ def _out(
         label=g.label,
         album_id=g.album_id,
         collection_id=g.collection_id,
+        asset_id=g.asset_id,
         can_download=g.can_download,
         download_quality=g.download_quality,
         require_otp=g.require_otp,
@@ -152,6 +156,7 @@ def build_grant(
     expires_at: datetime | None,
     password: str | None,
     require_otp: bool = False,
+    asset_id: uuid.UUID | None = None,
 ) -> tuple[AccessGrant, str]:
     """Make one secret link (kind rules and password rules in one place). Returns the grant and its
     secret, which exists only here: only its hash is stored. Does not commit."""
@@ -176,6 +181,7 @@ def build_grant(
         event_id=event.id,
         album_id=album_id,
         collection_id=collection_id,
+        asset_id=asset_id,
         kind=kind,
         label=label,
         token_hash=token_hash(token),
@@ -386,6 +392,106 @@ def update_grant(
         )
     db.commit()
     return _out(grant)
+
+
+class QuickShareIn(BaseModel):
+    can_download: bool = False
+    download_quality: Literal["web", "original"] = "web"
+
+
+@router.post("/events/{event_id}/assets/{asset_id}/quick-share", response_model=GrantCreated)
+def quick_share(
+    event_id: uuid.UUID, asset_id: uuid.UUID, body: QuickShareIn, user: CurrentUser, db: DbSession
+) -> GrantCreated:
+    """Phase 26.1: a link that opens ONE photo. The event's own access rules (PIN, closing date,
+    view only) still apply to it. Asking again for the same photo and the same download choice
+    returns the link already made, so repeated taps never pile up links."""
+    event = load_event(db, user, event_id, need="links.create")
+    if body.can_download:
+        require_event_perm(db, user, event, "links.download_toggle")
+    if event.state != "active":
+        raise HTTPException(status.HTTP_409_CONFLICT, "Event is archived")
+    _not_suspended(db, event.org_id)
+    asset = db.scalar(
+        select(MediaAsset).where(
+            MediaAsset.id == asset_id,
+            MediaAsset.event_id == event.id,
+            MediaAsset.deleted_at.is_(None),
+        )
+    )
+    if asset is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Photo not found")
+    if asset.status != "ready" or asset.hidden_at is not None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Only a processed photo that is not hidden can be shared"
+        )
+    if db.scalar(
+        select(MediaAsset.id).where(MediaAsset.id == asset.id, collection_sets.in_private(event.id))
+    ):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "This photo is in a private set. Share that set with its own link instead.",
+        )
+    now = datetime.now(UTC)
+    existing = db.scalars(
+        select(AccessGrant)
+        .where(
+            AccessGrant.event_id == event.id,
+            AccessGrant.asset_id == asset.id,
+            AccessGrant.preview.is_(False),
+            AccessGrant.revoked_at.is_(None),
+            AccessGrant.can_download.is_(body.can_download),
+            AccessGrant.download_quality == body.download_quality,
+        )
+        .order_by(AccessGrant.created_at.desc())
+    ).all()
+    for g in existing:
+        if g.expires_at is not None and g.expires_at <= now:
+            continue
+        token = recoverable_grant_token(g.id, g.token_hash)
+        if token is not None:
+            path = f"/g/{token}"
+            return GrantCreated(
+                **_out(g).model_dump(),
+                token=token,
+                path=path,
+                url=get_settings().public_url.rstrip("/") + path,
+            )
+    grant, token = build_grant(
+        db,
+        event,
+        user,
+        kind="invite",
+        label=f"Photo: {asset.original_filename}"[:100],
+        album_id=None,
+        collection_id=None,
+        asset_id=asset.id,
+        can_download=body.can_download,
+        download_quality=body.download_quality,
+        expires_at=None,
+        password=None,
+    )
+    audit(
+        db,
+        "grant.create",
+        org_id=event.org_id,
+        event_id=event.id,
+        actor=user.id,
+        object_type="grant",
+        object_id=grant.id,
+        kind="invite",
+        scoped_to_photo=True,
+        can_download=body.can_download,
+        download_quality=body.download_quality if body.can_download else None,
+    )
+    db.commit()
+    path = f"/g/{token}"
+    return GrantCreated(
+        **_out(grant).model_dump(),
+        token=token,
+        path=path,
+        url=get_settings().public_url.rstrip("/") + path,
+    )
 
 
 @router.get("/grants/{grant_id}/share", response_model=GrantCreated)
@@ -645,6 +751,7 @@ def replace_grant(
         event_id=old.event_id,
         album_id=old.album_id,
         collection_id=old.collection_id,
+        asset_id=old.asset_id,
         kind=old.kind,
         label=old.label,
         token_hash=token_hash(token),

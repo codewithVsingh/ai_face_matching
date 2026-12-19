@@ -10,9 +10,12 @@ export type ViewerActions = {
   onMove: (a: Asset) => void
   onTags: (a: Asset) => void
   onTrash?: (a: Asset) => void
-  onSetCover?: (a: Asset) => void
+  /** "Set as folder cover" / "Set as album cover", for the folder and album this photo is in */
+  coverActions?: (a: Asset) => { label: string; onSelect: () => void }[]
   onSetEventCover?: (a: Asset) => void
-  coverLabel?: string
+  /** "Share this photo": a link that opens only this photo */
+  onShare?: (a: Asset) => void
+  canShare?: (a: Asset) => boolean
   /** a link to the original file, only when this person may download originals */
   originalHref?: (a: Asset) => string | null
 }
@@ -142,6 +145,11 @@ export function DriveViewer({ items, index, onIndexChange, onClose, onNearEnd, c
               <button type="button" className={tool} aria-label="Full screen" onClick={() => void toggleFullscreen()}>
                 <Icon name="expand" className="size-5" />
               </button>
+              {actions.onShare && actions.canShare?.(item) && (
+                <button type="button" className={word} onClick={() => actions.onShare?.(item)}>
+                  Share
+                </button>
+              )}
               <button type="button" className={cn(tool, info && 'bg-white/30')} aria-label="Photo information" aria-pressed={info} onClick={() => setInfo((v) => !v)}>
                 <Icon name="info" className="size-5" />
               </button>
@@ -165,11 +173,11 @@ export function DriveViewer({ items, index, onIndexChange, onClose, onNearEnd, c
               <button type="button" className={word} onClick={() => actions.onTags(item)}>
                 Tags…
               </button>
-              {actions.onSetCover && (
-                <button type="button" className={word} onClick={() => actions.onSetCover?.(item)}>
-                  {actions.coverLabel ?? 'Set as cover'}
+              {actions.coverActions?.(item).map((c) => (
+                <button key={c.label} type="button" className={word} onClick={c.onSelect}>
+                  {c.label}
                 </button>
-              )}
+              ))}
               {actions.onSetEventCover && (
                 <button type="button" className={word} onClick={() => actions.onSetEventCover?.(item)}>
                   Set as event cover

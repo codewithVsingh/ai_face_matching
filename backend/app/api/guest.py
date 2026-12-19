@@ -140,6 +140,7 @@ class GuestAccessOut(BaseModel):
 
     kind: str  # "link" | "password"
     album_scoped: bool
+    photo_scoped: bool = False  # Phase 26.1: a quick-share link that opens one photo
     preview: bool = False  # a photographer previewing: not a real guest visit
     collection_scoped: bool = False
     collection_title: str | None = None  # the collection this link was made for
@@ -294,6 +295,7 @@ def _session_out(db, ctx: GuestContext) -> GuestSessionOut:
         access=GuestAccessOut(
             kind="password" if kind == "password" else "link",
             album_scoped=grant.album_id is not None,
+            photo_scoped=grant.asset_id is not None,
             preview=bool(grant.preview),
             collection_scoped=grant.collection_id is not None,
             collection_title=sets[0].title if grant.collection_id is not None and sets else None,
@@ -327,7 +329,9 @@ def _session_out(db, ctx: GuestContext) -> GuestSessionOut:
 
 def _photos_pending(db, ctx: GuestContext) -> int:
     """Photos this guest can (or soon will) see that face search has not covered yet."""
-    scope = scope_filter(ctx.event.id, ctx.grant.album_id, ctx.grant.collection_id)
+    scope = scope_filter(
+        ctx.event.id, ctx.grant.album_id, ctx.grant.collection_id, ctx.grant.asset_id
+    )
     being_scanned = MediaAsset.id.in_(
         select(ProcessingJob.asset_id).where(
             ProcessingJob.event_id == ctx.event.id,

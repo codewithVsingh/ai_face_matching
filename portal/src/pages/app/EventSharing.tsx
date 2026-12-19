@@ -144,6 +144,7 @@ export default function EventSharing() {
     onError: (e) => toast.show(e.message, 'error'),
   })
   const scopeTitle = (g: Grant) => {
+    if (g.asset_id) return 'One photo'
     if (g.collection_id) {
       const c = collections.data?.find((x) => x.id === g.collection_id)
       return `Collection: ${c?.title ?? 'removed'}${c?.private ? ' (private)' : ''}`

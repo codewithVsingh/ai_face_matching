@@ -21,6 +21,8 @@ export default function GuestHome() {
   if (!s) return null
   // a client's proofing link opens straight into choosing photos
   if (s.proofing) return <Navigate to="/guest/proofing" replace />
+  // a quick-share link opens straight onto its one photo
+  if (s.access.photo_scoped) return <Navigate to="/guest/albums/all" replace />
   const canFind = s.face_search.available && !s.access.preview
   const when = look.show_date && s.event.event_date ? formatDate(s.event.event_date) : null
   const where = look.show_location ? s.event.location : null

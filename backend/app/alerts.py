@@ -37,12 +37,13 @@ def visible_count(
     event_id: uuid.UUID,
     album_id: uuid.UUID | None,
     collection_id: uuid.UUID | None = None,
+    asset_id: uuid.UUID | None = None,
 ) -> int:
     return int(
         db.scalar(
             select(func.count())
             .select_from(MediaAsset)
-            .where(*visible_filter(event_id, album_id, collection_id))
+            .where(*visible_filter(event_id, album_id, collection_id, asset_id))
         )
         or 0
     )
@@ -155,7 +156,7 @@ def subscribe_push(
         )
         db.add(sub)
     sub.grant_id, sub.push_p256dh, sub.push_auth = grant.id, p256dh, auth
-    count = visible_count(db, event.id, grant.album_id, grant.collection_id)
+    count = visible_count(db, event.id, grant.album_id, grant.collection_id, grant.asset_id)
     sub.notified_count = sub.seen_count = count
     sub.seen_at = now
     db.flush()
@@ -193,7 +194,7 @@ def confirm(db: Session, sub_id: uuid.UUID, *, now: datetime | None = None):
     if sub.state == "pending":
         sub.state, sub.confirmed_at = "active", now
         sub.notified_count = sub.seen_count = visible_count(
-            db, event.id, grant.album_id, grant.collection_id
+            db, event.id, grant.album_id, grant.collection_id, grant.asset_id
         )
         sub.seen_at = now
     return sub, event
@@ -240,9 +241,11 @@ def sweep(db: Session, *, now: datetime | None = None) -> dict[str, int]:
             db.delete(sub)
             dropped += 1
             continue
-        key = (event.id, grant.album_id, grant.collection_id)
+        key = (event.id, grant.album_id, grant.collection_id, grant.asset_id)
         if key not in counts:
-            counts[key] = visible_count(db, event.id, grant.album_id, grant.collection_id)
+            counts[key] = visible_count(
+                db, event.id, grant.album_id, grant.collection_id, grant.asset_id
+            )
         count = counts[key]
         if count != sub.seen_count:  # photos are still arriving (or leaving): wait for quiet
             sub.seen_count, sub.seen_at = count, now

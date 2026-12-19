@@ -466,6 +466,8 @@ export type Grant = {
   album_id: string | null
   /** Phase 15: a link made for one collection (never together with an album) */
   collection_id?: string | null
+  /** Phase 26.1: a quick-share link that opens exactly one photo */
+  asset_id?: string | null
   can_download: boolean
   download_quality: DownloadQuality
   require_otp?: boolean
@@ -534,6 +536,8 @@ export type GuestSession = {
   access: {
     kind: 'link' | 'password'
     album_scoped: boolean
+    /** a quick-share link: it opens exactly one photo */
+    photo_scoped?: boolean
     preview: boolean
     collection_scoped?: boolean
     collection_title?: string | null
