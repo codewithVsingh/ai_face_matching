@@ -8,6 +8,7 @@ import type {
   LeadConfigInput,
   PhotoInterest,
   LeadPage,
+  SharedFavPage,
   LeadState,
   Overlay,
   OverlayBody,
@@ -674,4 +675,10 @@ export const leadsApi = {
   },
   remove: (eventId: string, id: string) => api(`/api/events/${eventId}/leads/${id}`, { method: 'DELETE' }),
   csvUrl: (eventId: string) => `/api/events/${eventId}/leads/export.csv`,
+}
+/** Phase 27.2: picks guests chose to share, after they said yes on the page in their e-mail */
+export const favListsApi = {
+  list: (eventId: string) => api<SharedFavPage>(`/api/events/${eventId}/favourite-lists`),
+  remove: (eventId: string, id: string) => api(`/api/events/${eventId}/favourite-lists/${id}`, { method: 'DELETE' }),
+  csvUrl: (eventId: string) => `/api/events/${eventId}/favourite-lists.csv`,
 }

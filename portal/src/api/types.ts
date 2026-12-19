@@ -1264,6 +1264,8 @@ export type LeadConfig = {
 }
 export type LeadConfigInput = Pick<LeadConfig, 'enabled' | 'headline' | 'purpose' | 'recipient_label' | 'share_with_sponsor_id' | 'ask_name' | 'ask_company' | 'gate'>
 export type LeadRow = { id: string; name: string | null; email: string; company: string | null; state: LeadState; notice_version: number; source?: 'card' | 'gate'; marketing_ok?: boolean; created_at: string; confirmed_at: string | null }
+export type SharedFavList = { id: string; email: string; photos: number; thumb_urls: string[]; notice: string | null; shared_at: string }
+export type SharedFavPage = { total: number; waiting_for_guest: number; items: SharedFavList[] }
 export type LeadPage = { total: number; items: LeadRow[]; totals: Record<string, number> }
 
 /** The guest's side: sponsors to show and the host's consent card. */

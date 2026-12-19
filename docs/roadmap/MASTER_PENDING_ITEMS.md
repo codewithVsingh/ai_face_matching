@@ -504,7 +504,7 @@ Added in 22.1:
 | P27-4 | The gate does not remember a person across devices or a fresh visit; they are asked again | Low | later |
 | P27-5 | Draft wording of the gate form and the two boxes is mine (D24); photo counts outlive guest sessions (confirm in D24) | Med | owner |
 | P27-6 | Phase 28 (studio presence: dashboard widgets, chips on the Events list, etc.) is still proposed only | - | owner |
-| P27-8 | Hearts plus e-mail (Phase 27.2) is planned, not built; see P271-5 | - | owner |
+| P27-8 | Hearts plus e-mail was built afterwards as Phase 27.2 (see B27) | - | - |
 
 ## B26. New in Phase 27.1 (guest uploads)
 
@@ -514,4 +514,14 @@ Added in 22.1:
 | P271-2 | Wording of the guest sentence and the limits (25 MB, 20 a visit, 500 an event) are my drafts (D25) | Med | owner |
 | P271-3 | No "my uploads" list for the guest, no bulk remove by link, no contributor album yet (the link id is stored for it) | Low | later |
 | P271-4 | Storage is charged on arrival, not on approval; a rare approval during processing can miss the face scan (the scan-faces list finds it) | Low | later |
-| P271-5 | Hearts plus e-mail (Phase 27.2: "Email me my favourites", optional share with the studio) is planned, not built (D26 will cover its wording) | - | owner |
+| P271-5 | Hearts plus e-mail was built as Phase 27.2 (see B27; D26 covers its wording) | - | - |
+
+## B27. New in Phase 27.2 (favourites by e-mail)
+
+| ID | Item | Sev | Phase |
+|---|---|---|---|
+| P272-1 | Browser walkthrough done with a local test mail server (mail, page, yes, studio card, CSV, delete); not clicked: phone width, a real mail provider (D10), the "No, delete" button | Low | owner |
+| P272-2 | Wording of the share sentence, the mail and the page are my drafts (D26); the list link lasts about 30 days and is refused on PIN galleries | Med | owner |
+| P272-3 | A list is a snapshot of the hearts when sent; no "Add to CRM" button and no studio mailing to these addresses yet | Low | later |
+| P272-4 | Anyone the guest forwards the mail to sees the watermarked previews (and, for a shared list, can say yes or delete) | Low | - |
+| P272-5 | Phase 28 (studio presence) is still proposed only | - | owner |

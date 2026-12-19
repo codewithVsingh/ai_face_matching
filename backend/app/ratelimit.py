@@ -81,6 +81,11 @@ DEFAULT_LIMITS: dict[str, tuple[int, int]] = {
     "guest.lead": (5, 3600),  # "stay in touch" sign-ups, per guest session
     "guest.lead_ip": (20, 3600),  # ... per client IP
     "guest.lead_address": (3, 86400),  # ... and per e-mail address (nobody can be mailed in bulk)
+    "guest.favmail": (5, 3600),  # "e-mail me my favourites", per guest session
+    "guest.favmail_ip": (20, 3600),  # ... per client IP
+    "guest.favmail_address": (3, 86400),  # ... and per e-mail address (nobody can be mailed in bulk)
+    "favlist.view": (600, 60),  # the e-mailed list and its pictures (the link is the secret), per client IP
+    "favlist.act": (30, 3600),  # confirm a share / withdraw, per client IP
     "guest.upload": (20, 86400),  # photos a guest adds: 20 per visit (per guest session) ...
     "guest.upload_ip": (60, 86400),  # ... and per client IP
     "sponsor.logo": (30, 3600),  # logo uploads, per user

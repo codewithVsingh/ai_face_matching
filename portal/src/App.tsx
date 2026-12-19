@@ -110,6 +110,7 @@ const GuestAccess = lazy(() => import('./pages/guest/GuestAccess'))
 const GuestAlbums = lazy(() => import('./pages/guest/GuestAlbums'))
 const GuestCollections = lazy(() => import('./pages/guest/GuestCollections'))
 const GuestDownloadsPage = lazy(() => import('./pages/guest/GuestDownloadsPage'))
+const FavouriteList = lazy(() => import('./pages/guest/FavouriteList'))
 const GuestUpload = lazy(() => import('./pages/guest/GuestUpload'))
 const GuestHelp = lazy(() => import('./pages/guest/GuestHelp'))
 const GuestHighlights = lazy(() => import('./pages/guest/GuestHighlights'))
@@ -287,6 +288,7 @@ export function AppRoutes() {
       <Route path="i/:token" element={<InvitationPage />} />
 
       {/* guests: /g/<secret> is what QR codes and shared links open */}
+      <Route path="f/:token" element={<FavouriteList />} />
       <Route path="g/:token" element={<GuestEnter />} />
       <Route path="g/r/:token" element={<GuestEnter mode="return" />} />
       <Route path="g/alerts/confirm" element={<GuestAlertConfirm />} />

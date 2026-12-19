@@ -46,6 +46,7 @@ PURPOSES = (
     "email_cancel",
     "email_undo",
     "privacy",
+    "favlist",  # 27.2: a guest's e-mailed list of favourites (open, confirm a share, withdraw)
 )
 
 

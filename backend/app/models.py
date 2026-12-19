@@ -908,6 +908,31 @@ class AssetTally(Base):
     )
 
 
+class FavouriteList(Base):
+    """Phase 27.2: a guest's hearted photos, e-mailed to them. A snapshot of photo ids only.
+
+    It has NO column pointing at a guest session, a link or a lead, so it can never be joined to what
+    a guest looked at or to the "stay in touch" list. The address is kept ONLY when the guest also
+    asked to share the picks with the studio (and only the studio sees it once the address owner has
+    confirmed on the page); otherwise the address lives in the queued mail and nowhere else."""
+
+    __tablename__ = "favourite_list"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.Uuid)
+    event_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("event.id", ondelete="CASCADE"))
+    asset_ids: Mapped[list] = mapped_column(JSONB)
+    share_requested: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("false"))
+    share_confirmed_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    email: Mapped[str | None] = mapped_column(sa.Text)  # only while a share is asked for
+    notice_text: Mapped[str | None] = mapped_column(sa.Text)  # the words the guest agreed to
+    created_at: Mapped[datetime] = created()
+    expires_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))  # when the link stops opening
+    __table_args__ = (
+        CheckConstraint("share_requested OR (email IS NULL AND notice_text IS NULL)", name="email_only_when_shared"),
+        Index("ix_favourite_list_event", "event_id"),
+    )
+
+
 class DeletionTombstone(Base):
     """Proof that something was deleted, and the reliable queue that removes its stored files.
 

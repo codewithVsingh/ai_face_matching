@@ -34,6 +34,7 @@ from app.api import (
     event_review,
     event_team,
     events,
+    favourite_lists,
     grants,
     guest,
     guest_corporate,
@@ -170,6 +171,9 @@ app.include_router(guest_preview.router)
 app.include_router(guest.router)
 app.include_router(guest_extras.router)
 app.include_router(guest_uploads.router)
+app.include_router(favourite_lists.guest_router)
+app.include_router(favourite_lists.public_router)
+app.include_router(favourite_lists.staff_router)
 app.include_router(gallery_access_api.router)
 app.include_router(guest_proofing.router)
 app.include_router(invitations.router)

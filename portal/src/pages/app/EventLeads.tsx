@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { useOutletContext } from 'react-router'
 import { crmApi } from '../../api/crm'
-import { leadsApi } from '../../api/photographer'
+import { favListsApi, leadsApi } from '../../api/photographer'
 import type { EventItem, LeadConfig, LeadConfigInput, LeadRow, LeadState } from '../../api/types'
 import { Alert, Badge, Button, Card, CheckField, ConfirmDialog, EmptyState, Icon, PageSpinner, Pager, TextAreaField, TextField, buttonClass, useClientPagination, useToast } from '../../components/ui'
 import { formatDateTime } from '../../lib/format'
@@ -26,6 +26,7 @@ export default function EventLeads() {
         <>
           <ConfigForm key={cfg.data.notice_version + cfg.data.notice + String(cfg.data.enabled)} eventId={event.id} cfg={cfg.data} />
           <LeadList eventId={event.id} totals={cfg.data.totals} mailConfigured={cfg.data.mail_configured} retention={cfg.data.retention_days} />
+          <FavouriteLists eventId={event.id} retention={cfg.data.retention_days} />
         </>
       )}
     </div>
@@ -250,6 +251,66 @@ function LeadList({ eventId, totals, mailConfigured, retention }: { eventId: str
       )}
       <ConfirmDialog open={!!removing} title="Delete these details?" confirmLabel="Delete" danger busy={remove.isPending} error={remove.error?.message} onConfirm={() => removing && remove.mutate(removing.id)} onClose={() => setRemoving(null)}>
         <p>{removing?.email} is removed for good, and any confirmation e-mail still waiting is cancelled.</p>
+      </ConfirmDialog>
+    </Card>
+  )
+}
+
+/** Phase 27.2: picks a guest e-mailed to themselves AND chose to share, after saying yes on the page in that e-mail. Not tied to what they looked at, searched for or hearted anonymously. */
+function FavouriteLists({ eventId, retention }: { eventId: string; retention: number }) {
+  const qc = useQueryClient()
+  const toast = useToast()
+  const [removing, setRemoving] = useState<{ id: string; email: string } | null>(null)
+  const q = useQuery({ queryKey: ['fav-lists', eventId], queryFn: () => favListsApi.list(eventId) })
+  const remove = useMutation({
+    mutationFn: (id: string) => favListsApi.remove(eventId, id),
+    onSuccess: () => {
+      setRemoving(null)
+      void qc.invalidateQueries({ queryKey: ['fav-lists', eventId] })
+      toast.show('Deleted.', 'success')
+    },
+  })
+  return (
+    <Card>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="font-display text-lg font-semibold">Favourite lists guests shared</h2>
+          <p className="text-sm text-muted">
+            Guests can e-mail themselves their hearted photos and, with a separate tick and a “yes” on the page in that e-mail, share the list and their address with you. Deleted {retention} days after the event.
+            {q.data && q.data.waiting_for_guest > 0 ? ` ${q.data.waiting_for_guest} waiting for the guest to say yes (not shown to you).` : ''}
+          </p>
+        </div>
+        <a className={buttonClass('secondary', 'md')} href={favListsApi.csvUrl(eventId)} download>
+          Export CSV
+        </a>
+      </div>
+      {q.isPending && <PageSpinner />}
+      {q.error && <Alert className="mt-3">{q.error.message}</Alert>}
+      {q.data && q.data.items.length === 0 && <p className="mt-4 text-sm text-muted">No shared lists yet.</p>}
+      {q.data && q.data.items.length > 0 && (
+        <ul role="list" className="mt-4 divide-y divide-line">
+          {q.data.items.map((l) => (
+            <li key={l.id} className="flex flex-wrap items-center gap-3 py-3">
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-medium">{l.email}</p>
+                <p className="text-sm text-muted">
+                  {l.photos} {l.photos === 1 ? 'photo' : 'photos'} · shared {formatDateTime(l.shared_at)}
+                </p>
+              </div>
+              <div className="flex gap-1" aria-hidden="true">
+                {l.thumb_urls.map((u) => (
+                  <img key={u} src={u} alt="" className="size-10 rounded object-cover" />
+                ))}
+              </div>
+              <Button variant="ghost" size="sm" aria-label={`Delete the list of ${l.email}`} onClick={() => setRemoving({ id: l.id, email: l.email })}>
+                Delete
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <ConfirmDialog open={!!removing} title="Delete this list?" confirmLabel="Delete" danger busy={remove.isPending} error={remove.error?.message} onConfirm={() => removing && remove.mutate(removing.id)} onClose={() => setRemoving(null)}>
+        <p>The list and the address {removing?.email} are removed for good.</p>
       </ConfirmDialog>
     </Card>
   )

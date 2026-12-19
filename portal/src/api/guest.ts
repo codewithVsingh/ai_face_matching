@@ -61,6 +61,9 @@ export const guest = {
 }
 
 export const guestExtras = {
+  /** Phase 27.2: e-mail this guest's hearts to them; `share` also offers the picks to the studio (they confirm in the mail) */
+  emailFavourites: (email: string, share: boolean) =>
+    api<{ status: string }>('/api/guest/favorites/email', { method: 'POST', json: { email, share_with_studio: share } }),
   /** Ask the studio to remove one photo. No name or contact is sent. */
   askRemoval: (assetId: string, reason?: string) =>
     api<{ received: boolean; already: boolean }>(`/api/guest/assets/${assetId}/removal-request`, {

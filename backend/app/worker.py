@@ -25,6 +25,7 @@ from app import (
     alerts,
     devices,
     exports,
+    favourites,
     imagepolicy,
     invitations,
     jobs,
@@ -609,6 +610,10 @@ def main(argv: list[str] | None = None) -> int:
             )
             _guarded(
                 "lead tidy-up", lambda: _with_db(lambda db, _s: leads.sweep(db), storage)
+            )
+            _guarded(
+                "favourite list tidy-up",
+                lambda: _with_db(lambda db, _s: favourites.sweep(db), storage),
             )
             _guarded(
                 "scheduled event reports",

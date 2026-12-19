@@ -222,6 +222,24 @@ def lead_confirm(
     return subject, body
 
 
+def favourites_list(event: str, studio: str, count: int, link: str, shared: bool):
+    """The e-mailed list of a guest's favourites. Opening the link only shows the photos; a share with
+    the studio does nothing until the address owner presses the button on that page."""
+    subject = f"Your favourite photos from {event}"
+    body = (
+        f"Someone (hopefully you) asked at the {event} photo gallery to be e-mailed {count} favourite "
+        f"{'photo' if count == 1 else 'photos'}, from {studio}.\n\n"
+        f"See your picks here (the link works for about 30 days):\n{link}\n\n"
+    )
+    if shared:
+        body += (
+            f"You also asked to share your picks with {studio}. Nothing is shared until you say yes "
+            "on that page, and you can say no or delete your address there too.\n\n"
+        )
+    body += "If this was not you, ignore this e-mail: nothing else is done with your address." + SIGNATURE
+    return subject, body
+
+
 def rsvp_reminder(title: str, when: str, where: str, invitation_url: str, unsubscribe_url: str):
     subject = f"Reminder: {title}"
     lines = [f"A reminder about {title}.", f"When: {when}"]

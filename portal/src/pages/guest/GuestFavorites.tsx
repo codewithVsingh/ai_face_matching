@@ -1,5 +1,6 @@
 import { Link } from 'react-router'
 import { Alert, EmptyState, PageSpinner } from '../../components/ui'
+import { EmailFavourites } from '../../features/guest/EmailFavourites'
 import { GuestDownloads } from '../../features/exports/GuestDownloads'
 import { GuestPhotos } from './GuestPhotos'
 import { useGuestFavorites } from './hooks'
@@ -22,6 +23,7 @@ export default function GuestFavorites() {
           <>
             <GuestDownloads scope="favorites" count={q.data.items.length} label={`Download ${q.data.items.length} favourite${q.data.items.length === 1 ? '' : 's'} as ZIP`} />
             <GuestPhotos items={q.data.items} label="Favourite photos" />
+            <EmailFavourites count={q.data.items.length} />
           </>
         )}
       </div>
