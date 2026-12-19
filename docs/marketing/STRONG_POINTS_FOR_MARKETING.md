@@ -60,6 +60,7 @@ How to use it
 | # | Claim | Status | Proof | Note |
 |---|---|---|---|---|
 | S12 | **Gallery access controls**: a PIN to open a gallery, a separate PIN to download, one closing date for the whole gallery, and a "view only" switch. Wrong PINs are counted and locked out. | Built (Phase 25), awaiting the owner's browser check | `docs/phases/PHASE_25_COMPLETION_REPORT.md` | Say "deters casual sharing"; never "secure" or "stops screenshots" |
+| S13 | **Reusable looks and watermarks**: save a gallery look as a template and apply it to the next event in one click; keep named watermark presets, set one as the default for every new event; twelve themes, seven cover styles, eleven heading fonts, adjustable photo size and spacing; watermark text on any of nine spots or a bottom strip with adjustable distance from the edge. | Built (Phase 26), browser-checked on the main paths (see P26-1) | `docs/phases/PHASE_26_COMPLETION_REPORT.md` | Say "deters casual reuse"; never "prevents screenshots"; originals are never stamped (true, tested) |
 
 ## 4. Accuracy and speed (use numbers only as shown)
 
@@ -71,7 +72,7 @@ How to use it
 | # | Planned claim | Phase (proposed) |
 |---|---|---|
 | P1 | Short PIN to view or download a gallery, one expiry date per gallery, "view only" mode | 25 - **built 2026-12-19** (see S12 below); move to Built after the owner's click-through (P25-1) |
-| P2 | Reusable design templates and watermark presets, more fonts and cover styles, watermark step when uploading | 26 |
+| P2 | Reusable design templates and watermark presets, more fonts and cover styles, watermark step when uploading | 26 - **built 2026-12-19** (see S13); move to Built after the owner's own click-through (P26-1) |
 | P3 | Studio sees which photos guests favourited; optional "leave your contact" card; guest uploads with approval | 27 |
 | P4 | Services and prices on the portfolio, several brand profiles, a studio sub-domain, richer dashboard | 28 |
 
@@ -97,3 +98,4 @@ How to use it
 ### Update log
 - 2026-12-19 (later): S12 gallery access controls added after Phase 25.
 - 2026-12-19: first version, written from the gap analysis and the code as of Phase 23. Planned items (section 5) to be moved to Built as phases 25 to 28 finish, then this sheet issued as the final version.
+- 2026-12-19 (Phase 26): S13 reusable looks and watermark presets added; P2 marked built.

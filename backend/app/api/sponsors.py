@@ -36,7 +36,19 @@ from app.ratelimit import enforce
 
 router = APIRouter(prefix="/api", tags=["sponsors"])
 
-TextPosition = Literal["tiled", "center", "top_left", "top_right", "bottom_left", "bottom_right"]
+TextPosition = Literal[
+    "tiled",
+    "center",
+    "top_left",
+    "top_center",
+    "top_right",
+    "middle_left",
+    "middle_right",
+    "bottom_left",
+    "bottom_center",
+    "bottom_right",
+    "band",
+]
 LogoPosition = Literal[
     "top_left",
     "top_center",
@@ -339,6 +351,7 @@ class OverlayBody(BaseModel):
     logo_position: LogoPosition = "bottom_right"
     logo_opacity: int = Field(default=85, ge=10, le=100)
     logo_scale: int = Field(default=18, ge=8, le=40)
+    padding: int | None = Field(default=None, ge=0, le=15)  # Phase 26; None = the automatic margin
 
 
 class OverlayOut(OverlayBody):
@@ -363,6 +376,7 @@ def _overlay_out(db, event: Event, row: EventOverlay | None) -> OverlayOut:
         logo_position=row.logo_position,
         logo_opacity=row.logo_opacity,
         logo_scale=row.logo_scale,
+        padding=row.padding,
     ) if row is not None else OverlayBody()
     return OverlayOut(
         **body.model_dump(),
@@ -450,6 +464,7 @@ def preview_overlay(
         logo_position=body.logo_position,
         logo_opacity=body.logo_opacity,
         logo_scale=body.logo_scale,
+        padding=body.padding,
     )
     data = watermark.apply_overlay(_sample(), spec)
     return Response(data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})

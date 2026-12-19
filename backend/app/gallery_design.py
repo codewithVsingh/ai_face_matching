@@ -27,13 +27,40 @@ from sqlalchemy import select
 from app.models import Collection, GalleryDesign, MediaAsset
 
 Theme = Literal[
-    "classic", "fine_art", "cinematic", "modern_corporate", "wedding_editorial", "conference"
+    "classic",
+    "fine_art",
+    "cinematic",
+    "modern_corporate",
+    "wedding_editorial",
+    "conference",
+    # Phase 26
+    "linen",
+    "noir",
+    "botanical",
+    "terracotta",
+    "harbour",
+    "festival",
 ]
-CoverLayout = Literal["full", "split", "centered", "minimal"]
+CoverLayout = Literal["full", "split", "centered", "minimal", "framed", "stacked", "banner"]
 PhotoLayout = Literal["grid", "masonry", "editorial", "sessions"]
 Mode = Literal["theme", "light", "dark"]
-HeadingFont = Literal["theme", "playfair", "cormorant", "oswald", "source_serif", "inter"]
-BodyFont = Literal["theme", "inter", "source_serif"]
+HeadingFont = Literal[
+    "theme",
+    "playfair",
+    "cormorant",
+    "oswald",
+    "source_serif",
+    "inter",
+    # Phase 26 (all SIL OFL 1.1)
+    "lora",
+    "libre_baskerville",
+    "montserrat",
+    "bodoni_moda",
+    "josefin_sans",
+]
+BodyFont = Literal["theme", "inter", "source_serif", "lora", "work_sans", "manrope"]
+PhotoSize = Literal["small", "medium", "large"]
+PhotoGap = Literal["tight", "normal", "wide"]
 
 MAX_FEATURED = 6
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -59,6 +86,8 @@ class DesignConfig(BaseModel):
     accent: str | None = None  # None = the workspace's brand colour, else the theme's own
     mode: Mode = "theme"
     photo_layout: PhotoLayout = "grid"
+    photo_size: PhotoSize = "medium"  # Phase 26: how big the thumbnails are
+    photo_gap: PhotoGap = "normal"  # Phase 26: the space between them
     allow_layout_switch: bool = True
     show_date: bool = True
     show_location: bool = True
@@ -89,6 +118,13 @@ class DesignConfig(BaseModel):
 
 DEFAULT = DesignConfig()
 
+# Phase 26: what a reusable template may carry. Everything that is about ONE event's own photos or words
+# (its cover photo and framing, its headline and description, its featured sets) stays with the event.
+EVENT_OWN_FIELDS = frozenset(
+    {"cover_asset_id", "cover_x", "cover_y", "headline", "description", "featured_collection_ids"}
+)
+TEMPLATE_FIELDS = frozenset(DesignConfig.model_fields) - EVENT_OWN_FIELDS - {"v"}
+
 
 def parse(raw: dict | None) -> DesignConfig:
     """A stored design, or the default if there is none or it no longer validates: a guest page must
@@ -103,6 +139,27 @@ def parse(raw: dict | None) -> DesignConfig:
 
 def dump(cfg: DesignConfig) -> dict:
     return cfg.model_dump(mode="json")
+
+
+def template_of(cfg: DesignConfig) -> dict:
+    """The reusable part of a design (what a template stores)."""
+    return cfg.model_dump(mode="json", include=set(TEMPLATE_FIELDS))
+
+
+def parse_template(raw: dict | None) -> dict | None:
+    """A stored template as a validated dict of its fields, or None when it no longer validates."""
+    if not raw:
+        return None
+    try:
+        merged = DesignConfig.model_validate({**DEFAULT.model_dump(mode="json"), **raw})
+    except ValidationError:
+        return None
+    return template_of(merged)
+
+
+def apply_template(template: dict, current: DesignConfig) -> DesignConfig:
+    """`current` with the template's look; the event's own cover, words and featured sets are kept."""
+    return DesignConfig.model_validate({**dump(current), **template})
 
 
 def row_for(db, event_id: uuid.UUID) -> GalleryDesign | None:

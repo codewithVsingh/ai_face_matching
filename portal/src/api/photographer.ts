@@ -27,6 +27,9 @@ import type {
   AssetPage,
   Collection,
   DesignConfig,
+  DesignTemplate,
+  PresetConfig,
+  WatermarkPreset,
   DesignState,
   UploadSessionInfo,
   Deletion,
@@ -482,6 +485,24 @@ export const designApi = {
   publish: (eventId: string) => api<DesignState>(`/api/events/${eventId}/design/publish`, { method: 'POST' }),
   discard: (eventId: string) => api<DesignState>(`/api/events/${eventId}/design/discard`, { method: 'POST' }),
   restorePrevious: (eventId: string) => api<DesignState>(`/api/events/${eventId}/design/restore-previous`, { method: 'POST' }),
+  applyTemplate: (eventId: string, templateId: string) => api<DesignState>(`/api/events/${eventId}/design/apply-template`, { method: 'POST', json: { template_id: templateId } }),
+}
+
+/** A workspace's named gallery looks (Phase 26). Applying one copies it into an event's draft. */
+export const designTemplatesApi = {
+  list: (orgId: string) => api<DesignTemplate[]>(`/api/workspaces/${orgId}/design-templates`),
+  create: (orgId: string, name: string, config: DesignConfig) => api<DesignTemplate>(`/api/workspaces/${orgId}/design-templates`, { method: 'POST', json: { name, config } }),
+  rename: (orgId: string, id: string, name: string) => api<DesignTemplate>(`/api/workspaces/${orgId}/design-templates/${id}`, { method: 'PATCH', json: { name } }),
+  remove: (orgId: string, id: string) => api<void>(`/api/workspaces/${orgId}/design-templates/${id}`, { method: 'DELETE' }),
+}
+
+/** A workspace's named watermark setups (Phase 26). Applying one copies it into an event's overlay. */
+export const watermarkPresetsApi = {
+  list: (orgId: string) => api<WatermarkPreset[]>(`/api/workspaces/${orgId}/watermark-presets`),
+  create: (orgId: string, name: string, config: PresetConfig) => api<WatermarkPreset>(`/api/workspaces/${orgId}/watermark-presets`, { method: 'POST', json: { name, config } }),
+  update: (orgId: string, id: string, b: { name?: string; is_default?: boolean }) => api<WatermarkPreset>(`/api/workspaces/${orgId}/watermark-presets/${id}`, { method: 'PATCH', json: b }),
+  remove: (orgId: string, id: string) => api<void>(`/api/workspaces/${orgId}/watermark-presets/${id}`, { method: 'DELETE' }),
+  apply: (eventId: string, presetId: string) => api<Overlay>(`/api/events/${eventId}/overlay/apply-preset`, { method: 'POST', json: { preset_id: presetId } }),
 }
 
 type ItemsResult = { changed: number; skipped: { id: string; reason: string }[]; total: number }

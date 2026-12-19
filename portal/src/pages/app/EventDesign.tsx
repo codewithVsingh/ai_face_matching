@@ -2,20 +2,24 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import { useOutletContext } from 'react-router'
 import { designApi, guestPreview } from '../../api/photographer'
-import type { BodyFontId, DesignConfig, DesignState, EventItem, HeadingFontId, ModeId, ThemeId } from '../../api/types'
+import type { BodyFontId, DesignConfig, DesignState, EventItem, HeadingFontId, ModeId, PhotoGap, PhotoSize, ThemeId } from '../../api/types'
 import { Alert, Badge, Button, Card, CheckField, ConfirmDialog, ErrorState, PageSpinner, TextAreaField, TextField, useToast } from '../../components/ui'
 import { CoverFramingBox } from '../../features/gallery/CoverFramingBox'
 import { CoverPickerDialog } from '../../features/gallery/CoverPickerDialog'
 import { DEVICES, GalleryPreview, ScaledFrame } from '../../features/gallery/GalleryPreview'
 import type { Device } from '../../features/gallery/GalleryPreview'
+import { TemplatesCard } from '../../features/gallery/TemplatesCard'
 import { BODY_CHOICES, HEADING_CHOICES } from '../../features/gallery/fonts'
 import {
+  ACCENT_PRESETS,
   BODY_LABEL,
   COVER_LAYOUTS,
   DEFAULT_LOOK,
   HEADING_LABEL,
   MODES,
+  PHOTO_GAPS,
   PHOTO_LAYOUTS,
+  PHOTO_SIZES,
   THEMES,
   resolveMode,
   themeById,
@@ -211,6 +215,7 @@ export default function EventDesign() {
 
       <div className="grid gap-5 2xl:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
         <div className="space-y-4">
+          <TemplatesCard eventId={event.id} orgId={event.org_id} form={form} dirty={dirty} onApplied={(s) => done(s, 'Template applied to the draft. Publish when you are happy with it.')} />
           <Section title="Theme">
             <Choices<ThemeId>
               legend="Theme"
@@ -290,6 +295,11 @@ export default function EventDesign() {
                   Use automatic
                 </Button>
               </div>
+              <div role="group" aria-label="Ready-made accent colours" className="mt-2 flex flex-wrap items-center gap-2">
+                {ACCENT_PRESETS.map((a) => (
+                  <button key={a.id} type="button" aria-label={`Use ${a.label} as the accent colour`} aria-pressed={form.accent === a.color} onClick={() => set('accent', a.color)} className={cn('size-7 rounded-full border-2', form.accent === a.color ? 'border-ink' : 'border-line-strong')} style={{ background: a.color }} />
+                ))}
+              </div>
               <p className="mt-1 text-xs text-muted">
                 Automatic = {brand ? `your workspace brand colour (${brand})` : 'the theme’s own accent'}. Colours that would make button text hard to read are darkened for you.
               </p>
@@ -298,6 +308,8 @@ export default function EventDesign() {
 
           <Section title="Photos">
             <Choices legend="Photo layout" value={form.photo_layout} onChange={(v) => set('photo_layout', v)} cols="grid-cols-1" options={PHOTO_LAYOUTS} />
+            <Choices<PhotoSize> legend="Photo size" value={form.photo_size} onChange={(v) => set('photo_size', v)} cols="sm:grid-cols-3" options={PHOTO_SIZES} />
+            <Choices<PhotoGap> legend="Space between photos" value={form.photo_gap} onChange={(v) => set('photo_gap', v)} cols="sm:grid-cols-3" options={PHOTO_GAPS} />
             <CheckField label="Let guests switch layout" hint="Shows the grid / masonry / editorial buttons on album pages." checked={form.allow_layout_switch} onChange={(e) => set('allow_layout_switch', e.target.checked)} />
             <CheckField label="Show the event date" checked={form.show_date} onChange={(e) => set('show_date', e.target.checked)} />
             <CheckField label="Show the location" checked={form.show_location} onChange={(e) => set('show_location', e.target.checked)} />

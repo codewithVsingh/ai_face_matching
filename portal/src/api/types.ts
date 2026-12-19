@@ -597,12 +597,37 @@ export type SearchResult = { count: number; matches: GuestAsset[] }
 export type ConsentNotice = { version: string; purpose: string; text: string }
 
 // ---- galleries, collections and design (Phase 15) ----
-export type ThemeId = 'classic' | 'fine_art' | 'cinematic' | 'modern_corporate' | 'wedding_editorial' | 'conference'
-export type CoverLayout = 'full' | 'split' | 'centered' | 'minimal'
+export type ThemeId =
+  | 'classic'
+  | 'fine_art'
+  | 'cinematic'
+  | 'modern_corporate'
+  | 'wedding_editorial'
+  | 'conference'
+  | 'linen'
+  | 'noir'
+  | 'botanical'
+  | 'terracotta'
+  | 'harbour'
+  | 'festival'
+export type CoverLayout = 'full' | 'split' | 'centered' | 'minimal' | 'framed' | 'stacked' | 'banner'
+export type PhotoSize = 'small' | 'medium' | 'large'
+export type PhotoGap = 'tight' | 'normal' | 'wide'
 export type PhotoLayoutId = 'grid' | 'masonry' | 'editorial' | 'sessions'
 export type ModeId = 'theme' | 'light' | 'dark'
-export type HeadingFontId = 'theme' | 'playfair' | 'cormorant' | 'oswald' | 'source_serif' | 'inter'
-export type BodyFontId = 'theme' | 'inter' | 'source_serif'
+export type HeadingFontId =
+  | 'theme'
+  | 'playfair'
+  | 'cormorant'
+  | 'oswald'
+  | 'source_serif'
+  | 'inter'
+  | 'lora'
+  | 'libre_baskerville'
+  | 'montserrat'
+  | 'bodoni_moda'
+  | 'josefin_sans'
+export type BodyFontId = 'theme' | 'inter' | 'source_serif' | 'lora' | 'work_sans' | 'manrope'
 /** What a guest's browser gets: only allow-listed choices, never free HTML or CSS. */
 export type GalleryLook = {
   theme: ThemeId
@@ -616,6 +641,8 @@ export type GalleryLook = {
   accent: string | null
   mode: ModeId
   photo_layout: PhotoLayoutId
+  photo_size: PhotoSize
+  photo_gap: PhotoGap
   allow_layout_switch: boolean
   show_date: boolean
   show_location: boolean
@@ -1177,7 +1204,18 @@ export type Sponsor = {
   sort_order: number
 }
 export type SponsorInput = { name: string; url?: string | null; show_in_gallery?: boolean; use_in_overlay?: boolean }
-export type TextPosition = 'tiled' | 'center' | 'top_left' | 'top_right' | 'bottom_left' | 'bottom_right'
+export type TextPosition =
+  | 'tiled'
+  | 'center'
+  | 'top_left'
+  | 'top_center'
+  | 'top_right'
+  | 'middle_left'
+  | 'middle_right'
+  | 'bottom_left'
+  | 'bottom_center'
+  | 'bottom_right'
+  | 'band'
 export type LogoPosition = 'top_left' | 'top_center' | 'top_right' | 'middle_left' | 'center' | 'middle_right' | 'bottom_left' | 'bottom_center' | 'bottom_right'
 export type LogoSource = 'none' | 'workspace' | 'sponsor'
 export type OverlayBody = {
@@ -1188,6 +1226,8 @@ export type OverlayBody = {
   logo_position: LogoPosition
   logo_opacity: number
   logo_scale: number
+  /** % of the shorter side kept free at the edge; null = automatic */
+  padding: number | null
 }
 export type Overlay = OverlayBody & { watermark_text: string | null; workspace_logo: boolean; sponsors_with_logo: Sponsor[] }
 
@@ -1227,3 +1267,19 @@ export type GuestLeadCard = {
 }
 export type GuestCorporate = { sponsors: GuestSponsor[]; lead: GuestLeadCard | null }
 export type LeadInput = { email: string; name?: string | null; company?: string | null; consent: boolean; notice_version: number }
+
+// ---- design templates and watermark presets (Phase 26) ----
+/** The reusable part of a gallery look: no cover photo, framing, headline, description or featured sets. */
+export type TemplateLook = Omit<GalleryLook, 'cover_x' | 'cover_y' | 'headline' | 'description' | 'featured_collection_ids'>
+export type DesignTemplate = { id: string; name: string; config: TemplateLook; created_at: string; updated_at: string }
+export type PresetConfig = {
+  text: string | null
+  text_position: TextPosition
+  text_opacity: number
+  logo_source: 'none' | 'workspace'
+  logo_position: LogoPosition
+  logo_opacity: number
+  logo_scale: number
+  padding: number | null
+}
+export type WatermarkPreset = { id: string; name: string; config: PresetConfig; is_default: boolean; created_at: string; updated_at: string }

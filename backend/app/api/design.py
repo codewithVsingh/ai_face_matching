@@ -13,12 +13,12 @@ from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, status
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from app import gallery_design as gd
 from app.audit import audit
 from app.deps import CurrentUser, DbSession, load_event
-from app.models import GalleryDesign
+from app.models import DesignTemplate, GalleryDesign
 
 router = APIRouter(prefix="/api/events/{event_id}/design", tags=["design"])
 
@@ -147,5 +147,34 @@ def restore_previous(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> D
     row.published_at = gd.now()
     row.published_by = user.id
     _audit(db, event, user, "design.restore", version=row.version)
+    db.commit()
+    return _state(row)
+
+
+class ApplyTemplate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    template_id: uuid.UUID
+
+
+@router.post("/apply-template", response_model=DesignState)
+def apply_template(
+    event_id: uuid.UUID, body: ApplyTemplate, user: CurrentUser, db: DbSession
+) -> DesignState:
+    """Copy a workspace template's look into this event's DRAFT. The event keeps its own cover photo,
+    framing, headline, description and featured sets; guests see nothing new until the photographer
+    publishes."""
+    event = load_event(db, user, event_id, need="design.manage")
+    template = db.get(DesignTemplate, body.template_id)
+    if template is None or template.org_id != event.org_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Template not found")
+    look = gd.parse_template(template.config)
+    if look is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "This template can no longer be used.")
+    row = _row(db, event)
+    base = gd.parse(row.draft) if row.draft else gd.parse(row.published)
+    row.draft = gd.dump(gd.apply_template(look, base))
+    row.draft_updated_at = gd.now()
+    row.draft_updated_by = user.id
+    _audit(db, event, user, "design.template_applied")
     db.commit()
     return _state(row)

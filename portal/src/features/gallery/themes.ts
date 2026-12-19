@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react'
-import type { BodyFontId, CoverLayout, GalleryLook, HeadingFontId, ModeId, PhotoLayoutId, ThemeId } from '../../api/types'
+import type { BodyFontId, CoverLayout, GalleryLook, ModeId, PhotoGap, PhotoLayoutId, PhotoSize, ThemeId } from '../../api/types'
 import { accentVars } from '../guest/theme'
 import { FONTS, type FontId } from './fonts'
 
@@ -43,6 +43,8 @@ export const DEFAULT_LOOK: GalleryLook = {
   accent: null,
   mode: 'theme',
   photo_layout: 'grid',
+  photo_size: 'medium',
+  photo_gap: 'normal',
   allow_layout_switch: true,
   show_date: true,
   show_location: true,
@@ -242,6 +244,192 @@ export const THEMES: ThemeDef[] = [
     },
   },
   CONFERENCE,
+  {
+    id: 'linen',
+    label: 'Linen',
+    blurb: 'Warm natural paper with a soft sage accent and a gentle serif.',
+    defaultMode: 'light',
+    heading: 'lora',
+    light: {
+      paper: '#f6f1e7',
+      surface: '#fcfaf5',
+      line: '#e4dccb',
+      lineStrong: '#cfc4ad',
+      ink: '#25211a',
+      muted: '#5a5244',
+      brand50: '#ece4d2',
+      brand100: '#ddd1b6',
+      accent: '#5b6b3a',
+      accentStrong: '#46532b',
+    },
+    dark: {
+      paper: '#15140f',
+      surface: '#1e1c15',
+      line: '#2d2a1f',
+      lineStrong: '#403c2c',
+      ink: '#f1ecdd',
+      muted: '#b3ac98',
+      brand50: '#26241a',
+      brand100: '#35321f',
+      accent: '#66783f',
+      accentStrong: '#566535',
+    },
+  },
+  {
+    id: 'noir',
+    label: 'Noir',
+    blurb: 'Black, white and nothing else: stark and dramatic, with a high-contrast display serif.',
+    defaultMode: 'dark',
+    heading: 'bodoni_moda',
+    light: {
+      paper: '#f4f4f4',
+      surface: '#ffffff',
+      line: '#dcdcdc',
+      lineStrong: '#c4c4c4',
+      ink: '#111111',
+      muted: '#4d4d4d',
+      brand50: '#e9e9e9',
+      brand100: '#d6d6d6',
+      accent: '#2b2b2b',
+      accentStrong: '#111111',
+    },
+    dark: {
+      paper: '#0a0a0a',
+      surface: '#141414',
+      line: '#262626',
+      lineStrong: '#3a3a3a',
+      ink: '#f5f5f5',
+      muted: '#a8a8a8',
+      brand50: '#1c1c1c',
+      brand100: '#2a2a2a',
+      accent: '#5c5c5c',
+      accentStrong: '#474747',
+    },
+  },
+  {
+    id: 'botanical',
+    label: 'Botanical',
+    blurb: 'Fresh leaf greens on a pale garden background, for outdoor and daytime events.',
+    defaultMode: 'light',
+    heading: 'libre_baskerville',
+    light: {
+      paper: '#f2f6f0',
+      surface: '#fafcf8',
+      line: '#dae4d5',
+      lineStrong: '#c1d1ba',
+      ink: '#16241a',
+      muted: '#475a4b',
+      brand50: '#e3ecdf',
+      brand100: '#cddcc7',
+      accent: '#2f6b45',
+      accentStrong: '#22533a',
+    },
+    dark: {
+      paper: '#0d1610',
+      surface: '#131f16',
+      line: '#1f2f23',
+      lineStrong: '#2f4535',
+      ink: '#e8f2ea',
+      muted: '#9db5a3',
+      brand50: '#172419',
+      brand100: '#1f3324',
+      accent: '#3a8057',
+      accentStrong: '#2d6644',
+    },
+  },
+  {
+    id: 'terracotta',
+    label: 'Terracotta',
+    blurb: 'Sun-baked clay and warm cream: friendly and earthy.',
+    defaultMode: 'light',
+    heading: 'josefin_sans',
+    light: {
+      paper: '#faf3ee',
+      surface: '#fffaf6',
+      line: '#ecdcd0',
+      lineStrong: '#dcc5b3',
+      ink: '#2a1a14',
+      muted: '#62463a',
+      brand50: '#f3e4d9',
+      brand100: '#e8cfbd',
+      accent: '#a24a2a',
+      accentStrong: '#843a20',
+    },
+    dark: {
+      paper: '#170f0c',
+      surface: '#20150f',
+      line: '#33231b',
+      lineStrong: '#4a342a',
+      ink: '#f6ebe4',
+      muted: '#c0a799',
+      brand50: '#2a1b14',
+      brand100: '#3b261b',
+      accent: '#b85a38',
+      accentStrong: '#98472b',
+    },
+  },
+  {
+    id: 'harbour',
+    label: 'Harbour',
+    blurb: 'Deep navy and sea blue with clean, modern type: calm and trustworthy.',
+    defaultMode: 'light',
+    heading: 'montserrat',
+    light: {
+      paper: '#f1f5f9',
+      surface: '#ffffff',
+      line: '#d9e2ec',
+      lineStrong: '#bccadb',
+      ink: '#0f1f33',
+      muted: '#44566b',
+      brand50: '#e1eaf3',
+      brand100: '#c7d6e6',
+      accent: '#1f5a8a',
+      accentStrong: '#174669',
+    },
+    dark: {
+      paper: '#0a1420',
+      surface: '#101d2c',
+      line: '#1c2d42',
+      lineStrong: '#2b425d',
+      ink: '#e8eff7',
+      muted: '#9fb2c8',
+      brand50: '#142437',
+      brand100: '#1d3550',
+      accent: '#2d74ad',
+      accentStrong: '#225b8a',
+    },
+  },
+  {
+    id: 'festival',
+    label: 'Festival',
+    blurb: 'Night-time purple and magenta with a bold condensed heading: made for parties and concerts.',
+    defaultMode: 'dark',
+    heading: 'oswald',
+    light: {
+      paper: '#fbf4fd',
+      surface: '#ffffff',
+      line: '#eddbf3',
+      lineStrong: '#dcbfe8',
+      ink: '#230f33',
+      muted: '#5d4470',
+      brand50: '#f3e4f8',
+      brand100: '#e6c9f0',
+      accent: '#8a2aa8',
+      accentStrong: '#6e2088',
+    },
+    dark: {
+      paper: '#140a1f',
+      surface: '#1d1030',
+      line: '#2f1c4a',
+      lineStrong: '#46296b',
+      ink: '#f7eefc',
+      muted: '#c3aadb',
+      brand50: '#24143a',
+      brand100: '#341d54',
+      accent: '#a43fc4',
+      accentStrong: '#8431a0',
+    },
+  },
 ]
 
 export const themeById = (id: ThemeId): ThemeDef => THEMES.find((t) => t.id === id) ?? THEMES[0]!
@@ -251,6 +439,30 @@ export const COVER_LAYOUTS: { id: CoverLayout; label: string; blurb: string }[] 
   { id: 'split', label: 'Split', blurb: 'Title on one side, the cover photo on the other.' },
   { id: 'centered', label: 'Centred', blurb: 'A framed cover photo with the title centred beneath.' },
   { id: 'minimal', label: 'Minimal', blurb: 'No cover photo: just the title, large and calm.' },
+  { id: 'framed', label: 'Framed', blurb: 'The cover photo sits in a mat, like a print on a wall, with the title beneath.' },
+  { id: 'stacked', label: 'Stacked', blurb: 'The title first, then a wide cover photo underneath.' },
+  { id: 'banner', label: 'Banner', blurb: 'A wide cover strip with the title on a card laid over its lower edge.' },
+]
+
+export const PHOTO_SIZES: { id: PhotoSize; label: string; blurb: string }[] = [
+  { id: 'small', label: 'Small', blurb: 'More photos on screen.' },
+  { id: 'medium', label: 'Medium', blurb: 'The usual size.' },
+  { id: 'large', label: 'Large', blurb: 'Bigger photos, fewer per row.' },
+]
+export const PHOTO_GAPS: { id: PhotoGap; label: string; blurb: string }[] = [
+  { id: 'tight', label: 'Tight', blurb: 'Photos almost touch.' },
+  { id: 'normal', label: 'Normal', blurb: 'The usual space.' },
+  { id: 'wide', label: 'Wide', blurb: 'More air around each photo.' },
+]
+
+/** Six ready-made accent colours (a shortcut for the colour picker; every one keeps button text readable). */
+export const ACCENT_PRESETS: { id: string; label: string; color: string }[] = [
+  { id: 'clay', label: 'Clay', color: '#a24a2a' },
+  { id: 'sage', label: 'Sage', color: '#4f6a3a' },
+  { id: 'ocean', label: 'Ocean', color: '#1f5a8a' },
+  { id: 'plum', label: 'Plum', color: '#7a2f6b' },
+  { id: 'gold', label: 'Gold', color: '#7a5c1e' },
+  { id: 'graphite', label: 'Graphite', color: '#2b2b2b' },
 ]
 
 export const PHOTO_LAYOUTS: { id: PhotoLayoutId; label: string; blurb: string }[] = [
@@ -266,18 +478,28 @@ export const MODES: { id: ModeId; label: string }[] = [
   { id: 'dark', label: 'Dark' },
 ]
 
-export const HEADING_LABEL: Record<HeadingFontId, string> = {
+export const HEADING_LABEL: Record<FontId | 'theme', string> = {
   theme: 'Theme default',
   playfair: FONTS.playfair.label,
   cormorant: FONTS.cormorant.label,
   oswald: FONTS.oswald.label,
   source_serif: FONTS.source_serif.label,
   inter: FONTS.inter.label,
+  lora: FONTS.lora.label,
+  libre_baskerville: FONTS.libre_baskerville.label,
+  montserrat: FONTS.montserrat.label,
+  bodoni_moda: FONTS.bodoni_moda.label,
+  josefin_sans: FONTS.josefin_sans.label,
+  work_sans: FONTS.work_sans.label,
+  manrope: FONTS.manrope.label,
 }
 export const BODY_LABEL: Record<BodyFontId, string> = {
   theme: 'Theme default',
   inter: FONTS.inter.label,
   source_serif: FONTS.source_serif.label,
+  lora: FONTS.lora.label,
+  work_sans: FONTS.work_sans.label,
+  manrope: FONTS.manrope.label,
 }
 
 export function resolveMode(look: GalleryLook): 'light' | 'dark' {
@@ -328,6 +550,11 @@ export function galleryStyle(look: GalleryLook | undefined, brandColor: string |
   if (heading) vars['--g-serif'] = FONTS[heading].stack
   const body = resolveBody(l)
   if (body) vars['--g-body'] = FONTS[body].stack
+  // Phase 26: thumbnail size and the space between photos; "medium" and "normal" paint nothing (today's look)
+  if (l.photo_size === 'small') vars['--tile'] = '7.25rem'
+  else if (l.photo_size === 'large') vars['--tile'] = '13.5rem'
+  if (l.photo_gap === 'tight') vars['--g-gap'] = '0.2rem'
+  else if (l.photo_gap === 'wide') vars['--g-gap'] = '1rem'
   if (mode === 'dark') {
     vars.colorScheme = 'dark' // native controls and scrollbars follow
     vars['--g-on-ink'] = theme.dark.paper // text on an ink-coloured chip

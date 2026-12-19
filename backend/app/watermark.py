@@ -47,7 +47,20 @@ def validate_text(raw: str) -> str:
 
 # Phase 18: how strong the text is when nobody chose (150 of 255, as always) and its other settings
 DEFAULT_TEXT_OPACITY = 59  # percent; 59 % of 255 = 150
-TEXT_POSITIONS = ("tiled", "center", "top_left", "top_right", "bottom_left", "bottom_right")
+# Phase 26: any of the nine grid spots, tiled across the picture, or a soft band along the bottom edge
+TEXT_POSITIONS = (
+    "tiled",
+    "center",
+    "top_left",
+    "top_center",
+    "top_right",
+    "middle_left",
+    "middle_right",
+    "bottom_left",
+    "bottom_center",
+    "bottom_right",
+    "band",
+)
 LOGO_POSITIONS = (
     "top_left",
     "top_center",
@@ -73,6 +86,7 @@ class Spec:
     logo_position: str = "bottom_right"
     logo_opacity: int = 85
     logo_scale: int = 18
+    padding: int | None = None  # % of the shorter side kept free at the edge; None = automatic
 
     def key(self) -> str:
         """A short fingerprint of the whole overlay: part of the cache key."""
@@ -86,6 +100,7 @@ class Spec:
                 self.logo_position,
                 self.logo_opacity,
                 self.logo_scale,
+                self.padding,
             )
         )
         return hashlib.sha256(raw.encode()).hexdigest()[:16]
@@ -145,14 +160,39 @@ def _anchor(position: str, size: tuple[int, int], tile: tuple[int, int], margin:
     return max(0, x), max(0, y)
 
 
+def _margin(spec: Spec, size: tuple[int, int], automatic: int) -> int:
+    """The gap to the edge: the photographer's padding, else the automatic one every stamp had."""
+    if spec.padding is None:
+        return automatic
+    return round(min(size) * spec.padding / 100)
+
+
 def _paste(overlay: Image.Image, layer: Image.Image, at: tuple[int, int]) -> None:
     overlay.alpha_composite(layer, dest=at, source=(0, 0))
+
+
+def _draw_band(overlay: Image.Image, spec: Spec) -> None:
+    """A soft dark strip along the bottom edge with the text centred in it (readable on any photo)."""
+    assert spec.text
+    width, height = overlay.size
+    strip = min(height, max(28, min(width, height) // 11))
+    shade = round(_alpha(spec.text_opacity) * 0.7)
+    ImageDraw.Draw(overlay).rectangle((0, height - strip, width, height), fill=(0, 0, 0, shade))
+    tile = _tile(spec.text, font_px=max(12, strip * 55 // 100), alpha=235, rotate=None)
+    room = max(1, width - 2 * max(6, strip // 3))
+    if tile.width > room or tile.height > strip:  # never wider than the strip
+        scale = min(room / tile.width, strip / tile.height)
+        tile = tile.resize((max(1, int(tile.width * scale)), max(1, int(tile.height * scale))))
+    _paste(overlay, tile, ((width - tile.width) // 2, height - strip + (strip - tile.height) // 2))
 
 
 def _draw_text(overlay: Image.Image, spec: Spec) -> None:
     width, height = overlay.size
     alpha = _alpha(spec.text_opacity)
     assert spec.text
+    if spec.text_position == "band":
+        _draw_band(overlay, spec)
+        return
     if spec.text_position == "tiled":
         tile = _tile(spec.text, font_px=max(14, min(width, height) // 14), alpha=alpha)
         # rotated text leaves empty corners in its box, so boxes may overlap without the text colliding
@@ -169,7 +209,12 @@ def _draw_text(overlay: Image.Image, spec: Spec) -> None:
         at = _anchor("center", overlay.size, tile.size, 0)
     else:  # one line of text in a corner
         tile = _tile(spec.text, font_px=max(12, min(width, height) // 24), alpha=alpha, rotate=None)
-        at = _anchor(spec.text_position, overlay.size, tile.size, max(6, min(width, height) // 50))
+        at = _anchor(
+            spec.text_position,
+            overlay.size,
+            tile.size,
+            _margin(spec, overlay.size, max(6, min(width, height) // 50)),
+        )
     if tile.width > width or tile.height > height:  # never wider than the picture
         scale = min(width / tile.width, height / tile.height)
         tile = tile.resize((max(1, int(tile.width * scale)), max(1, int(tile.height * scale))))
@@ -194,7 +239,12 @@ def _draw_logo(overlay: Image.Image, spec: Spec) -> None:
     logo = logo.resize((target_w, target_h), Image.Resampling.LANCZOS)
     mult = _alpha(spec.logo_opacity) / 255
     logo.putalpha(logo.getchannel("A").point(lambda a: round(a * mult)))
-    at = _anchor(spec.logo_position, overlay.size, logo.size, max(8, min(width, height) // 40))
+    at = _anchor(
+        spec.logo_position,
+        overlay.size,
+        logo.size,
+        _margin(spec, overlay.size, max(8, min(width, height) // 40)),
+    )
     _paste(overlay, logo, at)
 
 

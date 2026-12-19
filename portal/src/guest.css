@@ -266,12 +266,12 @@
 /* ---- photo lists ---------------------------------------------------------------------------- */
 .guest-grid {
   display: grid;
-  gap: 0.5rem;
+  gap: var(--g-gap, 0.5rem);
   grid-template-columns: repeat(auto-fill, minmax(var(--tile, 9.5rem), 1fr));
 }
 .guest-masonry {
   column-width: var(--tile, 11rem);
-  column-gap: 0.5rem;
+  column-gap: var(--g-gap, 0.5rem);
 }
 .guest-tile {
   position: relative;
@@ -284,7 +284,7 @@
 }
 .guest-masonry .guest-tile {
   break-inside: avoid;
-  margin-bottom: 0.5rem;
+  margin-bottom: var(--g-gap, 0.5rem);
 }
 .guest-grid .guest-tile {
   aspect-ratio: 1;
@@ -640,7 +640,71 @@
   max-width: 44rem;
   margin: 0 auto;
 }
+/* Phase 26: three more cover layouts */
+.gal-hero--framed {
+  padding: 1.25rem 1rem 2rem;
+}
+.gal-hero--framed .gal-hero-photo {
+  max-width: 48rem;
+  margin: 0 auto;
+  aspect-ratio: 4 / 3;
+  border: 0.75rem solid var(--color-surface);
+  outline: 1px solid var(--color-line-strong);
+  box-shadow: 0 0.6rem 1.6rem rgb(0 0 0 / 0.14);
+}
+.gal-hero--framed .gal-hero-copy {
+  max-width: 48rem;
+  margin: 1.5rem auto 0;
+}
+.gal-hero--stacked {
+  display: flex;
+  flex-direction: column;
+  padding: 2rem 1rem 1.25rem;
+}
+.gal-hero--stacked .gal-hero-copy {
+  order: -1;
+  max-width: 64rem;
+  margin: 0 auto 1.5rem;
+  width: 100%;
+}
+.gal-hero--stacked .gal-hero-photo {
+  width: 100%;
+  max-width: 64rem;
+  margin: 0 auto;
+  aspect-ratio: 16 / 9;
+  border-radius: calc(var(--g-radius) * 1.5);
+}
+.gal-hero--banner {
+  padding-bottom: 1.5rem;
+}
+.gal-hero--banner .gal-hero-photo {
+  aspect-ratio: 21 / 9;
+}
+.gal-hero--banner .gal-hero-copy {
+  position: relative;
+  max-width: 40rem;
+  margin: -2.5rem auto 0;
+  padding: 1.5rem 1.5rem 1.75rem;
+  text-align: center;
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-radius: calc(var(--g-radius) * 1.5);
+  box-shadow: 0 0.5rem 1.4rem rgb(0 0 0 / 0.12);
+}
+.gal-hero--banner .gal-hero-actions,
+.gal-hero--banner .gal-hero-copy > p {
+  justify-content: center;
+}
 @container gallery (min-width: 720px) {
+  .gal-hero--framed {
+    padding: 2rem 2rem 2.5rem;
+  }
+  .gal-hero--stacked {
+    padding: 3rem 2rem 1.5rem;
+  }
+  .gal-hero--banner .gal-hero-copy {
+    margin-top: -3.5rem;
+  }
   .gal-hero--split {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
     min-height: 30rem;
@@ -676,7 +740,7 @@
    it, two wide ones beneath). Photos are cropped to their cell: pick masonry to keep every shape. */
 .guest-editorial {
   display: grid;
-  gap: 0.5rem;
+  gap: var(--g-gap, 0.5rem);
   grid-template-columns: repeat(2, minmax(0, 1fr));
   grid-auto-rows: 9rem;
   grid-auto-flow: dense;

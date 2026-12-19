@@ -57,12 +57,14 @@ from app.api import (
     workspaces,
 )
 from app.api import analytics as analytics_api
+from app.api import design_templates as design_templates_api
 from app.api import device as device_api
 from app.api import gallery_access as gallery_access_api
 from app.api import leads as leads_api
 from app.api import portfolio as portfolio_api
 from app.api import privacy as privacy_api
 from app.api import sponsors as sponsors_api
+from app.api import watermark_presets as watermark_presets_api
 from app.billing.entitlements import PlanLimit
 from app.config import get_settings
 from app.db import get_db
@@ -173,6 +175,8 @@ app.include_router(invite_public.router)
 app.include_router(analytics_api.router)
 app.include_router(analytics_api.public_router)
 app.include_router(sponsors_api.router)
+app.include_router(design_templates_api.router)
+app.include_router(watermark_presets_api.router)
 app.include_router(leads_api.router)
 app.include_router(crm_core.router)
 app.include_router(crm_core.events_router)

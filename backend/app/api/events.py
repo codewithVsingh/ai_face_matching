@@ -27,6 +27,7 @@ from app import (
     tombstones,
     usage,
     watermark,
+    watermark_presets,
     workspace_lifecycle,
 )
 from app.audit import audit
@@ -467,6 +468,7 @@ def create_event(
     db.add(event)
     keepsake.start(db, db.get(Organization, org_id), event)
     db.flush()
+    watermark_presets.apply_default(db, event, user.id)  # Phase 26: the workspace's default stamp
     audit(
         db,
         "event.create",

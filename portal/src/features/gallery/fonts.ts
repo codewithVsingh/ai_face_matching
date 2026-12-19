@@ -7,7 +7,7 @@ import type { BodyFontId, HeadingFontId } from '../../api/types'
  * downloaded only when a gallery that uses it is opened; until then (or if that fails) the system
  * fallback in the stack is used, so text is never invisible.
  */
-export type FontId = Exclude<HeadingFontId, 'theme'>
+export type FontId = Exclude<HeadingFontId | BodyFontId, 'theme'>
 
 type Font = { label: string; stack: string; load: () => Promise<unknown> }
 
@@ -39,12 +39,32 @@ export const FONTS: Record<FontId, Font> = {
     stack: `'Source Serif 4 Variable', 'Source Serif 4', ${SERIF_FALLBACK}`,
     load: () => import('@fontsource-variable/source-serif-4'),
   },
+  // Phase 26
+  lora: { label: 'Lora', stack: `'Lora Variable', Lora, ${SERIF_FALLBACK}`, load: () => import('@fontsource-variable/lora') },
+  libre_baskerville: {
+    label: 'Libre Baskerville',
+    stack: `'Libre Baskerville Variable', 'Libre Baskerville', ${SERIF_FALLBACK}`,
+    load: () => import('@fontsource-variable/libre-baskerville'),
+  },
+  montserrat: { label: 'Montserrat', stack: `'Montserrat Variable', Montserrat, ${SANS_FALLBACK}`, load: () => import('@fontsource-variable/montserrat') },
+  bodoni_moda: {
+    label: 'Bodoni Moda',
+    stack: `'Bodoni Moda Variable', 'Bodoni Moda', ${SERIF_FALLBACK}`,
+    load: () => import('@fontsource-variable/bodoni-moda'),
+  },
+  josefin_sans: {
+    label: 'Josefin Sans',
+    stack: `'Josefin Sans Variable', 'Josefin Sans', ${SANS_FALLBACK}`,
+    load: () => import('@fontsource-variable/josefin-sans'),
+  },
+  work_sans: { label: 'Work Sans', stack: `'Work Sans Variable', 'Work Sans', ${SANS_FALLBACK}`, load: () => import('@fontsource-variable/work-sans') },
+  manrope: { label: 'Manrope', stack: `'Manrope Variable', Manrope, ${SANS_FALLBACK}`, load: () => import('@fontsource-variable/manrope') },
   // already part of the portal (see main.tsx): nothing more to download
   inter: { label: 'Inter', stack: `'Inter Variable', Inter, ${SANS_FALLBACK}`, load: async () => undefined },
 }
 
-export const HEADING_CHOICES: HeadingFontId[] = ['theme', 'playfair', 'cormorant', 'oswald', 'source_serif', 'inter']
-export const BODY_CHOICES: BodyFontId[] = ['theme', 'inter', 'source_serif']
+export const HEADING_CHOICES: HeadingFontId[] = ['theme', 'playfair', 'cormorant', 'oswald', 'source_serif', 'inter', 'lora', 'libre_baskerville', 'montserrat', 'bodoni_moda', 'josefin_sans']
+export const BODY_CHOICES: BodyFontId[] = ['theme', 'inter', 'source_serif', 'lora', 'work_sans', 'manrope']
 
 const started = new Map<FontId, Promise<unknown>>()
 

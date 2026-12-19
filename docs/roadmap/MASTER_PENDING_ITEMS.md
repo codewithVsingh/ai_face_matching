@@ -31,6 +31,7 @@ Phase numbers follow the revised roadmap: 09 events/assignment, 10 Photo Drive (
 | D19 | **Plans, prices, GST and invoice wording, grace days, pass expiry, feature gating (Phase 22).** All drafts | High for commercial | before the first real payment |
 | D20 | **Platform administration and test storage (post-Phase 22).** Should people be told when an administrator disables them or changes their account type; may the photos moved to the test B2 bucket stay there. See `docs/OPEN_DECISIONS.md` | Med | owner, before real users |
 | D22 | **Gallery access wording and limits (Phase 25).** Draft texts on the PIN prompt, expiry page, download-PIN dialog and the Access controls card; PIN length 4 to 8; lock limits (5 per visitor, 40 per gallery, 15 min); closing date ends 23:59 studio time; proofing links also ask for the PIN. Also verify SnapShare's real prices (screen Rs 420 vs documents Rs 700 a month) before comparing | Low | with D3 |
+| D23 | **Design templates and watermark presets wording and sharing rules (Phase 26).** Workspace-wide, 30 each; template apply = draft only; default preset applied to new events; draft texts on the Templates card, Presets card and the Photo Drive watermark line; our own names for six new themes (Linen, Noir, Botanical, Terracotta, Harbour, Festival) | Low | with D3 |
 | P14-9 | **Closed 2026-12-18**: the threshold in effect on this PC is 0.40, the value you chose (it was 0.45 from `.env.local` when found in Phase 14) | closed | - |
 
 ## B. Engineering follow-ups
@@ -477,3 +478,18 @@ Added in 22.1:
 | P25-6 | A5 quick share link per photo (staff side) not built; B4-lite watermark step in the upload flow moves to Phase 26; A7 dashboard widgets stay in Phase 28 | Low | 26 / 28 |
 | P25-7 | PIN and closing-date chips are on the Galleries page only, not the Events list | Low | 28 |
 | P25-8 | Competitor-gap programme still to build (proposed, not approved in detail): 26 design templates + watermark presets, 27 guest engagement and photographer insight, 28 studio presence. Open owner questions are in the gap-analysis plan (contact gate, guest uploads, video, flipbook, liveness, FTP, refer-and-earn, WhatsApp credits) | - | owner |
+
+## B24. New in Phase 26 (known limits; competitor-gap programme, part 2)
+
+| ID | Item | Sev | Phase |
+|---|---|---|---|
+| P26-1 | Browser walkthrough done (Chrome, 1400 and 390 wide): new theme and banner cover on a real guest page, size and gap reaching the guest, template save and apply, presets saved, applied from the Photo Drive line and as the new-event default, text on a grid spot with padding, the band. **Not clicked through:** rename and delete in the manage lists, the "include my text" box, every one of the 12 themes in light and dark (all 24 palettes pass the contrast test), the stacked cover on a phone | Low | owner |
+| P26-2 | Templates and presets are **copies**: editing or deleting one never changes galleries that already used it (by design) | - | - |
+| P26-3 | A preset cannot carry a sponsor's logo (a sponsor belongs to one event); only "no logo" or the workspace logo | Low | - |
+| P26-4 | No drag-to-place watermark editor and no per-photo watermark; placement is a 3x3 grid plus a distance slider and a bottom strip | Low | later |
+| P26-5 | A text-only preset shows nothing on an event with no watermark text (the Photo Drive line says so); text watermarks still need the Prime plan | Low | - |
+| P26-6 | Templates carry the look only: not the cover photo and framing, headline, description or featured sets | - | - |
+| P26-7 | The "folder cover" and "quick share link per photo" ideas from the gap list are not built | Low | later |
+| P26-8 | Six new fonts add download weight only for galleries that choose them (loaded on demand); the portal bundle gained 7 font packages | Low | 23 |
+| P26-9 | A gallery published with a Phase 26 value falls back to the classic look if the code is rolled back (`parse()` returns the default); no data is lost | Low | - |
+| P26-10 | Programme still to build (proposed): 27 guest engagement and photographer insight, 28 studio presence | - | owner |

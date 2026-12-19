@@ -29,6 +29,8 @@ CLASSIC = {
     "accent": None,
     "mode": "theme",
     "photo_layout": "grid",
+    "photo_size": "medium",
+    "photo_gap": "normal",
     "allow_layout_switch": True,
     "show_date": True,
     "show_location": True,

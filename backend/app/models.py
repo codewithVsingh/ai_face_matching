@@ -1814,7 +1814,20 @@ class RsvpResponse(Base):
 
 
 # ---- Phase 18: analytics and corporate solutions ----------------------------------------------------
-OVERLAY_TEXT_POSITIONS = ("tiled", "center", "top_left", "top_right", "bottom_left", "bottom_right")
+# Phase 26: text may sit on any of the nine grid spots, tiled across the picture, or on a soft band
+OVERLAY_TEXT_POSITIONS = (
+    "tiled",
+    "center",
+    "top_left",
+    "top_center",
+    "top_right",
+    "middle_left",
+    "middle_right",
+    "bottom_left",
+    "bottom_center",
+    "bottom_right",
+    "band",
+)
 OVERLAY_LOGO_POSITIONS = (
     "top_left",
     "top_center",
@@ -1895,6 +1908,8 @@ class EventOverlay(Base):
     logo_position: Mapped[str] = mapped_column(sa.Text, server_default="bottom_right")
     logo_opacity: Mapped[int] = mapped_column(sa.Integer, server_default=text("85"))
     logo_scale: Mapped[int] = mapped_column(sa.Integer, server_default=text("18"))
+    # Phase 26: distance from the edge, as a percentage of the shorter side; NULL = the automatic margin
+    padding: Mapped[int | None] = mapped_column(sa.Integer)
     updated_at: Mapped[datetime] = created()
     __table_args__ = (
         ForeignKeyConstraint(
@@ -1911,6 +1926,7 @@ class EventOverlay(Base):
         CheckConstraint(_in("logo_position", OVERLAY_LOGO_POSITIONS), name="logo_position_valid"),
         CheckConstraint("logo_opacity BETWEEN 10 AND 100", name="logo_opacity_range"),
         CheckConstraint("logo_scale BETWEEN 8 AND 40", name="logo_scale_range"),
+        CheckConstraint("padding IS NULL OR padding BETWEEN 0 AND 15", name="padding_range"),
     )
 
 
@@ -3060,3 +3076,59 @@ class DarkroomRequest(Base):
     created_at: Mapped[datetime] = created()
     handled_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     __table_args__ = (Index("ix_darkroom_request_org_id", "org_id"),)
+
+
+# ---- Phase 26: reusable design templates and watermark presets --------------------------------------
+MAX_DESIGN_TEMPLATES = 30
+MAX_WATERMARK_PRESETS = 30
+MAX_TEMPLATE_NAME = 60
+
+
+class DesignTemplate(Base):
+    """A named gallery look a workspace can apply to any of its events. It stores only the choices that
+    are not about one event's own photos (no cover photo, headline, description or featured sets), as
+    JSON validated by `app.gallery_design.TemplateConfig`. Applying COPIES it into an event's draft."""
+
+    __tablename__ = "design_template"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("organization.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(sa.Text)
+    config: Mapped[dict] = mapped_column(JSONB)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("app_user.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = created()
+    updated_at: Mapped[datetime] = created()
+    __table_args__ = (
+        Index("ix_design_template_org_id", "org_id"),
+        Index("uq_design_template_org_name", "org_id", text("lower(name)"), unique=True),
+    )
+
+
+class WatermarkPreset(Base):
+    """A named watermark setup a workspace can apply to any of its events (text position, strength,
+    padding, the workspace logo or none, an optional text). Applying COPIES it into the event's overlay,
+    so editing or deleting a preset never changes a gallery that already used it. At most one preset is
+    the workspace default; it is applied to every NEW event."""
+
+    __tablename__ = "watermark_preset"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("organization.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(sa.Text)
+    config: Mapped[dict] = mapped_column(JSONB)
+    is_default: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("false"))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("app_user.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = created()
+    updated_at: Mapped[datetime] = created()
+    __table_args__ = (
+        Index("ix_watermark_preset_org_id", "org_id"),
+        Index("uq_watermark_preset_org_name", "org_id", text("lower(name)"), unique=True),
+        Index(
+            "uq_watermark_preset_one_default",
+            "org_id",
+            unique=True,
+            postgresql_where=text("is_default"),
+        ),
+    )

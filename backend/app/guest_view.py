@@ -76,6 +76,8 @@ class GuestDesignOut(BaseModel):
     accent: str | None
     mode: str
     photo_layout: str
+    photo_size: str = "medium"  # Phase 26
+    photo_gap: str = "normal"  # Phase 26
     allow_layout_switch: bool
     show_date: bool
     show_location: bool

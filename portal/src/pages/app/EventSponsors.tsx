@@ -8,13 +8,19 @@ import { can } from '../../lib/events'
 import { cn } from '../../lib/format'
 import { useActiveWorkspace } from '../../lib/workspace'
 import { EventAddOn } from '../../features/billing/EventAddOn'
+import { PresetsBar } from '../../features/overlay/WatermarkPresets'
 
 const TEXT_POSITIONS: { id: TextPosition; label: string }[] = [
   { id: 'tiled', label: 'Repeated across the photo' },
+  { id: 'band', label: 'A strip along the bottom' },
   { id: 'center', label: 'Centre' },
   { id: 'top_left', label: 'Top left' },
+  { id: 'top_center', label: 'Top centre' },
   { id: 'top_right', label: 'Top right' },
+  { id: 'middle_left', label: 'Middle left' },
+  { id: 'middle_right', label: 'Middle right' },
   { id: 'bottom_left', label: 'Bottom left' },
+  { id: 'bottom_center', label: 'Bottom centre' },
   { id: 'bottom_right', label: 'Bottom right' },
 ]
 const LOGO_GRID: LogoPosition[][] = [
@@ -252,6 +258,7 @@ const bodyOf = (o: Overlay): OverlayBody => ({
   logo_position: o.logo_position,
   logo_opacity: o.logo_opacity,
   logo_scale: o.logo_scale,
+  padding: o.padding,
 })
 
 function OverlayForm({ event, saved }: { event: EventItem; saved: Overlay }) {
@@ -365,6 +372,16 @@ function OverlayForm({ event, saved }: { event: EventItem; saved: Overlay }) {
       <p className="mb-4 mt-1 text-sm text-muted">
         What guests see stamped on previews and web ZIP downloads—you can enable text, a logo, or both together. Original-quality downloads and your own views stay clean.
       </p>
+      <PresetsBar
+        event={event}
+        form={b}
+        dirty={dirty}
+        onApplied={(o) => {
+          setB(bodyOf(o))
+          setWmText(o.watermark_text ?? '')
+          if (o.watermark_text) setLastWmText(o.watermark_text)
+        }}
+      />
       <div className="grid gap-6 lg:grid-cols-[1fr_1fr]">
         <div className="space-y-5">
           <fieldset className="space-y-3 rounded-xl border border-line bg-paper/50 p-4">
@@ -415,7 +432,31 @@ function OverlayForm({ event, saved }: { event: EventItem; saved: Overlay }) {
                 ))}
               </select>
             </label>
+            <div>
+              <p className="mb-1 text-sm font-medium" id="text-pos">
+                Pick a spot
+              </p>
+              <div role="radiogroup" aria-labelledby="text-pos" className="grid w-40 grid-cols-3 gap-1">
+                {LOGO_GRID.flat().map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    role="radio"
+                    aria-checked={b.text_position === p}
+                    aria-label={`Text ${prettyPos(p)}`}
+                    onClick={() => set({ text_position: p as TextPosition })}
+                    className={cn('h-9 rounded border', b.text_position === p ? 'border-brand-600 bg-brand-100' : 'border-line bg-paper')}
+                  />
+                ))}
+              </div>
+            </div>
             <Slider label="Text strength" value={b.text_opacity} min={10} max={100} unit="%" onChange={(v) => set({ text_opacity: v })} />
+            {((b.text_position !== 'tiled' && b.text_position !== 'band') || hasLogo) && (
+              <>
+                <CheckField label="Automatic distance from the edge" checked={b.padding === null} onChange={(e) => set({ padding: e.target.checked ? null : 3 })} />
+                {b.padding !== null && <Slider label="Distance from the edge" value={b.padding} min={0} max={15} unit="% of the shorter side" onChange={(v) => set({ padding: v })} />}
+              </>
+            )}
           </fieldset>
           <fieldset className="space-y-3 rounded-xl border border-line bg-paper/50 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">

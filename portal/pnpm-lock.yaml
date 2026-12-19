@@ -8,12 +8,30 @@ importers:
 
   .:
     dependencies:
+      '@fontsource-variable/bodoni-moda':
+        specifier: ^5.3.1
+        version: 5.3.1
       '@fontsource-variable/cormorant-garamond':
         specifier: ^5.3.1
         version: 5.3.1
       '@fontsource-variable/inter':
         specifier: ^5.3.2
         version: 5.3.2
+      '@fontsource-variable/josefin-sans':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource-variable/libre-baskerville':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource-variable/lora':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource-variable/manrope':
+        specifier: ^5.3.2
+        version: 5.3.2
+      '@fontsource-variable/montserrat':
+        specifier: ^5.3.1
+        version: 5.3.1
       '@fontsource-variable/noto-sans-devanagari':
         specifier: ^5.3.2
         version: 5.3.2
@@ -26,6 +44,9 @@ importers:
       '@fontsource-variable/source-serif-4':
         specifier: ^5.3.2
         version: 5.3.2
+      '@fontsource-variable/work-sans':
+        specifier: ^5.3.1
+        version: 5.3.1
       '@tanstack/react-query':
         specifier: ^5.108.7
         version: 5.108.7(@types/react@19.3.3)(react@19.3.1)
@@ -123,11 +144,29 @@ packages:
       '@noble/hashes':
         optional: true
 
+  '@fontsource-variable/bodoni-moda@5.3.1':
+    resolution: {integrity: sha512-EqTx5JD+f4foczINhaKWY4JyuPsrQh6O4cpnDXcIoWR65OI/R0ApYGBOBZsx5eAe0fdg6rnlk3OKvRR76aSdPg==}
+
   '@fontsource-variable/cormorant-garamond@5.3.1':
     resolution: {integrity: sha512-mcwrbdrss8zp9pRnunmOWJfzKG5ePN2HCkpe+TWYXT5vGx036wfUskaZn/DNQbqzU/9JLWC2J/3xNSsZNGUFeQ==}
 
   '@fontsource-variable/inter@5.3.2':
     resolution: {integrity: sha512-uCZvVMkXSHx/ZIfx4ahVFFH1iyI+Lm2utPI5X12NXXfoAjWBm50tC6N9clm5vBrAl0Fm0sa5Vrnr1qYGcEs67A==}
+
+  '@fontsource-variable/josefin-sans@5.3.1':
+    resolution: {integrity: sha512-in1p1bNjhPSb8rdSWbYJYI3HckP3y3PikPAxIWTaaRUUfB6Y4Tf1Iy1z7NFXAvkeyhYlfQTcFja7skENHpEAoQ==}
+
+  '@fontsource-variable/libre-baskerville@5.3.1':
+    resolution: {integrity: sha512-6f9CbYzTVG5/q1baGz9rwVjS1pNlON2QhJ3vkMNIuGbwyN07wjROT653ZEOIIhexjl2XdCmLL7FlOQBK/ArHBg==}
+
+  '@fontsource-variable/lora@5.3.1':
+    resolution: {integrity: sha512-kXjw7bJFMe0PThUQpjXZM7L5kX032oawElrlALrzLUSae7nVD3h0UDxDPjJXU/Cq5ZllGt04lrlIuSLdwk+KfQ==}
+
+  '@fontsource-variable/manrope@5.3.2':
+    resolution: {integrity: sha512-j5bkPIJfdCdwLbeqxTn+/eCWEA5MYDC47nQTQI55OaXT6JfjjeHZpSkFpVsEVHaZC9DU63RITWnw0UDoro6raw==}
+
+  '@fontsource-variable/montserrat@5.3.1':
+    resolution: {integrity: sha512-KlgXE1upHkZ4oVuzjI1RgIvHweICnltgti0Z5UA+Yq9bUuHb/1KL9NSeQlqNWLFNmvyfoeffak00DBmW1XfQRg==}
 
   '@fontsource-variable/noto-sans-devanagari@5.3.2':
     resolution: {integrity: sha512-ofAB91kO8Nxt/FbV7GPXBN/KLSC9Gi49/b13jbLMmhYeSxxK+LyAVfiYigFtm0WE0VwAuAv5UMYK5dYxvhjWCQ==}
@@ -140,6 +179,9 @@ packages:
 
   '@fontsource-variable/source-serif-4@5.3.2':
     resolution: {integrity: sha512-Ln8jJcT7PsLnzDs2t3VdebJxi6VLGaRdHSpeuKq5rAj3i4hBLloJtC66t087eMi3SolETmmXKEh8XsmdmLopAg==}
+
+  '@fontsource-variable/work-sans@5.3.1':
+    resolution: {integrity: sha512-ay4oQBEKhSsNNqWHULyZbhRRuhLAHypibz/sKpCLN9gGM9x4zWCsbx59FUlQ60aqI+VrSwGabEJXxPZ67btXyQ==}
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
@@ -1309,9 +1351,21 @@ snapshots:
 
   '@exodus/bytes@1.16.0': {}
 
+  '@fontsource-variable/bodoni-moda@5.3.1': {}
+
   '@fontsource-variable/cormorant-garamond@5.3.1': {}
 
   '@fontsource-variable/inter@5.3.2': {}
+
+  '@fontsource-variable/josefin-sans@5.3.1': {}
+
+  '@fontsource-variable/libre-baskerville@5.3.1': {}
+
+  '@fontsource-variable/lora@5.3.1': {}
+
+  '@fontsource-variable/manrope@5.3.2': {}
+
+  '@fontsource-variable/montserrat@5.3.1': {}
 
   '@fontsource-variable/noto-sans-devanagari@5.3.2': {}
 
@@ -1320,6 +1374,8 @@ snapshots:
   '@fontsource-variable/playfair-display@5.3.1': {}
 
   '@fontsource-variable/source-serif-4@5.3.2': {}
+
+  '@fontsource-variable/work-sans@5.3.1': {}
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:

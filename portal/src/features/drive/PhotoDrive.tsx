@@ -19,6 +19,7 @@ import { DriveGrid } from './DriveGrid'
 import { DriveSidebar } from './DriveSidebar'
 import type { Collection } from './DriveSidebar'
 import { DriveRow, DriveTile } from './DriveTile'
+import { WatermarkStep } from '../overlay/WatermarkPresets'
 import { Breadcrumbs, DriveToolbar } from './DriveToolbar'
 import { DriveViewer } from './DriveViewer'
 import {
@@ -496,6 +497,7 @@ function DriveInner({ event }: { event: EventItem }) {
           <span className="text-[11px] text-muted">JPEG, PNG, WebP · max 100 MB</span>
         </div>
       )}
+      {canUpload && !archived && can(event, 'sponsors.manage') && <WatermarkStep event={event} />}
       {archived && <p className="mb-3 text-sm text-muted">This event is archived. Restore it in Settings to add photos.</p>}
 
       <div className="drive-layout">

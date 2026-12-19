@@ -38,6 +38,7 @@ def resolve(db: Session, event: Event) -> watermark.Spec | None:
         logo_position=row.logo_position,
         logo_opacity=row.logo_opacity,
         logo_scale=row.logo_scale,
+        padding=row.padding,
     )
     return spec if spec.active else None
 

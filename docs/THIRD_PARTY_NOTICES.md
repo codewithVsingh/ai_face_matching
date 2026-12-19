@@ -92,6 +92,13 @@ No new runtime dependency was added in Phase 7 (HMAC, hashing, sockets and Postg
 | 2026-12-16 | `@fontsource-variable/cormorant-garamond` 5.3.1 (portal runtime) | SIL OFL 1.1 | self-hosted variable font; heading font of the Fine Art theme |
 | 2026-12-16 | `@fontsource-variable/oswald` 5.3.1 (portal runtime) | SIL OFL 1.1 | self-hosted variable font; heading font of the Cinematic theme |
 | 2026-12-16 | `@fontsource-variable/source-serif-4` 5.3.2 (portal runtime) | SIL OFL 1.1 | self-hosted variable font; optional heading or body font choice in the design editor |
+| 2026-12-19 | `@fontsource-variable/lora` 5.3.1 (portal runtime) | SIL OFL 1.1 (package metadata `OFL-1.1`) | self-hosted variable font; heading or body font in the design editor; heading of the Linen theme; loaded lazily, only when a gallery uses it (Phase 26) |
+| 2026-12-19 | `@fontsource-variable/libre-baskerville` 5.3.1 (portal runtime) | SIL OFL 1.1 (package metadata `OFL-1.1`) | self-hosted variable font; heading font; heading of the Botanical theme; loaded lazily, only when a gallery uses it (Phase 26) |
+| 2026-12-19 | `@fontsource-variable/montserrat` 5.3.1 (portal runtime) | SIL OFL 1.1 (package metadata `OFL-1.1`) | self-hosted variable font; heading font; heading of the Harbour theme; loaded lazily, only when a gallery uses it (Phase 26) |
+| 2026-12-19 | `@fontsource-variable/bodoni-moda` 5.3.1 (portal runtime) | SIL OFL 1.1 (package metadata `OFL-1.1`) | self-hosted variable font; heading font; heading of the Noir theme; loaded lazily, only when a gallery uses it (Phase 26) |
+| 2026-12-19 | `@fontsource-variable/josefin-sans` 5.3.1 (portal runtime) | SIL OFL 1.1 (package metadata `OFL-1.1`) | self-hosted variable font; heading font; heading of the Terracotta theme; loaded lazily, only when a gallery uses it (Phase 26) |
+| 2026-12-19 | `@fontsource-variable/work-sans` 5.3.1 (portal runtime) | SIL OFL 1.1 (package metadata `OFL-1.1`) | self-hosted variable font; body font choice in the design editor; loaded lazily, only when a gallery uses it (Phase 26) |
+| 2026-12-19 | `@fontsource-variable/manrope` 5.3.2 (portal runtime) | SIL OFL 1.1 (package metadata `OFL-1.1`) | self-hosted variable font; body font choice in the design editor; loaded lazily, only when a gallery uses it (Phase 26) |
 | 2026-12-14 | `@fontsource-variable/inter` (already listed above, D7) | SIL OFL 1.1 | default sans-serif for every gallery; heading font of the Modern Corporate theme |
 
 The OFL allows bundling and redistribution with software; the fonts are not sold on their own and keep their names. The packages ship the Latin, Latin Extended, Cyrillic and Vietnamese (Greek too for Source Serif) subsets (see D12 for other scripts). No new Python dependency was added in Phase 15.

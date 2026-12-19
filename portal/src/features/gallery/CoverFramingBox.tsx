@@ -20,6 +20,9 @@ const FRAME_CLASS: Record<Exclude<FramingPreset, 'minimal'>, string> = {
   full: 'aspect-[16/7]',
   split: 'aspect-[11/10]',
   centered: 'aspect-[3/2]',
+  framed: 'aspect-[4/3]',
+  stacked: 'aspect-[16/9]',
+  banner: 'aspect-[21/9]',
   card: 'aspect-[4/3]',
 }
 
@@ -27,6 +30,9 @@ const LAYOUT_HINT: Record<Exclude<FramingPreset, 'minimal'>, string> = {
   full: 'Full photo banner',
   split: 'Split cover frame',
   centered: 'Centred cover frame',
+  framed: 'Framed cover (4:3)',
+  stacked: 'Stacked cover (16:9)',
+  banner: 'Banner cover strip (21:9)',
   card: 'Album card frame (4:3)',
 }
 
