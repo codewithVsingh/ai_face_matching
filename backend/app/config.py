@@ -47,6 +47,9 @@ class Settings(BaseSettings):
 
     # uploads
     max_upload_bytes: int = 100 * 1024 * 1024
+    # Phase 27.1: what a guest may add through a link that allows it
+    guest_upload_max_bytes: int = Field(default=25 * 1024 * 1024, ge=1)
+    guest_upload_per_event: int = Field(default=500, ge=1)
     thumb_px: int = 480
     preview_px: int = 1920
     thumb_quality: int = Field(default=76, ge=1, le=95)

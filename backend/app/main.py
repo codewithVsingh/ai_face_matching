@@ -41,6 +41,7 @@ from app.api import (
     guest_extras,
     guest_preview,
     guest_proofing,
+    guest_uploads,
     highlights,
     invitation_guests,
     invitations,
@@ -168,6 +169,7 @@ app.include_router(collections.router)
 app.include_router(guest_preview.router)
 app.include_router(guest.router)
 app.include_router(guest_extras.router)
+app.include_router(guest_uploads.router)
 app.include_router(gallery_access_api.router)
 app.include_router(guest_proofing.router)
 app.include_router(invitations.router)

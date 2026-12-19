@@ -63,6 +63,7 @@ How to use it
 | S13 | **Reusable looks and watermarks**: save a gallery look as a template and apply it to the next event in one click; keep named watermark presets, set one as the default for every new event; twelve themes, seven cover styles, eleven heading fonts, adjustable photo size and spacing; watermark text on any of nine spots or a bottom strip with adjustable distance from the edge. | Built (Phase 26), browser-checked on the main paths (see P26-1) | `docs/phases/PHASE_26_COMPLETION_REPORT.md` | Say "deters casual reuse"; never "prevents screenshots"; originals are never stamped (true, tested) |
 | S14 | **See what guests loved**: an anonymous count of hearts and downloads for every photo, a "most loved" board and a file of file names to paste into your catalogue. Nobody is named or followed. | Built (Phase 27), browser-checked on one photo | `docs/phases/PHASE_27_COMPLETION_REPORT.md` | Do not say hearts are tied to people: they are not |
 | S15 | **Register-to-view, kept apart from marketing**: ask guests for their e-mail before the gallery opens, with "contact me" as a separate unticked box. The list shows who agreed to be contacted. | Built (Phase 27), browser-checked; wording is a draft (D24) | `docs/phases/PHASE_27_COMPLETION_REPORT.md` | Say it is optional per event; do not promise legal compliance |
+| S16 | **Guest photos, approved by you first**: switch on "add photos" for a link and guests can send their own shots; nothing shows, and no face is scanned, until you approve it. The photo remembers the link, never the person. | Built (Phase 27.1), browser-checked; wording is a draft (D25) | `docs/phases/PHASE_27_1_COMPLETION_REPORT.md` | Say it is per link and always moderated |
 
 ## 4. Accuracy and speed (use numbers only as shown)
 
@@ -75,7 +76,7 @@ How to use it
 |---|---|---|
 | P1 | Short PIN to view or download a gallery, one expiry date per gallery, "view only" mode | 25 - **built 2026-12-19** (see S12 below); move to Built after the owner's click-through (P25-1) |
 | P2 | Reusable design templates and watermark presets, more fonts and cover styles, watermark step when uploading | 26 - **built 2026-12-19** (see S13); move to Built after the owner's own click-through (P26-1) |
-| P3 | Studio sees which photos guests favourited; optional "leave your contact" card; guest uploads with approval | 27 |
+| P3 | Studio sees which photos guests favourited; optional "leave your contact" card (built, S14 and S15); guest uploads with approval (built, S16); "email me my favourites" with an optional share to the studio (27.2, planned) | 27 |
 | P4 | Services and prices on the portfolio, several brand profiles, a studio sub-domain, richer dashboard | 28 |
 
 ## 6. Say NOT (until proven)
@@ -99,6 +100,7 @@ How to use it
 
 ### Update log
 - 2026-12-19 (Phase 27): S14 photo counts and S15 register-to-view added.
+- 2026-12-19 (Phase 27.1): S16 guest photos with approval added.
 - 2026-12-19 (later): S12 gallery access controls added after Phase 25.
 - 2026-12-19: first version, written from the gap analysis and the code as of Phase 23. Planned items (section 5) to be moved to Built as phases 25 to 28 finish, then this sheet issued as the final version.
 - 2026-12-19 (Phase 26): S13 reusable looks and watermark presets added; P2 marked built.

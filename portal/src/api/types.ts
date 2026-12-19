@@ -469,6 +469,8 @@ export type Grant = {
   /** Phase 26.1: a quick-share link that opens exactly one photo */
   asset_id?: string | null
   can_download: boolean
+  /** Phase 27.1: guests who use this link may add photos (held for approval) */
+  can_upload?: boolean
   download_quality: DownloadQuality
   require_otp?: boolean
   can_reopen?: boolean
@@ -557,6 +559,8 @@ export type GuestSession = {
   download_pin_required?: boolean
   /** Phase 27: the studio asks for name and e-mail before the gallery opens */
   lead_gate?: boolean
+  /** Phase 27.1: this link lets guests add photos (held for the host's approval) */
+  upload_allowed?: boolean
   view_only?: boolean
   gallery_expires_at?: string | null
   expires_at: string

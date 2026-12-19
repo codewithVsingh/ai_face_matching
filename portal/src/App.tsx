@@ -110,6 +110,7 @@ const GuestAccess = lazy(() => import('./pages/guest/GuestAccess'))
 const GuestAlbums = lazy(() => import('./pages/guest/GuestAlbums'))
 const GuestCollections = lazy(() => import('./pages/guest/GuestCollections'))
 const GuestDownloadsPage = lazy(() => import('./pages/guest/GuestDownloadsPage'))
+const GuestUpload = lazy(() => import('./pages/guest/GuestUpload'))
 const GuestHelp = lazy(() => import('./pages/guest/GuestHelp'))
 const GuestHighlights = lazy(() => import('./pages/guest/GuestHighlights'))
 const GuestHome = lazy(() => import('./pages/guest/GuestHome'))
@@ -312,6 +313,7 @@ export function AppRoutes() {
         <Route path="help" element={<GuestHelp />} />
         <Route path="find" element={<GuestFind />} />
         <Route path="favorites" element={<GuestFavorites />} />
+        <Route path="add" element={<GuestUpload />} />
         <Route path="proofing" element={<GuestProofing />} />
       </Route>
     </Routes>

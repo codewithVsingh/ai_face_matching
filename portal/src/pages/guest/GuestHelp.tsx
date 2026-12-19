@@ -67,6 +67,11 @@ export default function GuestHelp() {
       <Topic id="nomatch" title="No match, or photos still missing">
         <p>Photos may still be uploading or being prepared, you may be turned away from the camera in them, or a photo may not have been published yet. Try a clearer selfie, search again later, and browse the albums.</p>
       </Topic>
+      {s.upload_allowed && (
+        <Topic id="add" title="Adding your own photos">
+          <p>This link lets you add photos under <Link to="/guest/add" className="underline">Add photos</Link>. The host reviews each one before anyone sees it, and may decline it. Once approved, a photo can appear in search results like any other, and anyone in it can ask for it to be removed.</p>
+        </Topic>
+      )}
       <Topic id="download" title="Downloading">
         <p>
           {s.can_download

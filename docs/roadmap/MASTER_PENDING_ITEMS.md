@@ -499,8 +499,19 @@ Added in 22.1:
 | ID | Item | Sev | Phase |
 |---|---|---|---|
 | P27-1 | Browser walkthrough done (gate form, opening, heart, analytics card, both CSV files); not clicked: marketing box ticked with mail on, Most downloaded, phone width, gate together with a PIN gallery | Low | owner |
-| P27-2 | Guest uploads are NOT built (owner chose a later phase); video, flipbook, liveness, FTP, refer-and-earn, WhatsApp credits still undecided | - | owner |
+| P27-2 | Guest uploads were built afterwards as Phase 27.1 (see B26); video, flipbook, liveness, FTP, refer-and-earn, WhatsApp credits still undecided | - | owner |
 | P27-3 | Hearts are anonymous per-photo counts; they are not tied to an e-mail or person (by design, keeps the Phase 18 rule). Hearts before Phase 27 were not counted | - | - |
 | P27-4 | The gate does not remember a person across devices or a fresh visit; they are asked again | Low | later |
 | P27-5 | Draft wording of the gate form and the two boxes is mine (D24); photo counts outlive guest sessions (confirm in D24) | Med | owner |
 | P27-6 | Phase 28 (studio presence: dashboard widgets, chips on the Events list, etc.) is still proposed only | - | owner |
+| P27-8 | Hearts plus e-mail (Phase 27.2) is planned, not built; see P271-5 | - | owner |
+
+## B26. New in Phase 27.1 (guest uploads)
+
+| ID | Item | Sev | Phase |
+|---|---|---|---|
+| P271-1 | Browser walkthrough done (link with the box, guest sends two photos, approve and reject); not clicked: phone width, a PIN gallery together with uploads, a photo with real faces | Low | owner |
+| P271-2 | Wording of the guest sentence and the limits (25 MB, 20 a visit, 500 an event) are my drafts (D25) | Med | owner |
+| P271-3 | No "my uploads" list for the guest, no bulk remove by link, no contributor album yet (the link id is stored for it) | Low | later |
+| P271-4 | Storage is charged on arrival, not on approval; a rare approval during processing can miss the face scan (the scan-faces list finds it) | Low | later |
+| P271-5 | Hearts plus e-mail (Phase 27.2: "Email me my favourites", optional share with the studio) is planned, not built (D26 will cover its wording) | - | owner |

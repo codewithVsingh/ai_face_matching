@@ -284,8 +284,36 @@ def _upload_asset(
         except uploads.UploadError as e:
             raise HTTPException(e.status, e.message) from None
     lap = profiling.lap_to("authorize_event_db", lap)
+    asset, duplicate = ingest_original(
+        db, storage, event, file, album_id=album_id, folder_id=folder_id,
+        uploader_id=user.id, source_grant_id=None, guest=False, lap=lap,
+    )
+    if duplicate:
+        response.status_code = status.HTTP_200_OK
+    return _out(asset, duplicate=duplicate)
 
+
+def ingest_original(
+    db: DbSession,
+    storage: StorageAdapter,
+    event: Event,
+    file: UploadFile,
+    *,
+    album_id: uuid.UUID | None,
+    folder_id: uuid.UUID | None,
+    uploader_id: uuid.UUID | None,
+    source_grant_id: uuid.UUID | None,
+    guest: bool,
+    lap: float | None = None,
+) -> tuple[MediaAsset, bool]:
+    """Store one uploaded original and queue its processing; returns (asset, was_duplicate).
+
+    Shared by the staff upload and the guest upload (Phase 27.1). A guest upload (`guest=True`) has the
+    smaller guest size cap and is always held for approval; everything else (type sniffing, duplicate
+    check, workspace quota, the plan's Frames, the object write, the job) is the same code."""
+    lap = profiling.lap() if lap is None else lap
     settings = get_settings()
+    max_bytes = settings.guest_upload_max_bytes if guest else settings.max_upload_bytes
     # 1. stream to a temp file, hashing and enforcing the size cap as bytes arrive
     fd, tmp_name = tempfile.mkstemp(suffix=".upload")
     tmp = Path(tmp_name)
@@ -301,7 +329,7 @@ def _upload_asset(
                             "Only JPEG, PNG and WebP images are supported",
                         )
                 size += len(chunk)
-                if size > settings.max_upload_bytes:
+                if size > max_bytes:
                     raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "File too large")
                 with profiling.stage("sha256"):
                     sha.update(chunk)
@@ -322,8 +350,7 @@ def _upload_asset(
     lap = profiling.lap_to("duplicate_check_db", lap)
     if existing:
         tmp.unlink(missing_ok=True)
-        response.status_code = status.HTTP_200_OK
-        return _out(existing, duplicate=True)
+        return existing, True
 
     # 2b. workspace quota (originals + bytes reserved by direct uploads). The check that matters runs
     #     under the per-workspace lock the direct-upload sessions use, so the two paths cannot
@@ -379,9 +406,13 @@ def _upload_asset(
             content_type=content_type,
             byte_size=size,
             sha256=digest,
-            uploaded_by=user.id,
+            uploaded_by=uploader_id,
+            source_grant_id=source_grant_id,
         )
-        review.hold_if_needed(db, event, asset, user.id)  # Phase 22: the approval queue
+        if guest:
+            review.hold_guest_upload(asset)  # Phase 27.1: a guest's photo is always held
+        else:
+            review.hold_if_needed(db, event, asset, uploader_id)  # Phase 22: the approval queue
         db.add(asset)
         db.flush()
         db.add(
@@ -404,10 +435,11 @@ def _upload_asset(
             "asset.upload",
             org_id=event.org_id,
             event_id=event.id,
-            actor=user.id,
+            actor=uploader_id,
             object_type="asset",
             object_id=asset_id,
             bytes=size,
+            **({"via": "guest_link"} if guest else {}),
         )
         db.commit()
         profiling.lap_to("db_rows_and_commit", lap)
@@ -420,13 +452,12 @@ def _upload_asset(
         )
         if existing is None:
             raise
-        response.status_code = status.HTTP_200_OK
-        return _out(existing, duplicate=True)
+        return existing, True
     except BaseException:
         db.rollback()
         storage.delete(key)
         raise
-    return _out(asset)
+    return asset, False
 
 
 @router.get("/events/{event_id}/assets", response_model=AssetPage)

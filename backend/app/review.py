@@ -34,6 +34,19 @@ def hold_if_needed(db: Session, event: Event, asset: MediaAsset, uploader: uuid.
     return True
 
 
+def hold_guest_upload(asset: MediaAsset) -> None:
+    """Phase 27.1: a photo a guest added is ALWAYS held (pending and hidden) until a team member
+    approves it, whatever the event's own review setting says."""
+    asset.review_state = "pending"
+    asset.hidden_at = datetime.now(UTC)
+
+
+def needs_face_scan_after_approval(asset: MediaAsset) -> bool:
+    """A guest's photo is not face-scanned while it waits (strangers' faces enter face search only
+    once the studio accepts the photo). Staff photos held for review are scanned as before."""
+    return asset.uploaded_by is None and asset.source_grant_id is not None
+
+
 def pending_count(db: Session, event_id: uuid.UUID) -> int:
     from sqlalchemy import func
 

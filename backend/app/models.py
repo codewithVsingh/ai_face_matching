@@ -485,6 +485,10 @@ class MediaAsset(Base):
     uploaded_by: Mapped[uuid.UUID | None] = mapped_column(
         sa.ForeignKey("app_user.id", ondelete="SET NULL")
     )
+    # Phase 27.1: the link a guest photo came through (a link, never a person)
+    source_grant_id: Mapped[uuid.UUID | None] = mapped_column(
+        sa.ForeignKey("access_grant.id", ondelete="SET NULL")
+    )
     # Phase 6 trash: a trashed photo is also hidden from every guest view (hidden_by_trash), is not
     # processed, and is physically removed only by an explicit purge (or an opt-in retention sweep).
     deleted_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
@@ -638,6 +642,8 @@ class AccessGrant(Base):
     # kind "password" = the link AND a shared password (second factor); "invite" = link only
     password_hash: Mapped[str | None] = mapped_column(sa.Text)
     can_download: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("false"))
+    # Phase 27.1: guests who come in through this link may add photos (held for the studio's approval)
+    can_upload: Mapped[bool] = mapped_column(sa.Boolean, server_default=text("false"))
     # what a download gives: "web" = the preview-size derivative, "original" = the photographer's
     # full-resolution file with its metadata cut out (never the file as uploaded)
     download_quality: Mapped[str] = mapped_column(sa.Text, server_default="web")

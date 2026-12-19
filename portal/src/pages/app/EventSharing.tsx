@@ -126,7 +126,7 @@ export default function EventSharing() {
     onError: (e) => toast.show(e.message, 'error'),
   })
   const patchGrant = useMutation({
-    mutationFn: ({ id, body }: { id: string; body: { can_download?: boolean; require_otp?: boolean } }) =>
+    mutationFn: ({ id, body }: { id: string; body: { can_download?: boolean; can_upload?: boolean; require_otp?: boolean } }) =>
       grantsApi.patch(id, body),
     onSuccess: (updated, vars) => {
       qc.invalidateQueries({ queryKey: ['grants', event.id] })
@@ -135,6 +135,10 @@ export default function EventSharing() {
           ? updated.can_download
             ? 'Guest downloads enabled for this link.'
             : 'Guest downloads turned off for this link.'
+          : vars.body.can_upload !== undefined
+            ? updated.can_upload
+              ? 'Guests can add photos through this link. You approve each one first.'
+              : 'Guests can no longer add photos through this link.'
           : updated.require_otp
             ? 'E-mail code required for this link (test mode: nothing is e-mailed yet).'
             : 'E-mail code turned off for this link.',
@@ -241,6 +245,7 @@ export default function EventSharing() {
                           <ul className="mt-1.5 space-y-1 text-muted">
                             <li>Access: {g.kind === 'password' ? 'Link + password' : 'Anyone with link'}</li>
                             <li>Downloads: {downloadDesc}</li>
+                            <li>Guest photos: {g.can_upload ? 'Allowed (you approve each one)' : 'Not allowed'}</li>
                             <li>E-mail code (test mode): {g.require_otp ? 'Required' : 'Off'}</li>
                             {g.created_by_name && <li>Created by: {g.created_by_name}</li>}
                             {g.can_reopen === false && !g.revoked_at && (
@@ -278,6 +283,17 @@ export default function EventSharing() {
                             />
                             <span className="font-medium text-ink">Allow downloads</span>
                           </label>
+                          {!g.asset_id && !g.proof_client && !g.collection_id && (
+                            <label className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                              <Switch
+                                checked={Boolean(g.can_upload)}
+                                disabled={patchGrant.isPending || event.state !== 'active'}
+                                label={`Let guests add photos for ${g.label ?? 'link'}`}
+                                onChange={(next) => patchGrant.mutate({ id: g.id, body: { can_upload: next } })}
+                              />
+                              <span className="font-medium text-ink">Guests add photos</span>
+                            </label>
+                          )}
                           <label className="inline-flex items-center gap-1.5 whitespace-nowrap">
                             <Switch
                               checked={Boolean(g.require_otp)}

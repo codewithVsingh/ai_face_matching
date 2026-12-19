@@ -38,6 +38,7 @@ export function guestNav(s: NonNullable<ReturnType<typeof useGuestSession>['data
   // a link made for one collection opens straight into it: the list is only for wider links
   if ((s.collections_count ?? 0) > 0 && !s.access.collection_scoped) items.push({ to: '/guest/collections', label: 'Collections', icon: 'panel' })
   items.push({ to: '/guest/favorites', label: 'Favourites', icon: 'eye' })
+  if (s.upload_allowed) items.push({ to: '/guest/add', label: 'Add photos', icon: 'upload' })
   if (s.can_download) items.push({ to: '/guest/downloads', label: 'Downloads', icon: 'download' })
   if (s.access.kind === 'password' || s.access.album_scoped || s.access.collection_scoped) items.push({ to: '/guest/access', label: 'Private access', icon: 'lock' })
   items.push({ to: '/guest/help', label: 'Help & privacy', icon: 'help' })

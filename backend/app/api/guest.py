@@ -63,6 +63,7 @@ from app.guest_deps import (
     ensure_not_paused,
     load_visible_asset,
     scope_filter,
+    upload_allowed,
     visible_asset_filter,
 )
 from app.mediastrip import StripError, strip_metadata
@@ -190,6 +191,7 @@ class GuestSessionOut(BaseModel):
     proofing: ProofingBrief | None = None
     platform_badge: bool = True  # 22.5: a plan can show the gallery without the EventLens name
     lead_gate: bool = False  # Phase 27: the studio asks for name and e-mail before the gallery opens
+    upload_allowed: bool = False  # Phase 27.1: this link lets guests add photos (held for approval)
 
 
 class GuestAssetOut(BaseModel):
@@ -316,6 +318,7 @@ def _session_out(db, ctx: GuestContext) -> GuestSessionOut:
         proofing=ProofingBrief(id=mine[0], title=mine[1], state=mine[2]) if mine else None,
         album_id=ctx.grant.album_id,
         lead_gate=gated,
+        upload_allowed=upload_allowed(db, ctx),
         can_download=gallery_access.can_download(ctx.grant, ctx.event),
         download_quality=ctx.grant.download_quality,
         download_pin_required=gallery_access.can_download(ctx.grant, ctx.event)

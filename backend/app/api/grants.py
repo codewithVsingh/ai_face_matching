@@ -56,6 +56,7 @@ class GrantIn(BaseModel):
     album_id: uuid.UUID | None = None  # None = the whole event
     collection_id: uuid.UUID | None = None  # a link for ONE collection (not together with an album)
     can_download: bool = False
+    can_upload: bool = False  # Phase 27.1: guests may add photos (held for approval)
     # what a download gives the guest: the web-size photo (with the event's watermark, if any) or
     # the full-resolution original with its metadata (GPS, camera serial...) cut out
     download_quality: Literal["web", "original"] = "web"
@@ -66,6 +67,7 @@ class GrantIn(BaseModel):
 
 class GrantPatch(BaseModel):
     can_download: bool | None = None
+    can_upload: bool | None = None
     download_quality: Literal["web", "original"] | None = None
     require_otp: bool | None = None
 
@@ -79,6 +81,7 @@ class GrantOut(BaseModel):
     collection_id: uuid.UUID | None = None
     asset_id: uuid.UUID | None = None  # a quick-share link for ONE photo
     can_download: bool
+    can_upload: bool = False
     download_quality: str
     require_otp: bool = False
     can_reopen: bool = False
@@ -125,6 +128,7 @@ def _out(
         collection_id=g.collection_id,
         asset_id=g.asset_id,
         can_download=g.can_download,
+        can_upload=g.can_upload,
         download_quality=g.download_quality,
         require_otp=g.require_otp,
         can_reopen=not g.preview and recoverable_grant_token(g.id, g.token_hash) is not None,
@@ -157,6 +161,7 @@ def build_grant(
     password: str | None,
     require_otp: bool = False,
     asset_id: uuid.UUID | None = None,
+    can_upload: bool = False,
 ) -> tuple[AccessGrant, str]:
     """Make one secret link (kind rules and password rules in one place). Returns the grant and its
     secret, which exists only here: only its hash is stored. Does not commit."""
@@ -187,6 +192,7 @@ def build_grant(
         token_hash=token_hash(token),
         password_hash=password_hash,
         can_download=can_download,
+        can_upload=can_upload,
         download_quality=download_quality,
         require_otp=require_otp,
         expires_at=expires_at,
@@ -256,6 +262,7 @@ def create_grant(
         expires_at=body.expires_at,
         password=body.password,
         require_otp=body.require_otp,
+        can_upload=body.can_upload,
     )
     audit(
         db,
@@ -269,6 +276,7 @@ def create_grant(
         scoped_to_album=body.album_id is not None,
         scoped_to_collection=body.collection_id is not None,
         can_download=body.can_download,
+        can_upload=body.can_upload,
         download_quality=body.download_quality if body.can_download else None,
     )
     db.commit()
@@ -373,6 +381,10 @@ def update_grant(
     changes = body.model_dump(exclude_unset=True, exclude_none=True)
     if "can_download" in changes or "download_quality" in changes:
         load_membership(db, user, grant.org_id, perm="links.download_toggle")
+    if changes.get("can_upload") and grant.asset_id is not None:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "A one-photo link cannot take uploads"
+        )
     if "require_otp" in changes:
         load_membership(db, user, grant.org_id, perm="links.otp_toggle")
     if changes.get("require_otp"):
@@ -757,6 +769,7 @@ def replace_grant(
         token_hash=token_hash(token),
         password_hash=old.password_hash,
         can_download=old.can_download,
+        can_upload=old.can_upload,
         download_quality=old.download_quality,
         require_otp=old.require_otp,
         expires_at=expires,

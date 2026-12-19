@@ -299,13 +299,14 @@ export const grants = {
       album_id?: string | null
       collection_id?: string | null
       can_download?: boolean
+      can_upload?: boolean
       download_quality?: DownloadQuality
       require_otp?: boolean
       expires_at?: string | null
       password?: string
     },
   ) => api<GrantCreated>(`/api/events/${eventId}/grants`, { method: 'POST', json: b }),
-  patch: (id: string, b: { can_download?: boolean; download_quality?: DownloadQuality; require_otp?: boolean }) =>
+  patch: (id: string, b: { can_download?: boolean; can_upload?: boolean; download_quality?: DownloadQuality; require_otp?: boolean }) =>
     api<Grant>(`/api/grants/${id}`, { method: 'PATCH', json: b }),
   reveal: (id: string) => api<GrantCreated>(`/api/grants/${id}/share`),
   /** a link that opens ONE photo; the same photo and download choice returns the link already made */

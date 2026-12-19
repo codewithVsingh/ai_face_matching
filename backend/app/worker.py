@@ -37,6 +37,7 @@ from app import (
     report_mail,
     rescan,
     retention,
+    review,
     scanning,
     storage_capacity,
     team,
@@ -294,8 +295,9 @@ class Pipeline:
             self._store_derivative(db, asset, orig, store, "preview", preview)
             lap = profiling.lap_to("preview_store", lap)
             event = db.get(Event, asset.event_id)
-            if event is not None and event.face_search_enabled:
-                self._index_faces(db, asset, im)
+            held_guest = asset.review_state == "pending" and review.needs_face_scan_after_approval(asset)
+            if event is not None and event.face_search_enabled and not held_guest:
+                self._index_faces(db, asset, im)  # a guest's photo waits for approval first
             # Lock the asset row LAST. Lock order everywhere is event row, then photo row (switching
             # face search off updates the event first, then the photos), so taking the photo lock
             # before the face step above could deadlock with it. A delete/trash that happens while

@@ -44,13 +44,13 @@ export default function EventReview() {
         <h2 className="font-display text-xl font-semibold">Needs approval</h2>
         <p className="text-sm text-muted">
           {enabled
-            ? 'New photos from collaborators and organizers wait here. Guests cannot see them until you approve them.'
-            : 'Approval is switched off for this event, so new photos go live straight away. Photos that are still waiting from before can be decided here.'}
+            ? 'New photos from collaborators and organizers wait here, and so does every photo a guest adds. Guests cannot see them until you approve them.'
+            : 'Approval is switched off for team uploads, so those go live straight away. Photos guests add always wait here, and so do photos still waiting from before.'}
         </p>
       </div>
       {(approve.error || reject.error) && <Alert>{(approve.error ?? reject.error)?.message}</Alert>}
       {items.length === 0 ? (
-        <EmptyState title="Nothing is waiting">When a collaborator or organizer uploads photos, they appear here for you to approve or reject.</EmptyState>
+        <EmptyState title="Nothing is waiting">When a collaborator or organizer uploads photos, or a guest adds photos through a link that allows it, they appear here for you to approve or reject.</EmptyState>
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-2">

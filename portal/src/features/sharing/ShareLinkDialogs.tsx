@@ -53,6 +53,7 @@ function NewLinkForm({ event, onClose, onCreated, initialAlbumId = '', initialCo
   const chosenSet = collections.data?.find((c) => c.id === collectionId)
   const [expires, setExpires] = useState('')
   const [canDownload, setCanDownload] = useState(false)
+  const [canUpload, setCanUpload] = useState(false)
   const [quality, setQuality] = useState<DownloadQuality>('web')
   const [requireOtp, setRequireOtp] = useState(false)
   const [password, setPassword] = useState('')
@@ -66,6 +67,7 @@ function NewLinkForm({ event, onClose, onCreated, initialAlbumId = '', initialCo
         album_id: albumId || null,
         collection_id: collectionId || null,
         can_download: canDownload,
+        can_upload: canUpload && !collectionId,
         download_quality: canDownload ? quality : 'web',
         require_otp: requireOtp,
         expires_at: expires ? new Date(expires).toISOString() : null,
@@ -187,6 +189,14 @@ function NewLinkForm({ event, onClose, onCreated, initialAlbumId = '', initialCo
           <option value="web">Web size (with watermark)</option>
           <option value="original">Full-size original (details removed)</option>
         </SelectField>
+      )}
+      {!collectionId && (
+        <CheckField
+          label="Let guests add their own photos"
+          hint="Guests see an “Add photos” page. Nothing they add is shown to anyone until you approve it under Needs approval."
+          checked={canUpload}
+          onChange={(e) => setCanUpload(e.target.checked)}
+        />
       )}
       {canOtpPerm && (
         <CheckField

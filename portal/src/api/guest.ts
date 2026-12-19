@@ -29,6 +29,12 @@ export const guest = {
   unlockDownloads: (pin: string) =>
     api<GuestSession>('/api/guest/download-pin', { method: 'POST', json: { pin } }),
   session: () => api<GuestSession>('/api/guest/session'),
+  /** Phase 27.1: add one photo; it waits for the host's approval */
+  addPhoto: (file: File) => {
+    const form = new FormData()
+    form.append('file', file)
+    return api<{ accepted: boolean }>('/api/guest/uploads', { method: 'POST', body: form })
+  },
   exit: () => api('/api/guest/exit', { method: 'POST' }),
   albums: () => api<GuestAlbum[]>('/api/guest/albums'),
   tree: () => api<GuestTree>('/api/guest/tree'),

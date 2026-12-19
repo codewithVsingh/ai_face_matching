@@ -18,11 +18,11 @@ from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 from sqlalchemy import func, select
 
-from app import review
+from app import delivery, review
 from app.api.assets import trash_one
 from app.audit import audit
 from app.deps import CurrentUser, DbSession, load_event
-from app.models import MediaAsset, User
+from app.models import AccessGrant, MediaAsset, User
 from app.ratelimit import enforce
 
 router = APIRouter(prefix="/api/events/{event_id}", tags=["review"])
@@ -47,12 +47,22 @@ class ReviewState(BaseModel):
     items: list[ReviewItem]
 
 
+def _who(name: str | None, label: str | None, grant_id: uuid.UUID | None) -> str | None:
+    """A team member's name, or for a photo a guest added: the link it came through (never a person)."""
+    if name is not None:
+        return name
+    if grant_id is None:
+        return None
+    return f"Guest upload ({label})" if label else "Guest upload"
+
+
 @router.get("/review", response_model=ReviewState)
 def review_state(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> ReviewState:
     event = load_event(db, user, event_id, need="uploads.review")
     rows = db.execute(
-        select(MediaAsset, User.display_name)
+        select(MediaAsset, User.display_name, AccessGrant.label, AccessGrant.id)
         .outerjoin(User, User.id == MediaAsset.uploaded_by)
+        .outerjoin(AccessGrant, AccessGrant.id == MediaAsset.source_grant_id)
         .where(
             MediaAsset.event_id == event.id,
             MediaAsset.review_state == "pending",
@@ -67,9 +77,9 @@ def review_state(event_id: uuid.UUID, user: CurrentUser, db: DbSession) -> Revie
         items=[
             ReviewItem(
                 id=a.id, filename=a.original_filename, thumb_url=f"/api/assets/{a.id}/thumb",
-                uploaded_by=name, uploaded_at=a.created_at, status=a.status,
+                uploaded_by=_who(name, label, grant_id), uploaded_at=a.created_at, status=a.status,
             )
-            for a, name in rows
+            for a, name, label, grant_id in rows
         ],
     )
 
@@ -99,8 +109,13 @@ def approve(event_id: uuid.UUID, body: ReviewAct, user: CurrentUser, db: DbSessi
     enforce(db, "review.act", f"user:{user.id}")
     now = datetime.now(UTC)
     rows = _pending(db, event.id, body)
+    scan: list[MediaAsset] = []
     for a in rows:
         a.review_state, a.reviewed_by, a.reviewed_at, a.hidden_at = "approved", user.id, now, None
+        if review.needs_face_scan_after_approval(a) and a.status == "ready" and a.faces_indexed is None:
+            scan.append(a)  # a guest's photo was not face-scanned while it waited
+    if scan and event.face_search_enabled and event.state == "active":
+        delivery.enqueue_scans(db, scan)
     if rows:
         audit(db, "asset.review_approved", org_id=event.org_id, event_id=event.id, actor=user.id,
               object_type="event", object_id=event.id, count=len(rows))

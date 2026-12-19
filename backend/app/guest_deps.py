@@ -20,7 +20,7 @@ from app import collections, gallery_access, leads, register
 from app.billing import keepsake
 from app.closed import workspace_closed
 from app.deps import DbSession
-from app.models import AccessGrant, Event, GuestSession, MediaAsset
+from app.models import AccessGrant, Event, GuestSession, MediaAsset, ProofClient
 from app.security import token_hash
 
 GUEST_COOKIE = "afm_guest"
@@ -102,6 +102,15 @@ def current_guest(request: Request, db: DbSession) -> GuestContext:
 
 
 Guest = Annotated[GuestContext, Depends(current_guest)]
+
+
+def upload_allowed(db, ctx: GuestContext) -> bool:
+    """Phase 27.1: whether this visit may add photos. The link allows it, and it is a real album or
+    whole-gallery link: never a staff preview, a one-photo link or a proofing client's link."""
+    g = ctx.grant
+    if not g.can_upload or g.preview or g.asset_id is not None:
+        return False
+    return not db.scalar(select(ProofClient.id).where(ProofClient.grant_id == g.id).limit(1))
 
 
 def scope_filter(
